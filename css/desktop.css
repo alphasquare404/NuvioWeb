@@ -22386,13 +22386,14 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
   .desktop-browser .settings-shell .settings-playback-topic-panel > .settings-stack {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .desktop-browser .settings-shell .settings-playback-topic[data-playback-group="audio"] > .settings-playback-topic-panel,
+  .desktop-browser .settings-shell .settings-playback-topic[data-playback-group="general"] > .settings-playback-topic-panel,
   .desktop-browser .settings-shell .settings-playback-topic[data-playback-group="subtitles"] > .settings-playback-topic-panel {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
     gap: 32px;
   }
+  .desktop-browser .settings-shell .settings-playback-topic[data-playback-group="general"] > .settings-playback-topic-panel > .settings-stack,
   .desktop-browser .settings-shell .settings-playback-topic[data-playback-group="subtitles"] > .settings-playback-topic-panel > .settings-stack {
     grid-column: 1;
     grid-row: 1;

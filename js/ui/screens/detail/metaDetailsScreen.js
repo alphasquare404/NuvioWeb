@@ -3331,7 +3331,7 @@ export const MetaDetailsScreen = {
       label:
         stage === "finding"
           ? t("detail_finding_stream", {}, "Finding a stream…")
-          : t("startup_loading_preparing", {}, "Preparing video…")
+          : t("startup_loading_title", {}, "Loading title information…")
     });
     if (this.renderedRouteHandoffMarkup !== markup) {
       this.container.innerHTML = markup;
@@ -3469,6 +3469,7 @@ export const MetaDetailsScreen = {
       "stream",
       {
         ...params,
+        discoveryId: resolution.discoveryId,
         autoResolvedStreams: resolution.streams,
         autoResolvedStreamId: resolution.selected?.id || null,
         autoResolvedProbes: resolution.probes || [],
@@ -11280,6 +11281,7 @@ export const MetaDetailsScreen = {
           </div>
           <div class="series-stream-right">
             <div class="series-stream-filters">${filterTabs}</div>
+            ${pending.selectionMissing ? `<p role="status">${escapeHtml(t("stream_selection_missing", {}, "This source is no longer available. Choose another stream."))}</p>` : ""}
             <div class="series-stream-list">${streamCards}</div>
           </div>
         </div>
@@ -11364,6 +11366,7 @@ export const MetaDetailsScreen = {
           </div>
           <div class="series-stream-right">
             <div class="series-stream-filters">${filterTabs}</div>
+            ${pending.selectionMissing ? `<p role="status">${escapeHtml(t("stream_selection_missing", {}, "This source is no longer available. Choose another stream."))}</p>` : ""}
             <div class="series-stream-list">${streamCards}</div>
           </div>
         </div>
@@ -11433,9 +11436,14 @@ export const MetaDetailsScreen = {
     if (!pending) {
       return;
     }
-    const selectedStream =
-      this.getFilteredEpisodeStreams().find((stream) => stream.id === streamId) ||
-      this.getFilteredEpisodeStreams()[0];
+    const selectedStream = this.getFilteredEpisodeStreams().find(
+      (stream) => stream.id === streamId
+    );
+    if (!selectedStream) {
+      pending.selectionMissing = true;
+      this.render(this.meta);
+      return;
+    }
     if (!selectedStream?.url) {
       return;
     }
@@ -11630,9 +11638,14 @@ export const MetaDetailsScreen = {
     if (!pending) {
       return;
     }
-    const selectedStream =
-      this.getFilteredEpisodeStreams().find((stream) => stream.id === streamId) ||
-      this.getFilteredEpisodeStreams()[0];
+    const selectedStream = this.getFilteredEpisodeStreams().find(
+      (stream) => stream.id === streamId
+    );
+    if (!selectedStream) {
+      pending.selectionMissing = true;
+      this.render(this.meta);
+      return;
+    }
     if (!selectedStream?.url) {
       return;
     }

@@ -145,6 +145,7 @@ test("a buffering timer can declare failure while the page is hidden if no pause
       getLastPlaybackErrorCode: () => 0,
       getLastHlsErrorDetail: () => ""
     },
+    PlayerSettingsStore: { get: () => ({ playbackFallbackEnabled: true }) },
     isTerminalHlsHttpStatus: () => false,
     extractPlaybackHttpStatus: () => 0
   }).schedulePlaybackStallGuard;
@@ -1591,6 +1592,7 @@ test("the real startup guard allows metadata at 27.7 seconds, but an unresponsiv
       tasks.set(id, { callback, at: now + delay });
       return id;
     },
+    PlayerSettingsStore: { get: () => ({ playbackFallbackEnabled: true }) },
     isTerminalHlsHttpStatus: () => false,
     extractPlaybackHttpStatus: () => 0
   };
@@ -1866,14 +1868,11 @@ test("a playback error prevents a delayed pause screen from reopening", () => {
 
 test("manual episode switching carries cast photos and roles to the next player", async () => {
   let navigation;
-  const run = method(
-    "async playEpisodeFromPanel(selectedStream = null, { automatic = false, complete } = {})",
-    {
-      PlayerController: { flushCurrentProgress: async () => {}, pushProgressIfDue() {} },
-      Router: { navigate: async (_route, params) => (navigation = params) },
-      streamDirectPlaybackUrl: (stream) => stream.url
-    }
-  ).playEpisodeFromPanel;
+  const run = method("async playEpisodeFromPanel(", {
+    PlayerController: { flushCurrentProgress: async () => {}, pushProgressIfDue() {} },
+    Router: { navigate: async (_route, params) => (navigation = params) },
+    streamDirectPlaybackUrl: (stream) => stream.url
+  }).playEpisodeFromPanel;
   const stream = { id: "source", url: "https://media.test/episode" };
   const cast = [{ name: "Actor", photo: "https://image.test/actor.jpg", character: "Pilot" }];
   const ctx = {

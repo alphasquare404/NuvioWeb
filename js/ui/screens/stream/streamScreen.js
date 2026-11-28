@@ -1,12 +1,18 @@
 import {
   autoplaySourceOptions,
-  hasAutoplaySourcePriority
+  hasAutoplaySourcePriority,
+  isHighestReadySource,
+  recordAutoplaySourceState
 } from "../../../core/streams/autoplaySourcePolicy.js";
 import {
   matchesReusableStream,
   rememberedAttemptKey,
   reusableStreamPreference
 } from "../../../core/streams/streamReusePreference.js";
+import {
+  autoplayDiscovery,
+  startAutoplayDiscovery
+} from "../../../core/streams/autoplayDiscovery.js";
 import { BrowserOfflineDownloadOptions } from "../../components/browserOfflineDownloadOptions.js";
 import { filterFilenameStreams } from "../../../core/streams/filenameStreamPolicy.js";
 import { renderFilenamePlaybackBadge } from "../../components/filenamePlaybackBadge.js";
@@ -1267,7 +1273,23 @@ export const StreamScreen = {
       return task;
     };
 
+    const live =
+      !this.autoPlayAttempted &&
+      !this.params.manualSelection &&
+      isAutoPlayEffectivelyEnabled(PlayerSettingsStore.get())
+        ? startAutoplayDiscovery(this.autoPlaySelectionDeadlineAt)
+        : null;
+    if (live) this.params.discoveryId = live.id;
     const options = {
+      signal: live?.signal,
+      onSourceState: (group, id, complete) => {
+        if (live) recordAutoplaySourceState(live.providers, group, id, complete);
+        if (complete && token === this.loadToken) this.maybeAutoPlayStream();
+      },
+      onGroupComplete: (name) => {
+        live?.completedGroups.add(name);
+        if (token === this.loadToken) this.maybeAutoPlayStream();
+      },
       itemId: String(this.params?.itemId || ""),
       tmdbId: this.params?.tmdbId ?? this.params?.tmdb_id,
       imdbId: this.params?.imdbId,
@@ -1283,6 +1305,7 @@ export const StreamScreen = {
         this.requestRender({ delayMs: 120 });
       },
       onChunk: (chunkResult) => {
+        live?.update(chunkResult);
         if (token !== this.loadToken || chunkResult?.status !== "success") {
           return;
         }
@@ -1297,6 +1320,8 @@ export const StreamScreen = {
         videoId,
         options
       );
+      live?.update(streamResult);
+      live?.finish();
       if (token !== this.loadToken) {
         return;
       }
@@ -1361,6 +1386,7 @@ export const StreamScreen = {
       this.maybeAutoResumeStream({ allLoaded: true });
       this.maybeAutoPlayStream({ allLoaded: true });
     } catch (error) {
+      live?.finish();
       if (token !== this.loadToken) {
         return;
       }
@@ -1510,16 +1536,37 @@ export const StreamScreen = {
     )
       return;
     if (this.autoPlaySelectionExpired && !deadlineReached) return;
-    if (!allLoaded && !this.autoPlaySelectionReady && !deadlineReached) return;
-    if (!allLoaded && !deadlineReached && hasAutoplaySourcePriority(settings)) return;
-    if (Number(settings.streamAutoPlayTimeoutSeconds) === 2147483647 && !allLoaded && this.loading)
-      return;
+    const visible = this.getFilteredStreams();
+    const visibleIds = new Set(visible.map((stream) => stream.id));
+    const selected = this.selectStreamForAutoPlay(
+      settings.streamAutoPlaySourcePolicy?.strategy === "FIRST_READY"
+        ? this.streams.filter((stream) => visibleIds.has(stream.id))
+        : visible
+    );
+    if (!allLoaded && !deadlineReached) {
+      if (hasAutoplaySourcePriority(settings)) {
+        const discovery = autoplayDiscovery(this.params?.discoveryId);
+        if (
+          !isHighestReadySource(
+            selected,
+            settings,
+            collectInstalledAddonNames(addonRepository.getCachedInstalledAddons()),
+            discovery?.completedGroups,
+            discovery?.providers
+          )
+        )
+          return;
+      } else if (
+        settings.streamAutoPlaySourcePolicy?.strategy !== "FIRST_READY" &&
+        !this.autoPlaySelectionReady
+      )
+        return;
+    }
     const reusableStream = reusableStreamPreference(
       settings,
       this.params?.itemId,
       this.params?.videoId
     );
-    const selected = this.selectStreamForAutoPlay(this.getFilteredStreams());
     if (
       reusableStream &&
       this.loading &&
@@ -1574,6 +1621,9 @@ export const StreamScreen = {
       regexPattern: settings.streamAutoPlayRegex,
       installedAddonNames: collectInstalledAddonNames(addonRepository.getCachedInstalledAddons()),
       ...autoplaySourceOptions(settings),
+      providerOrder: this.params?.discoveryId
+        ? autoplayDiscovery(this.params.discoveryId)?.providers
+        : null,
       hdrPreference: resolveHdrPreference(settings),
       preferredBingeGroup: resolvePreferredBingeGroup(settings, () =>
         StreamPreferencesStore.getEntry(
@@ -3224,15 +3274,39 @@ export const StreamScreen = {
     this.cancelAutoPlayCountdown();
     this.cancelAutoPlaySelectionWait();
     const filtered = this.getFilteredStreams();
-    const selected =
-      offlineStream || filtered.find((stream) => stream.id === streamId) || filtered[0];
+    const selected = offlineStream || filtered.find((stream) => stream.id === streamId);
     if (!selected) {
+      this.showStreamToast(
+        t(
+          "stream_selection_missing",
+          {},
+          "This source is no longer available. Choose another stream."
+        )
+      );
       return;
     }
     if (Environment.isBrowser()) prepareDecodeAudioFromGesture(PlayerSettingsStore.get());
     this._labelProbePaused = true;
     const selectionGeneration = (this._playSelectionGeneration =
       (this._playSelectionGeneration || 0) + 1);
+    if (automatic && this.params?.reuseLastLink && !this.params.discoveryId) {
+      const live = startAutoplayDiscovery(this.autoPlaySelectionDeadlineAt);
+      this.params.discoveryId = live.id;
+      void streamRepository
+        .getStreamsFromAllAddons(
+          normalizeType(this.params.itemType),
+          this.params.videoId || this.params.itemId,
+          {
+            ...this.params,
+            signal: live.signal,
+            title: this.params.itemTitle,
+            onChunk: (result) => live.update(result)
+          }
+        )
+        .then((result) => live.update(result))
+        .catch(() => {})
+        .finally(() => live.finish());
+    }
     const selectionCurrent = () =>
       selectionGeneration === this._playSelectionGeneration && Router.getCurrent() === "stream";
     StartupLoadingOverlay.begin(
@@ -3243,6 +3317,7 @@ export const StreamScreen = {
     );
     StartupLoadingOverlay.setBackHandler(() => {
       this._playSelectionGeneration++;
+      if (this.params?.discoveryId) autoplayDiscovery(this.params.discoveryId)?.cancel();
       this._labelProbePaused = false;
       this.autoPlayAttempted = true;
     });
@@ -3338,10 +3413,49 @@ export const StreamScreen = {
     }
     if (!selectionCurrent()) return;
     if (routed) {
+      if (this.params?.discoveryId) autoplayDiscovery(this.params.discoveryId)?.cancel();
       if (returnRoute !== "stream") this.leaveForOriginWhenHidden();
       return;
     }
     if (externalRequested) {
+      const live =
+        automatic && this.params?.discoveryId && autoplayDiscovery(this.params.discoveryId);
+      if (live) {
+        failedExternalAttempts.add(rememberedAttemptKey(selected));
+        if (this.params.reuseLastLink)
+          StreamPreferencesStore.forgetLink(
+            this.params.itemId,
+            this.params.videoId || this.params.itemId,
+            rememberedAttemptKey(selected)
+          );
+        const next = await live.waitFor((rows) => {
+          if (!selectionCurrent()) return null;
+          this.streams = mergeStreamItems(this.streams, this.applyAddonLogos(rows));
+          this._filteredStreamsCache = null;
+          return this.selectStreamForAutoPlay(
+            this.getFilteredStreams().filter(
+              (row) => !failedExternalAttempts.has(rememberedAttemptKey(row))
+            )
+          );
+        });
+        if (!selectionCurrent()) return;
+        if (next)
+          return this.playStream(next.id, {
+            automatic: true,
+            playerOverride: externalPlayer,
+            failedExternalAttempts
+          });
+        this.params.reuseLastLink = null;
+        this.autoPlayAttempted = true;
+        this._labelProbePaused = false;
+        this.autoResolvedPlaybackPending = false;
+        StartupLoadingOverlay.finish();
+        this.requestRender({ delayMs: 0 });
+        this.showStreamToast(
+          "Could not open any matching stream in your external player. Choose another stream."
+        );
+        return;
+      }
       if (automatic && this.params?.reuseLastLink) {
         const target = this.params;
         const failedKey = rememberedAttemptKey(selected);
@@ -3437,6 +3551,7 @@ export const StreamScreen = {
     const playbackParams = {
       reuseLastLink: this.params?.reuseLastLink || null,
       unverifiedPlayback,
+      discoveryId: automatic ? this.params?.discoveryId : null,
       prepareSelectedSource: !offlineObjectUrl,
       automaticSourceSelection: !offlineObjectUrl && automatic && !this.params?.manualSelection,
       sourceProbe: null,
@@ -3459,7 +3574,7 @@ export const StreamScreen = {
       resumeDurationMs,
       startFromBeginning,
       episodeLabel:
-        this.params?.season && this.params?.episode
+        this.params?.season != null && this.params?.episode != null
           ? `S${this.params.season}E${this.params.episode}`
           : null,
       playerTitle: this.params?.itemTitle || this.params?.playerTitle || "Untitled",
@@ -3528,6 +3643,7 @@ export const StreamScreen = {
       // always carried.
       requestHeaders: selected.behaviorHints?.proxyHeaders?.request || null
     };
+    this._passingDiscoveryToPlayer = playbackParams.discoveryId;
     return Router.navigate("player", playbackParams, this.getPlayerNavigationOptions(returnRoute));
   },
 
@@ -3745,6 +3861,9 @@ export const StreamScreen = {
   },
 
   cleanup() {
+    if (this.params?.discoveryId && this._passingDiscoveryToPlayer !== this.params.discoveryId)
+      autoplayDiscovery(this.params.discoveryId)?.cancel();
+    this._passingDiscoveryToPlayer = null;
     this._playSelectionGeneration = (this._playSelectionGeneration || 0) + 1;
     this._labelProbePaused = true;
 

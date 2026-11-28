@@ -204,14 +204,16 @@ function withVisibleCloudItems(state) {
     availableCloudProviders,
     availableCloudTypes,
     availableCloudLibraries,
-    selectedCloudProviderId: availableCloudProviders.some(
-      (option) => option.key === state.selectedCloudProviderId
-    )
-      ? state.selectedCloudProviderId
-      : null,
-    selectedCloudType: availableCloudTypes.some((option) => option.key === state.selectedCloudType)
-      ? state.selectedCloudType
-      : null,
+    selectedCloudProviderId:
+      !state.cloudLibrary.isLoaded ||
+      availableCloudProviders.some((option) => option.key === state.selectedCloudProviderId)
+        ? state.selectedCloudProviderId
+        : null,
+    selectedCloudType:
+      !state.cloudLibrary.isLoaded ||
+      availableCloudTypes.some((option) => option.key === state.selectedCloudType)
+        ? state.selectedCloudType
+        : null,
     selectedCloudLibraryId: null
   };
 }
@@ -1470,7 +1472,7 @@ export class LibraryController {
   }
 
   openCloudFilePicker(item) {
-    this.setState({ cloudFilePickerItem: item || null });
+    this.setState({ cloudFilePickerItem: item || null, resolvingCloudFileKey: null });
   }
 
   closeCloudFilePicker() {
@@ -1484,12 +1486,18 @@ export class LibraryController {
   }
 
   async resolveCloudPlayback(item, file) {
-    if (!item || !file || this.state.resolvingCloudFileKey) return null;
+    if (!item || !file) return null;
     const resolveKey = `${item.stableKey}:${file.stableKey}`;
+    if (this.state.resolvingCloudFileKey === resolveKey) return null;
+    const request = (this.cloudPlaybackRequest = {});
+    const current = () =>
+      !this.disposed &&
+      request === this.cloudPlaybackRequest &&
+      this.state.resolvingCloudFileKey === resolveKey;
     this.setState({ resolvingCloudFileKey: resolveKey });
     try {
       const result = await cloudLibraryRepository.resolvePlayback(item, file);
-      if (this.disposed) return null;
+      if (!current()) return null;
       this.setState({ resolvingCloudFileKey: null });
       if (result?.status === "success") return result;
       const fallback =
@@ -1503,7 +1511,7 @@ export class LibraryController {
       this.setTransientMessage(result?.message || fallback);
       return null;
     } catch (error) {
-      if (!this.disposed) {
+      if (current()) {
         this.setState({ resolvingCloudFileKey: null });
         this.setTransientMessage(
           String(error?.message || "") ||

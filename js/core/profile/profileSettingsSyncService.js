@@ -1,4 +1,9 @@
-import { normalizeAutoplaySourcePriority } from "../streams/autoplaySourcePolicy.js";
+import {
+  getAutoplaySourcePolicy,
+  legacyAutoplayScope,
+  normalizeAutoplaySourcePolicy,
+  normalizeAutoplaySourcePriority
+} from "../streams/autoplaySourcePolicy.js";
 import { isPrivateMediaKey } from "../streams/privateMediaSource.js";
 import { LocalStore } from "../storage/localStore.js";
 import { AuthManager } from "../auth/authManager.js";
@@ -149,6 +154,26 @@ function isEncodedPreferenceValue(value) {
     typeof value.type === "string" &&
     Object.prototype.hasOwnProperty.call(value, "value")
   );
+}
+
+function parseAutoplayPolicyPreference(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const parsed = JSON.parse(value);
+    const policy = normalizeAutoplaySourcePolicy(parsed);
+    if (!policy) return null;
+    const { addons, plugins } = policy.order;
+    return {
+      ...policy,
+      order: { addons, plugins },
+      addonSelection: (Array.isArray(parsed.addonSelection) ? parsed.addonSelection : []).filter(
+        (id) => typeof id === "string"
+      ),
+      addonsDisabled: parsed.addonsDisabled === true
+    };
+  } catch {
+    return null;
+  }
 }
 
 function normalizeFeaturePayload(value) {
@@ -1089,6 +1114,8 @@ const FEATURE_ADAPTERS = {
   player_settings: {
     export(profileId) {
       const settings = PlayerSettingsStore.getForProfile(profileId);
+      const policy = getAutoplaySourcePolicy(settings);
+      const addonsAllowed = policy.groups.includes("addons");
       return {
         preferred_audio_language: normalizeAudioLanguageForAndroid(settings.preferredAudioLanguage),
         secondary_preferred_audio_language: normalizeSecondaryAudioLanguageForAndroid(
@@ -1157,14 +1184,21 @@ const FEATURE_ADAPTERS = {
           2
         ),
         stream_auto_play_mode: String(settings.streamAutoPlayMode || "MANUAL"),
-        stream_auto_play_source: String(settings.streamAutoPlaySource || "ALL_SOURCES"),
-        stream_auto_play_selected_addons: Array.isArray(settings.streamAutoPlaySelectedAddons)
-          ? settings.streamAutoPlaySelectedAddons
+        stream_auto_play_source: legacyAutoplayScope(policy),
+        stream_auto_play_source_policy: JSON.stringify({
+          ...policy,
+          order: { addons: policy.order.addons, plugins: policy.order.plugins },
+          addonSelection: settings.streamAutoPlaySelectedAddons || [],
+          addonsDisabled: settings.streamAutoPlayAddonsDisabled === true
+        }),
+        stream_auto_play_selected_addons: addonsAllowed
+          ? settings.streamAutoPlaySelectedAddons || []
           : [],
         stream_auto_play_selected_plugins: Array.isArray(settings.streamAutoPlaySelectedPlugins)
           ? settings.streamAutoPlaySelectedPlugins
           : [],
-        stream_auto_play_addons_disabled: settings.streamAutoPlayAddonsDisabled === true,
+        stream_auto_play_addons_disabled:
+          !addonsAllowed || settings.streamAutoPlayAddonsDisabled === true,
         stream_auto_play_plugins_disabled: settings.streamAutoPlayPluginsDisabled === true,
         stream_auto_play_source_priority: normalizeAutoplaySourcePriority(
           settings.streamAutoPlaySourcePriority
@@ -1273,6 +1307,8 @@ const FEATURE_ADAPTERS = {
       for (const key of ["stream_auto_play_addons_disabled", "stream_auto_play_plugins_disabled"]) {
         if (typeof raw[key] === "boolean") projected[key] = raw[key];
       }
+      const sourcePolicy = parseAutoplayPolicyPreference(raw.stream_auto_play_source_policy);
+      if (sourcePolicy) projected.stream_auto_play_source_policy = JSON.stringify(sourcePolicy);
       if (typeof raw.stream_auto_play_source_priority === "string")
         projected.stream_auto_play_source_priority = normalizeAutoplaySourcePriority(
           raw.stream_auto_play_source_priority
@@ -1466,6 +1502,21 @@ const FEATURE_ADAPTERS = {
         partial.streamAutoPlayAddonsDisabled = raw.stream_auto_play_addons_disabled;
       if (typeof raw.stream_auto_play_plugins_disabled === "boolean")
         partial.streamAutoPlayPluginsDisabled = raw.stream_auto_play_plugins_disabled;
+      const sourcePolicy = parseAutoplayPolicyPreference(raw.stream_auto_play_source_policy);
+      if (sourcePolicy) {
+        partial.streamAutoPlaySourcePolicy = {
+          ...sourcePolicy,
+          order: {
+            ...sourcePolicy.order,
+            servers: getAutoplaySourcePolicy(PlayerSettingsStore.getForProfile(profileId)).order
+              .servers
+          }
+        };
+        partial.streamAutoPlaySelectedAddons = sourcePolicy.addonSelection;
+        partial.streamAutoPlayAddonsDisabled = sourcePolicy.addonsDisabled;
+      } else if (raw.stream_auto_play_source != null) {
+        partial.streamAutoPlaySourcePolicy = getAutoplaySourcePolicy(partial);
+      }
       if (typeof raw.stream_auto_play_source_priority === "string")
         partial.streamAutoPlaySourcePriority = normalizeAutoplaySourcePriority(
           raw.stream_auto_play_source_priority

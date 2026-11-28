@@ -163,6 +163,7 @@ class StreamRepository {
     };
 
     const sourceAddons = options.preferredPluginOnly ? [] : installedAddons;
+    for (const addon of sourceAddons) options.onSourceState?.("addons", addon.displayName, false);
     const addonTasks = sourceAddons.map(async (addon) => {
       try {
         const tried = new Set();
@@ -280,9 +281,11 @@ class StreamRepository {
             }
           }))
         };
-        return prepareDebridGroup(group);
+        return await prepareDebridGroup(group);
       } catch (_) {
         return null;
+      } finally {
+        options.onSourceState?.("addons", addon.displayName, true);
       }
     });
 
@@ -299,7 +302,11 @@ class StreamRepository {
           ...options,
           ...ids,
           signal: controller.signal,
-          onGroup: (group) => prepared.push(prepareDebridGroup(group).catch(() => group))
+          onGroup: (group) => {
+            const task = prepareDebridGroup(group).catch(() => group);
+            prepared.push(task);
+            return task;
+          }
         });
       } catch (error) {
         if (!controller.signal.aborted) console.warn("Plugin stream fetch failed", error);
@@ -318,68 +325,82 @@ class StreamRepository {
       return [...grouped.values()];
     })();
 
+    const serversToSearch = (
+      options.preferredPluginOnly ? [] : MediaConnectionsStore.get().servers
+    ).filter(({ enabled }) => enabled !== false);
+    for (const server of serversToSearch) options.onSourceState?.("servers", server.id, false);
     const serverTask = Promise.all(
-      (options.preferredPluginOnly ? [] : MediaConnectionsStore.get().servers)
-        .filter(({ enabled }) => enabled !== false)
-        .map(async (server) => {
-          try {
-            const own = mediaTitleRef(videoId) || nativeRef;
-            const ids = own?.connectionId === server.id ? identity : await baseIdentity();
-            let items = await findMediaServerStreams(server, type, videoId, { ...options, ...ids });
-            if (!items.length && !options.signal?.aborted) {
-              const fallback = await expandedIdentity();
-              if (
-                ["imdbId", "tmdbId", "tvdbId", "season", "episode"].some(
-                  (key) => fallback[key] != null && fallback[key] !== ids[key]
-                )
-              ) {
-                items = await findMediaServerStreams(server, type, videoId, {
-                  ...options,
-                  ...fallback
-                });
-              }
+      serversToSearch.map(async (server) => {
+        try {
+          const own = mediaTitleRef(videoId) || nativeRef;
+          const ids = own?.connectionId === server.id ? identity : await baseIdentity();
+          let items = await findMediaServerStreams(server, type, videoId, { ...options, ...ids });
+          if (!items.length && !options.signal?.aborted) {
+            const fallback = await expandedIdentity();
+            if (
+              ["imdbId", "tmdbId", "tvdbId", "season", "episode"].some(
+                (key) => fallback[key] != null && fallback[key] !== ids[key]
+              )
+            ) {
+              items = await findMediaServerStreams(server, type, videoId, {
+                ...options,
+                ...fallback
+              });
             }
-            if (options.signal?.aborted || !items.length) return null;
-            const group = {
-              addonId: server.id,
-              addonName: server.name,
-              sourceProviderId: server.id,
-              streams: items
-                .filter((item) => item.Id)
-                .map((item) => ({
-                  id: `${server.id}:${item.Id}`,
-                  name: server.name,
-                  title: mediaItemFilename(item),
-                  url: mediaServerPlaybackUrl(server, item.Id),
-                  behaviorHints: { filename: mediaItemFilename(item) },
-                  clientResolve: {
-                    mediaServer: {
-                      connectionId: server.id,
-                      itemId: item.Id,
-                      resumePositionMs: Math.floor(
-                        (Number(item.UserData?.PlaybackPositionTicks) || 0) / 10000
-                      )
-                    }
-                  }
-                }))
-            };
-            notifyChunk(group);
-            return group;
-          } catch {
-            return null;
           }
-        })
+          if (options.signal?.aborted || !items.length) return null;
+          const group = {
+            addonId: server.id,
+            addonName: server.name,
+            sourceProviderId: server.id,
+            streams: items
+              .filter((item) => item.Id)
+              .map((item) => ({
+                id: `${server.id}:${item.Id}`,
+                name: server.name,
+                title: mediaItemFilename(item),
+                url: mediaServerPlaybackUrl(server, item.Id),
+                behaviorHints: { filename: mediaItemFilename(item) },
+                clientResolve: {
+                  mediaServer: {
+                    connectionId: server.id,
+                    itemId: item.Id,
+                    resumePositionMs: Math.floor(
+                      (Number(item.UserData?.PlaybackPositionTicks) || 0) / 10000
+                    )
+                  }
+                }
+              }))
+          };
+          notifyChunk(group);
+          return group;
+        } catch {
+          return null;
+        } finally {
+          options.onSourceState?.("servers", server.id, true);
+        }
+      })
     );
-    const results = await Promise.all(addonTasks);
+    const observeGroup = async (name, promise) => {
+      try {
+        return await promise;
+      } finally {
+        if (!options.signal?.aborted) options.onGroupComplete?.(name);
+      }
+    };
+    const [results, pluginStreams, servers] = await Promise.all([
+      observeGroup("addons", Promise.all(addonTasks)),
+      observeGroup("plugins", pluginTask),
+      observeGroup("servers", serverTask)
+    ]);
     const addonsWithStreams = results
       .filter(Boolean)
       .sort(
         (left, right) => Number(left.addonOrderIndex || 0) - Number(right.addonOrderIndex || 0)
       );
-    const pluginStreams = await pluginTask;
     return {
       status: "success",
-      data: [...addonsWithStreams, ...pluginStreams, ...(await serverTask).filter(Boolean)]
+      data: [...addonsWithStreams, ...pluginStreams, ...servers.filter(Boolean)]
     };
   }
 
@@ -434,6 +455,9 @@ class StreamRepository {
       signal: options.signal,
       priorityBingeGroup: options.priorityBingeGroup,
       preferredPluginOnly: options.preferredPluginOnly,
+      onSourceState: options.onSourceState
+        ? (id, complete) => options.onSourceState("plugins", id, complete)
+        : undefined,
       onGroup: options.onGroup ? (group) => options.onGroup(mapGroup(group)) : undefined
     });
     return pluginResults.map(mapGroup);

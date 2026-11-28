@@ -1,4 +1,7 @@
-import { normalizeAutoplaySourcePriority } from "../../core/streams/autoplaySourcePolicy.js";
+import {
+  getAutoplaySourcePolicy,
+  normalizeAutoplaySourcePriority
+} from "../../core/streams/autoplaySourcePolicy.js";
 import { normalizeMediabunnyMode } from "../../core/player/mediabunnySettings.js";
 import {
   DECODE_STREAM_METHODS,
@@ -396,6 +399,7 @@ export function normalizePlayerSettings(settings = {}) {
     ),
     streamAutoPlayAddonsDisabled: persistentSettings.streamAutoPlayAddonsDisabled === true,
     streamAutoPlayPluginsDisabled: persistentSettings.streamAutoPlayPluginsDisabled === true,
+    streamAutoPlaySourcePolicy: getAutoplaySourcePolicy(persistentSettings),
     streamAutoPlaySourcePriority: normalizeAutoplaySourcePriority(
       persistentSettings.streamAutoPlaySourcePriority
     ),

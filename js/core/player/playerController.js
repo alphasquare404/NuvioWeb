@@ -1148,15 +1148,22 @@ export const PlayerController = {
       }
       if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
         const responseCode = Number(data?.response?.code || data?.networkDetails?.status || 0);
+        const details = String(data.details || "");
         if (
-          String(data?.details || "") === "levelLoadError" &&
+          details === "levelLoadError" &&
           responseCode === 404 &&
           transientLevelNotFoundRetries < HLS_TRANSIENT_LEVEL_404_RETRY_LIMIT
         ) {
           scheduleTransientLevelNotFoundRetry();
           return;
         }
-        if (isTerminalHlsHttpStatus(responseCode)) {
+        // startLoad resumes level/fragment loading after the manifest is
+        // parsed. A fatal initial manifest failure needs a new engine or source.
+        if (
+          details === "manifestLoadError" ||
+          details === "manifestLoadTimeOut" ||
+          isTerminalHlsHttpStatus(responseCode)
+        ) {
           emitFatalHlsNetworkError(data, responseCode);
           return;
         }

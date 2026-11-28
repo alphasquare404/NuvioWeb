@@ -698,6 +698,13 @@ class WatchProgressRepository {
     return normalizeResumeProgress(selectBestResumeProgress(sourceItems, candidates, target));
   }
 
+  async getLocalEpisodeResume(contentId, { id: videoId, season, episode }) {
+    const rows = await this.getAllForSelectedSource();
+    return normalizeResumeProgress(
+      selectBestResumeProgress(rows, [contentId], { videoId, season, episode })
+    );
+  }
+
   async getResumeByContentId(contentId, target = {}) {
     return this.getResumeByContentIds([contentId], target);
   }

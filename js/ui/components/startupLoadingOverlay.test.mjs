@@ -173,11 +173,14 @@ test("loading status toggle hides stage and relay text without hiding the overla
     assert.equal(nodes[0].children[".player-loading-status"].textContent, "");
     settings.showPlayerLoadingStatus = true;
     overlay.setRelayText("");
-    assert.equal(nodes[0].children[".player-loading-status"].textContent, "Preparing video…");
+    assert.equal(
+      nodes[0].children[".player-loading-status"].textContent,
+      "Loading title information…"
+    );
   });
 });
 
-test("disabled overlay, external player and Movi do not start a unified overlay", async () => {
+test("disabled overlay and external player suppress unified loading while legacy Movi keeps internal loading", async () => {
   await fixture(({ overlay, nodes, settings, usesUnifiedStartup }) => {
     settings.loadingOverlayEnabled = false;
     assert.equal(overlay.begin({}), false);
@@ -188,8 +191,8 @@ test("disabled overlay, external player and Movi do not start a unified overlay"
     assert.equal(overlay.begin({}), false);
     settings.browserExternalPlayer = "disabled";
     settings.playerEngine = "movi";
-    assert.equal(overlay.begin({}), false);
-    assert.equal(nodes.length, 0);
+    assert.equal(overlay.begin({}), true);
+    assert.equal(nodes.length, 1);
   });
 });
 
@@ -305,7 +308,7 @@ test("late logo metadata replaces text on the same overlay only after its image 
     logo.onload();
     assert.equal(identity.classList.contains("has-logo"), true);
     assert.equal(logo.classList.contains("hidden"), false);
-    assert.equal(node.children[".player-loading-status"].textContent, "Preparing video…");
+    assert.equal(node.children[".player-loading-status"].textContent, "Loading title information…");
     logo.onerror();
     assert.equal(
       identity.classList.contains("has-logo"),
@@ -406,23 +409,32 @@ test("actual internal playback uses unified loading despite the saved external d
     assert.equal(usesUnifiedStartup(), false);
     assert.equal(overlay.begin({ internalPlayer: true, title: "Offline title" }, "loading"), true);
     assert.equal(nodes.length, 1);
-    assert.equal(nodes[0].children[".player-loading-status"].textContent, "Preparing video…");
+    assert.equal(
+      nodes[0].children[".player-loading-status"].textContent,
+      "Waiting for video data…"
+    );
   });
 });
 
-test("preparation aliases share one honest phase while known processing is a separate detail", async () => {
+test("loading describes each stage and shows processing details separately", async () => {
   await fixture(({ overlay, nodes }) => {
     overlay.begin({ title: "Film" }, "loading");
     const status = nodes[0].children[".player-loading-status"];
-    for (const stage of ["checking", "opening", "loading", "metadata"]) {
+    for (const [stage, label] of Object.entries({
+      checking: "Loading title information…",
+      opening: "Opening player…",
+      resolving: "Resolving stream link…",
+      loading: "Waiting for video data…",
+      metadata: "Reading video information…"
+    })) {
       overlay.setStage(stage);
-      assert.equal(status.textContent, "Preparing video…");
+      assert.equal(status.textContent, label);
     }
     overlay.setRelayText("Preparing remux");
-    assert.equal(status.textContent, "Preparing video…");
+    assert.equal(status.textContent, "Reading video information…");
     assert.equal(nodes[0].children[".player-loading-detail"].textContent, "Preparing remux");
     overlay.setStage("frame");
-    assert.equal(status.textContent, "Starting playback…");
+    assert.equal(status.textContent, "Waiting for the first frame…");
     assert.equal(nodes[0].children[".player-loading-detail"].textContent, "");
     assert.doesNotMatch(nodes[0].innerHTML, />‹ Back/);
     assert.match(nodes[0].innerHTML, /assets\/icons\/ic_player_back\.svg/);
@@ -509,7 +521,8 @@ test("loading distinguishes source attempts from method fallbacks and clears the
     const detail = nodes[0].children[".player-loading-detail"];
     assert.equal(status.textContent, "Stream 1 · Preparing remux playback…");
     overlay.setStage("metadata");
-    assert.equal(status.textContent, "Stream 1 · Preparing remux playback…");
+    assert.equal(status.textContent, "Stream 1 · Reading video information…");
+    overlay.setStage("opening");
     overlay.setPlaybackAttempt({ route: "direct", failedRoute: "remux" });
     assert.equal(status.textContent, "Stream 1 · Opening directly…");
     assert.match(detail.textContent, /Remux playback did not start/);
@@ -517,10 +530,10 @@ test("loading distinguishes source attempts from method fallbacks and clears the
     assert.equal(status.textContent, "Stream 2 · Preparing remux playback…");
     assert.equal(detail.textContent, "Stream 1 could not play. Trying the next stream.");
     overlay.setStage("frame");
-    assert.equal(status.textContent, "Stream 2 · Starting playback…");
+    assert.equal(status.textContent, "Stream 2 · Waiting for the first frame…");
     overlay.finish();
     overlay.begin({ title: "Another film" }, "opening");
-    assert.equal(nodes[0].children[".player-loading-status"].textContent, "Preparing video…");
+    assert.equal(nodes[0].children[".player-loading-status"].textContent, "Opening player…");
     assert.equal(nodes[0].children[".player-loading-detail"].textContent, "");
   });
 });
@@ -539,7 +552,7 @@ test("attempt details respect the loading-status setting and allow only known me
     assert.equal(detail.classList.contains("hidden"), true);
     settings.showPlayerLoadingStatus = true;
     overlay.setPlaybackAttempt({ sourceNumber: "secret", route: "secret", failedRoute: "secret" });
-    assert.equal(status.textContent, "Preparing video…");
+    assert.equal(status.textContent, "Waiting for video data…");
     assert.equal(detail.textContent, "");
   });
 });

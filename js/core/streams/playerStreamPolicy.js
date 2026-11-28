@@ -37,7 +37,9 @@ export function nextEpisodeSelectionOptions(
     mediabunnyMode: settings.mediabunnyMode,
     mediabunnyEnabled: settings.mediabunnyEnabled,
     filenameTranscodeFilter: settings.filenameTranscodeFilter,
-    hdrPreference: resolveHdrPreference(settings),
+    hdrPreference: resolveHdrPreference(
+      manualAutoNext ? { ...settings, streamAutoPlayMode: "FIRST_STREAM" } : settings
+    ),
     probeOnly: false,
     probeForStream,
     mode: manualAutoNext ? "FIRST_STREAM" : mode,

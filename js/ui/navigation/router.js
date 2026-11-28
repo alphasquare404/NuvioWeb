@@ -375,7 +375,7 @@ export const Router = {
           : currentScreen?.params?.handoffReturnRoute;
       const shouldLetPlayerReturnToStream =
         this.current === "player" &&
-        ["stream", "detail", "home"].includes(playerReturnRoute) &&
+        ["stream", "detail", "home", "library"].includes(playerReturnRoute) &&
         state?.route === playerReturnRoute &&
         !currentScreen?.hasBackDismissableOverlay?.();
       // Home uses Back to open/dismiss its sidebar, but that local behavior

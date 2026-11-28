@@ -14,6 +14,8 @@ test("addon candidates are available to autoplay before badge images finish load
     Set,
     Promise,
     normalizeType: (v) => v,
+    PlayerSettingsStore: { get: () => ({}) },
+    isAutoPlayEffectivelyEnabled: () => false,
     StreamBadgeSettingsStore: { snapshot: () => ({ showAddonLogo: false }) },
     mergeStreamItems: (a, b) => [...a, ...b],
     flattenStreams: (r) => r.data.flatMap((g) => g.streams),

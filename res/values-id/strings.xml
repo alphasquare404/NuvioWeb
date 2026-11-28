@@ -710,7 +710,7 @@
     <string name="autoplay_timeout_unlimited">Tidak terbatas</string>
     <string name="autoplay_allowed_addons">Addon yang Diizinkan</string>
     <string name="autoplay_allowed_sources">Sumber yang Diizinkan</string>
-    <string name="autoplay_source_priority_hint">Geser grup untuk mengatur prioritas. Aktifkan atau nonaktifkan setiap sumber.</string>
+    <string name="autoplay_source_priority_hint">Geser grup dan sumber untuk mengatur prioritas. Aktifkan atau nonaktifkan grup dan sumber satu per satu.</string>
     <string name="autoplay_group_addons">Add-on</string>
     <string name="autoplay_group_plugins">Plugin</string>
     <string name="autoplay_group_servers">Server Media</string>
@@ -2466,7 +2466,7 @@
     <string name="settings_preview_examples">Hanya contoh nama file; tidak ada stream yang diambil atau diperiksa.</string>
     <string name="settings_preview_no_matches">Tidak ada contoh yang sesuai dengan perangkat dan filter ini.</string>
     <string name="settings_audio_languages">Bahasa audio</string>
-    <string name="settings_filename_route_short">Perkirakan cara memutar stream dari nama filenya. Jika pemutaran gagal, cara lain yang didukung akan dicoba otomatis.</string>
+    <string name="settings_filename_route_short">Gunakan nama file untuk memilih mode pemutaran awal.</string>
     <string name="settings_filename_filter_short">Perkiraan nama file. Berlaku juga untuk autoplay dan episode berikutnya.</string>
     <string name="settings_filename_help_title">Tentang perkiraan dan jalur cadangan</string>
     <string name="settings_filename_route_help">Jika belum ada jalur yang terverifikasi dan perkiraan nama file nonaktif, coba Direct dulu. Transcode memakai metadata stream yang sudah diperiksa.</string>
@@ -2562,6 +2562,13 @@
     <string name="player_audio_direct_default">Audio bawaan pemutar</string>
     <string name="player_audio_direct_default_help">Browser memilih track selama pemutaran Direct.</string>
     <string name="startup_loading_preparing">Menyiapkan video…</string>
+    <string name="startup_loading_title">Memuat informasi judul…</string>
+    <string name="startup_loading_data">Menunggu data video…</string>
+    <string name="startup_loading_link">Mengambil tautan pemutaran…</string>
+    <string name="startup_keep_waiting">Tunggu lagi</string>
+    <string name="startup_wait_backup">Stream lambat. Menunggu sumber lain…</string>
+    <string name="startup_wait_source">Pemutaran belum maju. Tunggu lagi atau pilih stream lain.</string>
+    <string name="startup_source_timeout">Stream belum mulai hingga batas waktu. Coba lagi atau pilih stream lain.</string>
     <string name="startup_loading_starting">Memulai pemutaran…</string>
     <string name="player_external_player">Pemutar eksternal</string>
     <string name="player_file_on_device">Tersimpan di perangkat ini</string>
@@ -2654,4 +2661,9 @@
     <string name="startup_loading_audio_failed">Konversi audio gagal dimulai. Mencoba cara lain.</string>
     <string name="player_airplay_connected">Terhubung</string>
     <string name="player_airplay_unavailable">AirPlay tidak tersedia untuk stream ini.</string>
+    <string name="stream_selection_missing">Sumber ini sudah tidak tersedia. Pilih stream lain.</string>
+    <string name="autoplay_strategy_title">Urutan pemilihan sumber otomatis</string>
+    <string name="autoplay_strategy_help">Ikuti urutan sumber atau coba hasil pertama yang memenuhi syarat.</string>
+    <string name="autoplay_strategy_priority">Ikuti prioritas</string>
+    <string name="autoplay_strategy_first_ready">Pilih yang tersedia dulu</string>
 </resources>

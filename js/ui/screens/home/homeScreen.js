@@ -2878,6 +2878,7 @@ export const HomeScreen = {
   },
 
   captureRouteState({ nextRoute } = {}) {
+    this.cloudPlaybackRequest = null;
     const route = String(nextRoute || "");
     const isBrowserDrillDown = BROWSER_HOME_DRILL_DOWN_ROUTES.has(route);
     if (Platform.isBrowser() && !isBrowserDrillDown) {
@@ -4701,7 +4702,10 @@ export const HomeScreen = {
         label: t("cw_action_start_from_beginning", {}, "Start from beginning")
       });
     }
-    options.push({ action: "chooseStream", label: t("choose_stream", {}, "Choose stream") });
+    // A cloud progress entry names one provider file, with one refreshed URL.
+    if (String(item.contentType || item.type).toLowerCase() !== "cloud") {
+      options.push({ action: "chooseStream", label: t("choose_stream", {}, "Choose stream") });
+    }
     options.push({ action: "remove", label: t("cw_action_remove", {}, "Remove") });
     return options;
   },
@@ -5519,11 +5523,7 @@ export const HomeScreen = {
   },
 
   openContinueWatchingFromItem(item, options = {}) {
-    const normalizedForCloud = normalizeContinueWatchingItem(item);
-    if (String(normalizedForCloud?.contentType || "").toLowerCase() === "cloud") {
-      void this.resumeCloudContinueWatching(normalizedForCloud);
-      return true;
-    }
+    this.cloudPlaybackRequest = null;
     const params = continueWatchingStreamParams(item, options);
     if (!params) {
       return false;
@@ -5536,6 +5536,12 @@ export const HomeScreen = {
     this.rememberContinueWatchingReturnFocus(anchorIndex, anchorRowKey);
     this.continueWatchingMenu = null;
     this.holdMenuScrollState = null;
+
+    if (String(normalized.type).toLowerCase() === "cloud") {
+      if (params.manualSelection) return false;
+      void this.resumeCloudContinueWatching(normalized, params.startFromBeginning);
+      return true;
+    }
 
     Router.navigate("detail", {
       itemId: normalized.contentId,
@@ -5568,11 +5574,28 @@ export const HomeScreen = {
   // A cloud card cannot go through Detail: its content id names a library item,
   // not an add-on title. Re-resolve the playable URL from the recorded session
   // and hand the player the same resume position it would have passed along.
-  async resumeCloudContinueWatching(item) {
+  showCloudPlaybackError(status) {
+    this.container.querySelector(".home-cloud-playback-error")?.remove();
+    const notice = document.createElement("div");
+    notice.className = "library-toast home-cloud-playback-error";
+    notice.setAttribute("role", "alert");
+    notice.textContent =
+      status === "missingCredentials"
+        ? t("cloud_library_connect_message", {}, "Connect a cloud account in Settings.")
+        : status === "disabled"
+          ? t("cloud_library_error_disabled", {}, "Cloud library is disabled.")
+          : t("cloud_library_play_failed", {}, "Could not play this cloud file.");
+    this.container.appendChild(notice);
+    setTimeout(() => notice.remove(), 6000);
+  },
+
+  async resumeCloudContinueWatching(item, startFromBeginning = false) {
+    const request = (this.cloudPlaybackRequest = {});
     const contentId = String(item?.contentId || "").trim();
     const entry = CloudLibraryPlaybackProgressStore.findForContinueWatching(contentId);
     if (!entry?.providerId) {
-      console.warn("Cloud continue-watching entry is missing its playback session", contentId);
+      this.cloudPlaybackRequest = null;
+      this.showCloudPlaybackError();
       return false;
     }
     const resolved = await cloudLibraryRepository
@@ -5584,7 +5607,7 @@ export const HomeScreen = {
           id: entry.itemId || undefined,
           providerName: entry.providerName,
           name: entry.title,
-          resumePositionMs: entry.positionMs
+          resumePositionMs: startFromBeginning ? 0 : entry.positionMs
         },
         {
           id: entry.fileId,
@@ -5596,8 +5619,10 @@ export const HomeScreen = {
         }
       )
       .catch(() => null);
+    if (request !== this.cloudPlaybackRequest || Router.getCurrent() !== "home") return false;
+    this.cloudPlaybackRequest = null;
     if (resolved?.status !== "success" || !resolved.url) {
-      console.warn("Cloud continue-watching playback could not be resolved", resolved?.status);
+      this.showCloudPlaybackError(resolved?.status);
       return false;
     }
     const streamId = String(entry.videoId || contentId);
@@ -5619,7 +5644,12 @@ export const HomeScreen = {
       streamUrl: resolved.url,
       itemId: contentId,
       itemType: "cloud",
-      resumePositionMs: entry.completed ? 0 : resolved.resumePositionMs || entry.positionMs || 0,
+      prepareSelectedSource: true,
+      startFromBeginning: startFromBeginning || Boolean(entry.completed),
+      resumePositionMs:
+        startFromBeginning || entry.completed
+          ? 0
+          : resolved.resumePositionMs || entry.positionMs || 0,
       videoId: streamId,
       cloudSessionToken: streamId,
       playerTitle: filename,
@@ -12922,6 +12952,10 @@ export const HomeScreen = {
   },
 
   consumeBackRequest() {
+    if (this.cloudPlaybackRequest) {
+      this.cloudPlaybackRequest = null;
+      return true;
+    }
     if (this._homeHoldDialog) {
       this._homeHoldDialog.destroy();
       if (this.continueWatchingMenu) {
@@ -13456,6 +13490,7 @@ export const HomeScreen = {
   },
 
   cleanup() {
+    this.cloudPlaybackRequest = null;
     if (this.browserOfflineHomeEventsBound) {
       window.removeEventListener("offline", this.browserOfflineHomeOfflineHandler);
       window.removeEventListener("online", this.browserOfflineHomeOnlineHandler);
