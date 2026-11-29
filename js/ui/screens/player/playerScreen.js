@@ -2209,6 +2209,8 @@ export const PlayerScreen = {
     this.subtitleLayoutDiagnosticKeys = new Set();
     this.startupSubtitlePreferenceApplied = false;
     this.startupSubtitlePreferenceApplying = false;
+    this.startupSubtitleAutomaticAddonId = null;
+    this.startupSubtitlePromotion = null;
     this.startupAudioPreferenceApplied = false;
     this.startupAudioPreferenceApplying = false;
     this.startupAudioFallbackApplied = false;
@@ -12691,6 +12693,8 @@ export const PlayerScreen = {
     this.selectedManifestSubtitleTrackId = null;
     this.startupSubtitlePreferenceApplied = false;
     this.startupSubtitlePreferenceApplying = false;
+    this.startupSubtitleAutomaticAddonId = null;
+    this.startupSubtitlePromotion = null;
     this.pendingDirectAudioSelection = Number.isInteger(requestedAudioIndex)
       ? { url: streamUrl, index: requestedAudioIndex, remember: rememberRequestedAudio }
       : null;
@@ -16018,7 +16022,7 @@ export const PlayerScreen = {
   applyStartupSubtitlePreference() {
     if (
       this.subtitleExplicitlyOff ||
-      this.startupSubtitlePreferenceApplied ||
+      (this.startupSubtitlePreferenceApplied && !this.startupSubtitleAutomaticAddonId) ||
       this.startupSubtitlePreferenceApplying
     ) {
       return false;
@@ -16096,6 +16100,45 @@ export const PlayerScreen = {
       return true;
     }
 
+    if (this.startupSubtitleAutomaticAddonId && selectedOption?.sourceType === "addon") {
+      // An automatic addon is provisional. Do not replace it with another
+      // addon, or remove it before a late embedded track has readable cues.
+      if (preferredOption?.sourceType !== "internal") return false;
+      const reader = this.relayTextSubtitles || PlayerController.clientRemux;
+      const prepare = this.relayTextSubtitles?.prepare || reader?.prepareSubtitle;
+      if (
+        prepare &&
+        Object.prototype.hasOwnProperty.call(preferredOption.entry, "clientSubtitleId")
+      ) {
+        if (this.startupSubtitlePromotion?.id === preferredOption.id) return false;
+        const promotion = { id: preferredOption.id };
+        this.startupSubtitlePromotion = promotion;
+        const selectionToken = this.subtitleSelectionToken;
+        const addonId = this.startupSubtitleAutomaticAddonId;
+        void Promise.resolve(prepare.call(reader, preferredOption.entry.clientSubtitleId))
+          .then((ready) => {
+            if (
+              !ready ||
+              this.startupSubtitlePromotion !== promotion ||
+              this.subtitleSelectionToken !== selectionToken ||
+              this.startupSubtitleAutomaticAddonId !== addonId ||
+              this.subtitleExplicitlyOff
+            )
+              return;
+            this.startupSubtitlePreferenceApplying = true;
+            try {
+              this.startupSubtitleAutomaticAddonId = null;
+              this.selectSubtitleOption(preferredOption, { focusOptions: false });
+              this.startupSubtitlePreferenceApplied = true;
+            } finally {
+              this.startupSubtitlePreferenceApplying = false;
+            }
+          })
+          .catch(() => {});
+        return false;
+      }
+    }
+
     if (!preferredOption?.entry) {
       if (!isStillLoading) {
         if (preferenceMode === "audio-forced" || selectedOption) {
@@ -16130,6 +16173,8 @@ export const PlayerScreen = {
       preferredTargets.some((target) => this.matchesStartupSubtitleTarget(appliedOption, target))
     );
     this.startupSubtitlePreferenceApplied = applied;
+    this.startupSubtitleAutomaticAddonId =
+      applied && appliedOption.sourceType === "addon" ? appliedOption.id : null;
     return applied;
   },
 
@@ -16220,6 +16265,10 @@ export const PlayerScreen = {
       return false;
     }
     const style = { ...(this.subtitleStyleSettings || {}) };
+    if (["delay", "resetDelay", "reset"].includes(controlId)) {
+      this.startupSubtitleAutomaticAddonId = null;
+      this.startupSubtitlePromotion = null;
+    }
     if (controlId === "delay") {
       this.subtitleDelayMs = clamp(
         Number(this.subtitleDelayMs || 0) + delta * SUBTITLE_DELAY_STEP_MS,
@@ -16386,6 +16435,8 @@ export const PlayerScreen = {
     const previousSubtitleSelectionKey = this.getActiveSubtitleSelectionKey();
     const off = entry.id === "subtitle-off" || entry.trackIndex === -1;
     if (!this.startupSubtitlePreferenceApplying) {
+      this.startupSubtitleAutomaticAddonId = null;
+      this.startupSubtitlePromotion = null;
       this.subtitleExplicitlyOff = off;
       this.startupSubtitlePreferenceApplied = true;
     }

@@ -33,7 +33,9 @@ export function createEmbeddedSubtitles({
     reason = null,
     delay = 0,
     stats = {},
-    revision = 0;
+    revision = 0,
+    preparation = null,
+    prepared = null;
   const track = () => node?.track;
   function notify() {
     onStatus({ subtitle: snapshot() });
@@ -47,6 +49,8 @@ export function createEmbeddedSubtitles({
     clearSubtitleCues(track());
   }
   function dispose() {
+    cancelPreparation();
+    prepared = null;
     sourceAbort?.abort();
     sourceAbort = null;
     worker?.terminate();
@@ -63,6 +67,71 @@ export function createEmbeddedSubtitles({
     state = "off";
     reason = null;
     stats = {};
+  }
+  function cancelPreparation() {
+    if (!preparation) return;
+    preparation.resolve(false);
+    preparation = null;
+    request++;
+    worker?.postMessage({ type: "cancel", sourceId, requestId: request });
+  }
+  function preparedAtCurrentTime(id) {
+    const time = Math.max(0, getTime() - delay);
+    return prepared?.id === id && time >= prepared.result.from && time < prepared.result.to - 8;
+  }
+  // Read a candidate without clearing or rendering over the current addon.
+  function prepare(id) {
+    const candidate = list.find((t) => String(t.id) === String(id));
+    if (!worker || !candidate?.supported || selected !== null) return Promise.resolve(false);
+    if (preparedAtCurrentTime(candidate.id)) return Promise.resolve(true);
+    if (preparation?.id === candidate.id) return preparation.promise;
+    cancelPreparation();
+    prepared = null;
+    request++;
+    let resolve;
+    const promise = new Promise((done) => {
+      resolve = done;
+    });
+    preparation = { id: candidate.id, resolve, promise };
+    worker.postMessage({
+      type: "window",
+      sourceId,
+      requestId: request,
+      trackId: candidate.id,
+      time: Math.max(0, getTime() - delay)
+    });
+    return promise;
+  }
+  function showWindow(result) {
+    if (selected === null) return;
+    pending = false;
+    window = { from: result.from, to: result.to };
+    stats = result.stats;
+    state = "showing";
+    reason = null;
+    if (onDecodedCues) {
+      onDecodedCues(result.cues.map((cue) => ({ ...cue, text: cueText(cue.text) })));
+      notify();
+      return;
+    }
+    const layer = track();
+    if (!layer || selected === null) return;
+    const mode = layer.mode,
+      rev = ++revision;
+    layer.mode = "hidden";
+    for (const cue of Array.from(layer.cues || [])) layer.removeCue(cue);
+    for (const c of result.cues) {
+      const cue = new VTTCue(c.start, c.end, cueText(c.text));
+      cue.id = c.id;
+      layer.addCue(cue);
+    }
+    layer.mode = mode === "disabled" ? "showing" : mode;
+    onCues();
+    requestAnimationFrame(() => {
+      if (rev === revision && selected !== null && layer.mode === "disabled")
+        layer.mode = mode === "disabled" ? "hidden" : mode;
+    });
+    notify();
   }
   function load(time, force = false) {
     if (!worker || selected === null) return;
@@ -83,6 +152,7 @@ export function createEmbeddedSubtitles({
   }
   function select(id) {
     const candidate = list.find((t) => String(t.id) === String(id));
+    cancelPreparation();
     if (!candidate && selected === null && (id === null || id === -1 || id === "off")) return true;
     if (id !== null && id !== -1 && id !== "off" && !candidate?.supported) return false;
     request++;
@@ -97,7 +167,9 @@ export function createEmbeddedSubtitles({
       return true;
     }
     if (onDecodedCues) {
-      load(getTime(), true);
+      if (preparedAtCurrentTime(selected)) showWindow(prepared.result);
+      else load(getTime(), true);
+      prepared = null;
       return true;
     }
     if (typeof VTTCue !== "function") {
@@ -113,7 +185,9 @@ export function createEmbeddedSubtitles({
       video.appendChild(node);
     }
     track().mode = "showing";
-    load(getTime(), true);
+    if (preparedAtCurrentTime(selected)) showWindow(prepared.result);
+    else load(getTime(), true);
+    prepared = null;
     return true;
   }
   function setSource(url) {
@@ -152,35 +226,15 @@ export function createEmbeddedSubtitles({
         return;
       }
       if (data.requestId !== undefined && data.requestId !== request) return;
+      if (preparation && (data.type === "window" || data.type === "error")) {
+        const current = preparation;
+        preparation = null;
+        if (data.type === "window") prepared = { id: current.id, result: data.result };
+        current.resolve(data.type === "window" && preparedAtCurrentTime(current.id));
+        return;
+      }
       if (data.type === "window") {
-        pending = false;
-        window = { from: data.result.from, to: data.result.to };
-        stats = data.result.stats;
-        state = "showing";
-        reason = null;
-        if (onDecodedCues) {
-          onDecodedCues(data.result.cues.map((cue) => ({ ...cue, text: cueText(cue.text) })));
-          notify();
-          return;
-        }
-        const layer = track();
-        if (!layer || selected === null) return;
-        const mode = layer.mode,
-          rev = ++revision;
-        layer.mode = "hidden";
-        for (const cue of Array.from(layer.cues || [])) layer.removeCue(cue);
-        for (const c of data.result.cues) {
-          const cue = new VTTCue(c.start, c.end, cueText(c.text));
-          cue.id = c.id;
-          layer.addCue(cue);
-        }
-        layer.mode = mode === "disabled" ? "showing" : mode;
-        onCues();
-        requestAnimationFrame(() => {
-          if (rev === revision && selected !== null && layer.mode === "disabled")
-            layer.mode = mode === "disabled" ? "hidden" : mode;
-        });
-        notify();
+        showWindow(data.result);
       } else if (data.type === "error") {
         pending = false;
         state = "error";
@@ -190,6 +244,7 @@ export function createEmbeddedSubtitles({
       }
     };
     worker.onerror = () => {
+      cancelPreparation();
       pending = false;
       state = "error";
       reason = "subtitle-worker-error";
@@ -217,6 +272,7 @@ export function createEmbeddedSubtitles({
       load(time, true);
     },
     select,
+    prepare,
     tracks: () => list.map((t) => ({ ...t, selected: t.id === selected })),
     setDelay(value) {
       if (delay !== value) {

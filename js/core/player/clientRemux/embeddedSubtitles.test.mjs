@@ -2,6 +2,90 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createEmbeddedSubtitles } from "./embeddedSubtitles.mjs";
 
+function preparationFixture() {
+  const messages = [],
+    rendered = [];
+  const worker = { postMessage: (m) => messages.push(m), terminate() {} };
+  let time = 60;
+  const reader = createEmbeddedSubtitles({
+    video: { paused: true },
+    getTime: () => time,
+    onTracks() {},
+    onStatus() {},
+    onDecodedCues: (cues) => rendered.push(cues),
+    makeTransport: () => worker
+  });
+  reader.setSource("https://media.example/movie.mkv");
+  const sourceId = messages[0].sourceId;
+  const receive = (data) => worker.onmessage({ data: { sourceId, ...data } });
+  receive({ type: "tracks", tracks: [{ id: 3, supported: true }] });
+  rendered.length = 0;
+  return {
+    reader,
+    messages,
+    rendered,
+    receive,
+    seek: (value) => {
+      time = value;
+    },
+    window: { from: 58, to: 85, cues: [{ start: 60, end: 63, text: "Ready" }], stats: {} }
+  };
+}
+
+test("preparation leaves addon rendering untouched and selection uses prepared cues without another read", async () => {
+  const f = preparationFixture();
+  try {
+    const ready = f.reader.prepare(3);
+    const request = f.messages.at(-1);
+    await f.receive({ type: "window", requestId: request.requestId, result: f.window });
+    assert.equal(await ready, true);
+    assert.deepEqual(f.rendered, []);
+    assert.equal(f.reader.tracks()[0].selected, false);
+    f.reader.select(3);
+    assert.equal(f.rendered.at(-1)[0].text, "Ready");
+    assert.equal(f.messages.filter((m) => m.type === "window").length, 1);
+  } finally {
+    f.reader.destroy();
+  }
+});
+
+test("failed preparation, cancellation and source disposal never publish stale cues", async () => {
+  for (const mode of ["error", "off", "dispose"]) {
+    const f = preparationFixture();
+    try {
+      const ready = f.reader.prepare(3);
+      const request = f.messages.at(-1);
+      if (mode === "error")
+        await f.receive({
+          type: "error",
+          requestId: request.requestId,
+          reason: "subtitle-scan-budget"
+        });
+      else if (mode === "off") f.reader.select(null);
+      else f.reader.dispose();
+      assert.equal(await ready, false);
+      await f.receive({ type: "window", requestId: request.requestId, result: f.window });
+      assert.ok(f.rendered.every((cues) => cues.length === 0));
+    } finally {
+      f.reader.destroy();
+    }
+  }
+});
+
+test("a seek outside the prepared window prevents automatic handoff", async () => {
+  const f = preparationFixture();
+  try {
+    const ready = f.reader.prepare(3);
+    const request = f.messages.at(-1);
+    f.seek(600);
+    await f.receive({ type: "window", requestId: request.requestId, result: f.window });
+    assert.equal(await ready, false);
+    assert.deepEqual(f.rendered, []);
+  } finally {
+    f.reader.destroy();
+  }
+});
+
 test("subtitle worker can resolve a source and keeps stale cues cleared after None", async () => {
   const messages = [];
   const cues = [];

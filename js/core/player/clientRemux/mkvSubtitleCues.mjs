@@ -2,7 +2,10 @@
 export const CUE_LIMITS = Object.freeze({
   cueRecords: 16384,
   cueIndexBytes: 4 * 1024 ** 2,
-  cueElements: 200000,
+  // Multilingual files can have hundreds of thousands of tiny cue elements
+  // even within the 4 MiB index limit (45 subtitle tracks need ~295k).
+  // Keep CPU work bounded independently of bytes and retained track records.
+  cueElements: 1000000,
   cueResolvedEntries: 512,
   seekHeads: 4
 });
