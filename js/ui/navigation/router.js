@@ -1,5 +1,6 @@
 import { StartupLoadingOverlay } from "../components/startupLoadingOverlay.js";
 import { closeNavigationSearch } from "../components/desktopNavigation.js";
+import { NuvioDialog } from "../components/nuvioDialog.js";
 import { HomeScreen } from "../screens/home/homeScreen.js";
 import { PlayerScreen } from "../screens/player/playerScreen.js";
 import { MoviPlayerScreen } from "../screens/player/movi/moviPlayerScreen.js";
@@ -193,6 +194,9 @@ export const Router = {
   ignoreNextPopstate: false,
   browserHistoryIndex: null,
   browserHistoryProvenance: null,
+  restoringOverlayHistory: null,
+  pendingMount: null,
+  homeHistoryIndex: null,
   // Bounded stack of live layers still sitting behind the current screen --
   // e.g. [Home, Detail] while Stream is open over both. It mirrors the browser
   // history entries directly behind the current one, capped at
@@ -201,6 +205,7 @@ export const Router = {
   // The document's own scroll-lock state from before the first layer went up.
   suspendedDocumentChrome: null,
   pendingPreviousRouteBack: null,
+  expiredHistoryTraversal: null,
 
   routes: {
     home: HomeScreen,
@@ -340,32 +345,126 @@ export const Router = {
     }
     this.popstateBound = true;
     window.addEventListener("popstate", async (event) => {
+      const state = event?.state || null;
+      const targetIndex = getNuvioHistoryIndex(state);
+      const departingBrowserHistoryIndex = this.browserHistoryIndex;
+      const isForward =
+        targetIndex != null &&
+        departingBrowserHistoryIndex != null &&
+        targetIndex > departingBrowserHistoryIndex;
+      const restoring = this.restoringOverlayHistory;
+      this.restoringOverlayHistory = null;
+      if (restoring?.index === targetIndex && restoring?.route === state?.route) {
+        this.browserHistoryIndex = targetIndex;
+        this.browserHistoryProvenance = getNuvioHistoryProvenance(state);
+        restoring.finish(true);
+        return;
+      }
+      restoring?.finish(false);
+      if (
+        targetIndex != null &&
+        targetIndex === departingBrowserHistoryIndex &&
+        state.route === this.current
+      ) {
+        return;
+      }
       // Both of these discard the popstate. A Back that someone is waiting on
       // has to be told it did not land, or its caller waits forever -- which is
       // how a swallowed popstate left the player unable to be exited at all,
       // every later Back silently dropped by its own in-progress guard.
-      if (this.ignoreNextPopstate) {
+      if (this.ignoreNextPopstate && !isForward) {
         this.ignoreNextPopstate = false;
         this.settlePreviousRouteBack(false);
         return;
       }
-      if (Date.now() < Number(this.suppressPopstateUntil || 0)) {
+      this.ignoreNextPopstate = false;
+      if (!isForward && Date.now() < Number(this.suppressPopstateUntil || 0)) {
         if (window?.history && typeof window.history.pushState === "function") {
           window.history.pushState(this.createBrowserHistoryState(), "");
         }
         this.settlePreviousRouteBack(false);
         return;
       }
-      const state = event?.state || null;
       const hasValidHistoryTarget = Boolean(state?.route && this.routes[state.route]);
-      const departingBrowserHistoryIndex = this.browserHistoryIndex;
-      this.browserHistoryIndex = getNuvioHistoryIndex(state);
+      const departingRoute = this.current;
+      const departingParams = this.currentParams;
+      const expired = this.expiredHistoryTraversal;
+      if (
+        expired &&
+        targetIndex === expired.expectedIndex &&
+        departingBrowserHistoryIndex === expired.fromIndex &&
+        state?.route === expired.expectedRoute
+      ) {
+        this.expiredHistoryTraversal = null;
+        if (Date.now() <= expired.ignoreUntil && departingRoute !== state.route) {
+          this.restoreHistoryPosition(
+            departingRoute,
+            departingBrowserHistoryIndex,
+            departingBrowserHistoryIndex - targetIndex
+          );
+          return;
+        }
+      }
+      if (state?.retiredPlayback) {
+        if (isForward) {
+          void this.restoreHistoryPosition(
+            departingRoute,
+            departingBrowserHistoryIndex,
+            departingBrowserHistoryIndex - targetIndex
+          );
+        } else {
+          this.browserHistoryIndex = targetIndex;
+          this.skipConsumeNextPopstate = true;
+          window.history.back();
+        }
+        return;
+      }
+      if (
+        !isForward &&
+        targetIndex != null &&
+        departingRoute === "home" &&
+        departingBrowserHistoryIndex === this.homeHistoryIndex &&
+        targetIndex < this.homeHistoryIndex
+      ) {
+        this.restoreHistoryPosition(
+          departingRoute,
+          departingBrowserHistoryIndex,
+          departingBrowserHistoryIndex - targetIndex
+        );
+        return;
+      }
+      if (
+        !isForward &&
+        this.pendingMount &&
+        !this.pendingMount.fromHistory &&
+        !this.pendingPreviousRouteBack &&
+        targetIndex != null &&
+        departingBrowserHistoryIndex != null &&
+        targetIndex < departingBrowserHistoryIndex
+      ) {
+        const pending = this.pendingMount;
+        this.pendingMount = null;
+        const restored = await this.restoreHistoryPosition(
+          pending.committedState?.route,
+          departingBrowserHistoryIndex,
+          departingBrowserHistoryIndex - targetIndex
+        );
+        if (this.current === departingRoute && this.currentParams === departingParams) {
+          if (restored) await this.backFromPendingNavigation({ recovering: true });
+          else
+            await this.recoverRoute(pending.committedState?.route, pending.committedState?.params);
+        }
+        return;
+      }
+      this.browserHistoryIndex = targetIndex;
       this.browserHistoryProvenance = getNuvioHistoryProvenance(state);
       const completingRequestedBack = Boolean(
         this.pendingPreviousRouteBack &&
         state?.route === this.pendingPreviousRouteBack.expectedRoute &&
         getNuvioHistoryIndex(state) === this.pendingPreviousRouteBack.expectedIndex
       );
+      if (completingRequestedBack) clearTimeout(this.pendingPreviousRouteBack.timer);
+      const recoveryParams = completingRequestedBack && this.pendingPreviousRouteBack.params;
       const shouldSkipConsume = Boolean(this.skipConsumeNextPopstate || completingRequestedBack);
       this.skipConsumeNextPopstate = false;
       const currentScreen = this.getCurrentScreen();
@@ -378,33 +477,38 @@ export const Router = {
         ["stream", "detail", "home", "library"].includes(playerReturnRoute) &&
         state?.route === playerReturnRoute &&
         !currentScreen?.hasBackDismissableOverlay?.();
-      // Home uses Back to open/dismiss its sidebar, but that local behavior
-      // must not consume a valid Forward traversal into another Nuvio route.
-      const shouldSkipHomeForwardConsume = Boolean(
+      // The Home sidebar does not own history traversal to another page.
+      const shouldSkipHomeConsume = Boolean(
         this.current === "home" && hasValidHistoryTarget && state.route !== this.current
       );
       const consumeResult =
-        !shouldSkipConsume && !shouldLetPlayerReturnToStream && !shouldSkipHomeForwardConsume
-          ? currentScreen?.consumeBackRequest?.({
-              source: "popstate",
-              hasValidHistoryTarget,
-              targetRoute: hasValidHistoryTarget ? state.route : null
-            })
+        !isForward && !shouldSkipConsume
+          ? NuvioDialog.dismissTop() ||
+            (!shouldLetPlayerReturnToStream &&
+              !shouldSkipHomeConsume &&
+              currentScreen?.consumeBackRequest?.({
+                source: "popstate",
+                hasValidHistoryTarget,
+                targetRoute: hasValidHistoryTarget ? state.route : null
+              }))
           : false;
       if (consumeResult) {
         if (
           consumeResult !== "history" &&
-          window?.history &&
-          typeof window.history.pushState === "function"
+          this.current === departingRoute &&
+          this.currentParams === departingParams &&
+          departingBrowserHistoryIndex != null
         ) {
-          const previousIndex = this.browserHistoryIndex;
-          const previousRoute = hasValidHistoryTarget ? state.route : null;
-          this.browserHistoryIndex = Math.max(0, Number(this.browserHistoryIndex || 0)) + 1;
-          this.browserHistoryProvenance = this.createBrowserHistoryProvenance(
-            previousIndex,
-            previousRoute
-          );
-          window.history.pushState(this.createBrowserHistoryState(), "");
+          const distance =
+            departingBrowserHistoryIndex - (targetIndex ?? departingBrowserHistoryIndex - 1);
+          if (distance > 0) {
+            // Keep any entries already in the browser's Forward history.
+            void this.restoreHistoryPosition(
+              departingRoute,
+              departingBrowserHistoryIndex,
+              distance
+            );
+          }
         }
         this.settlePreviousRouteBack(false);
         return;
@@ -414,16 +518,23 @@ export const Router = {
         return;
       }
       if (hasValidHistoryTarget) {
-        await this.navigate(state.route, state.params || {}, {
-          fromHistory: true,
-          skipStackPush: true,
-          isBackNavigation: true,
-          captureHistoryIndex: departingBrowserHistoryIndex
-        });
-        this.settlePreviousRouteBack({
-          route: this.current,
-          index: this.browserHistoryIndex
-        });
+        try {
+          await this.navigate(
+            state.route,
+            { ...state.params, ...recoveryParams },
+            {
+              fromHistory: true,
+              skipStackPush: true,
+              isBackNavigation: true,
+              previousParams: departingParams,
+              captureHistoryIndex: departingBrowserHistoryIndex
+            }
+          );
+          this.settlePreviousRouteBack({ route: this.current, index: this.browserHistoryIndex });
+        } catch (error) {
+          this.settlePreviousRouteBack(false);
+          console.error("Could not open history entry", error);
+        }
         return;
       }
       if (this.current && this.current !== "home" && this.routes.home) {
@@ -446,6 +557,30 @@ export const Router = {
       Number(this.suppressPopstateUntil || 0),
       Date.now() + Math.max(0, Number(durationMs || 0))
     );
+  },
+
+  restoreHistoryPosition(route, index, distance) {
+    if (!route || !Number.isInteger(index) || !distance) return Promise.resolve(false);
+    this.restoringOverlayHistory?.finish(false);
+    return new Promise((resolve) => {
+      let timer;
+      const recovery = {
+        index,
+        route,
+        finish: (landed) => {
+          clearTimeout(timer);
+          if (this.restoringOverlayHistory === recovery) this.restoringOverlayHistory = null;
+          resolve(landed);
+        }
+      };
+      this.restoringOverlayHistory = recovery;
+      timer = setTimeout(() => recovery.finish(false), 1000);
+      try {
+        window.history.go(distance);
+      } catch (_) {
+        recovery.finish(false);
+      }
+    });
   },
 
   ignoreSinglePopstate() {
@@ -482,6 +617,11 @@ export const Router = {
     // the same one-time-directive leak navigate()'s own stack push already
     // guards against for the non-browser-history fallback path.
     const { forceReload: _forceReload, ...persistableParams } = params || {};
+    if (route === "player" && persistableParams.offlineDownloadId) {
+      delete persistableParams.offlineObjectUrl;
+      delete persistableParams.streamUrl;
+      delete persistableParams.streamCandidates;
+    }
     return {
       route,
       params: persistableParams,
@@ -501,12 +641,25 @@ export const Router = {
     );
   },
 
-  backToPreviousNuvioRoute(routeName) {
+  backToPreviousNuvioRoute(routeName, options = {}) {
+    if (!this.canBackToPreviousNuvioRoute(routeName)) {
+      return { accepted: false, settled: Promise.resolve(false) };
+    }
+    return this.traverseToNuvioEntry(
+      routeName,
+      this.browserHistoryProvenance.previousIndex,
+      options
+    );
+  },
+
+  traverseToNuvioEntry(routeName, index, { params, retirePlayback = false } = {}) {
+    const distance = this.browserHistoryIndex - index;
     if (
       this.pendingPreviousRouteBack ||
-      !this.canBackToPreviousNuvioRoute(routeName) ||
-      !window?.history ||
-      typeof window.history.back !== "function"
+      !Number.isInteger(index) ||
+      index < 0 ||
+      distance < 1 ||
+      typeof window?.history?.go !== "function"
     ) {
       return { accepted: false, settled: Promise.resolve(false) };
     }
@@ -514,13 +667,31 @@ export const Router = {
     const settled = new Promise((done) => {
       resolve = done;
     });
-    this.pendingPreviousRouteBack = {
+    this.expiredHistoryTraversal = null;
+    const request = (this.pendingPreviousRouteBack = {
       expectedRoute: routeName,
-      expectedIndex: this.browserHistoryProvenance.previousIndex,
+      expectedIndex: index,
+      fromIndex: this.browserHistoryIndex,
+      params,
       resolve
-    };
+    });
+    request.timer = setTimeout(() => {
+      if (this.pendingPreviousRouteBack !== request) return;
+      this.expiredHistoryTraversal = {
+        expectedRoute: routeName,
+        expectedIndex: index,
+        fromIndex: request.fromIndex,
+        ignoreUntil: Date.now() + 1500
+      };
+      this.settlePreviousRouteBack(false);
+    }, 1500);
     try {
-      window.history.back();
+      const departingState = window.history.state;
+      if (retirePlayback && departingState?.route === "player") {
+        window.history.replaceState({ ...departingState, retiredPlayback: true }, "");
+      }
+      if (distance === 1) window.history.back();
+      else window.history.go(-distance);
       return { accepted: true, settled };
     } catch (_) {
       this.settlePreviousRouteBack(false);
@@ -532,11 +703,42 @@ export const Router = {
     const pending = this.pendingPreviousRouteBack;
     if (!pending) return;
     this.pendingPreviousRouteBack = null;
+    clearTimeout(pending.timer);
     pending.resolve(
       Boolean(
         result && result.route === pending.expectedRoute && result.index === pending.expectedIndex
       )
     );
+  },
+
+  async goHome() {
+    if (this.current === "home" || this.pendingPreviousRouteBack) return;
+    const from = this.current;
+    const params = this.currentParams;
+    const request = this.traverseToNuvioEntry("home", this.homeHistoryIndex);
+    if (request.accepted && (await request.settled)) return;
+    if (this.current === from && this.currentParams === params) {
+      await this.navigate(
+        "home",
+        {},
+        { replaceHistory: true, skipStackPush: true, homeRoot: true }
+      );
+    }
+  },
+
+  async recoverRoute(route, params = {}, fromHistory = false) {
+    if (!this.routes[route]) return;
+    if (!fromHistory) {
+      this.browserHistoryIndex = getNuvioHistoryIndex(window.history.state);
+      this.browserHistoryProvenance = getNuvioHistoryProvenance(window.history.state);
+    }
+    await this.navigate(route, params, {
+      fromHistory,
+      replaceHistory: !fromHistory,
+      skipStackPush: true,
+      isBackNavigation: true,
+      recovering: true
+    });
   },
 
   hasPreviousBrowserHistoryEntry() {
@@ -923,6 +1125,7 @@ export const Router = {
     }
 
     const previousRoute = this.current;
+    const committedState = window?.history?.state || null;
     // The entry the outgoing screen occupies. On a Back/Forward the popstate
     // handler has already moved browserHistoryIndex to the target, so the
     // departing index arrives separately -- the same value route-state capture
@@ -940,6 +1143,8 @@ export const Router = {
     if (
       (fromHistory || options?.isBackNavigation) &&
       routeName === this.current &&
+      !this.pendingMount &&
+      !options.recovering &&
       !targetParams?.forceReload &&
       describesSameScreen(this.currentParams, targetParams)
     ) {
@@ -949,6 +1154,7 @@ export const Router = {
 
     const resumableDepth = this.findResumableSuspendedLayer(routeName, options);
     if (resumableDepth >= 0) {
+      this.pendingMount = null;
       await this.resumeSuspendedLayer(resumableDepth, routeName, targetParams, previousRoute);
       this.settlePreviousRouteBack({ route: this.current, index: this.browserHistoryIndex });
       return;
@@ -1043,8 +1249,32 @@ export const Router = {
       previousRoute
     });
 
-    await Screen.mount(this.currentParams, navigationContext);
-    this.reassertTopLayerChrome(routeName);
+    const mount = { fromHistory, committedState };
+    this.pendingMount = mount;
+    try {
+      await Screen.mount(this.currentParams, navigationContext);
+    } catch (error) {
+      if (this.pendingMount !== mount) return;
+      this.pendingMount = null;
+      StartupLoadingOverlay.finish();
+      if (!options.recovering) {
+        if (fromHistory && options.previousParams) {
+          const landed = await this.restoreHistoryPosition(
+            previousRoute,
+            outgoingHistoryIndex,
+            outgoingHistoryIndex - this.browserHistoryIndex
+          );
+          if (this.current === routeName && this.currentParams === targetParams) {
+            await this.recoverRoute(previousRoute, options.previousParams, landed);
+          }
+        } else if (previousRoute) {
+          await this.backFromPendingNavigation({ recovering: true });
+        } else if (routeName !== "home") {
+          await this.recoverRoute("home");
+        }
+      }
+      throw error;
+    }
     logRouterPerf("navigate", {
       ms: Number((routerPerfNow() - navigationStart).toFixed(2)),
       route: routeName,
@@ -1056,9 +1286,15 @@ export const Router = {
 
     // If another navigation happened while this screen was mounting, this
     // navigation is stale and must not write an extra history entry.
-    if (this.current !== routeName || this.currentParams !== targetParams) {
+    if (
+      this.pendingMount !== mount ||
+      this.current !== routeName ||
+      this.currentParams !== targetParams
+    ) {
       return;
     }
+    this.pendingMount = null;
+    this.reassertTopLayerChrome(routeName);
 
     const pullRefreshHandler = Platform.isBrowser()
       ? getBrowserPullRefreshHandler(routeName, Screen)
@@ -1078,11 +1314,21 @@ export const Router = {
       if (!this.historyInitialized) {
         this.browserHistoryIndex = getNuvioHistoryIndex(window.history.state) ?? 0;
         this.browserHistoryProvenance = null;
+        if (routeName === "home") this.homeHistoryIndex = this.browserHistoryIndex;
         const state = this.createBrowserHistoryState();
         window.history.replaceState(state, "");
         this.historyInitialized = true;
       } else if (!fromHistory) {
         if (replaceHistory || NON_BACKSTACK_ROUTES.has(previousRoute)) {
+          if (
+            routeName === "home" &&
+            (options.homeRoot ||
+              targetParams.forceReload ||
+              NON_BACKSTACK_ROUTES.has(previousRoute) ||
+              this.homeHistoryIndex == null)
+          ) {
+            this.homeHistoryIndex = this.browserHistoryIndex;
+          }
           RouteStateStore.clearByHistoryEntry(this.browserHistoryIndex);
           const state = this.createBrowserHistoryState();
           window.history.replaceState(state, "");
@@ -1093,6 +1339,7 @@ export const Router = {
             previousIndex,
             previousRoute
           );
+          RouteStateStore.clearForwardHistoryEntries(previousIndex);
           const state = this.createBrowserHistoryState();
           window.history.pushState(state, "");
         }
@@ -1106,7 +1353,7 @@ export const Router = {
     await Screen.afterNavigationCommit?.(this.currentParams, navigationContext);
   },
 
-  async backFromPendingNavigation() {
+  async backFromPendingNavigation({ recovering = false } = {}) {
     // The current history entry still represents the caller until mount completes.
     // Restore that entry in place so a fast Back neither skips it nor records a stale route.
     const historyState = window?.history?.state || null;
@@ -1121,7 +1368,8 @@ export const Router = {
       await this.navigate(targetRoute, historyState.params || {}, {
         fromHistory: true,
         skipStackPush: true,
-        isBackNavigation: true
+        isBackNavigation: true,
+        recovering
       });
       return;
     }
@@ -1134,6 +1382,8 @@ export const Router = {
   },
 
   async back(options = {}) {
+    if (!options?.skipConsume && NuvioDialog.dismissTop()) return;
+    if (this.restoringOverlayHistory) return;
     // A forward navigation commits its browser entry only after the screen has
     // finished mounting. A Back during that window still sees the caller's
     // history state, so history.back() would skip the caller and land on an
@@ -1142,7 +1392,8 @@ export const Router = {
     if (
       !options?.skipPendingHistoryCheck &&
       committedHistoryRoute &&
-      committedHistoryRoute !== this.current
+      (committedHistoryRoute !== this.current ||
+        (this.pendingMount && !this.pendingMount.fromHistory))
     ) {
       await this.backFromPendingNavigation();
       return;
@@ -1169,26 +1420,22 @@ export const Router = {
       typeof window.history.back === "function" &&
       this.hasPreviousBrowserHistoryEntry()
     ) {
-      if (options?.skipConsume) {
-        this.skipConsumeNextPopstate = true;
-      }
+      this.expiredHistoryTraversal = null;
+      this.skipConsumeNextPopstate = true;
       window.history.back();
       return;
     }
 
     if (this.stack.length === 0) {
       if (this.current && this.current !== "home" && this.routes.home) {
-        const departingRoute = this.current;
-        this.routes[this.current].cleanup?.();
-        this.current = "home";
-        window.__NUVIO_CURRENT_ROUTE__ = "home";
-        this.currentParams = {};
-        setBrowserRouteTitle("home");
-        await this.routes.home.mount(
+        await this.navigate(
+          "home",
           {},
           {
             isBackNavigation: true,
-            previousRoute: departingRoute
+            skipStackPush: true,
+            replaceHistory: true,
+            homeRoot: true
           }
         );
         return;
@@ -1205,19 +1452,11 @@ export const Router = {
       return;
     }
 
-    const departingRoute = this.current;
-    this.captureCurrentRouteState(previousRoute);
-    this.routes[this.current].cleanup?.();
-    this.current = previousRoute;
-    window.__NUVIO_CURRENT_ROUTE__ = previousRoute;
-    this.currentParams = previousParams;
-    setBrowserRouteTitle(previousRoute);
-    const navigationContext = this.resolveNavigationContext(previousRoute, previousParams, {
+    await this.navigate(previousRoute, previousParams, {
       isBackNavigation: true,
-      previousRoute: departingRoute
+      skipStackPush: true,
+      replaceHistory: true
     });
-
-    await this.routes[previousRoute].mount(previousParams, navigationContext);
   },
 
   getCurrent() {

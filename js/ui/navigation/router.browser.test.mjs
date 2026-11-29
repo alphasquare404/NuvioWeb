@@ -56,15 +56,18 @@ const history = {
 
   back() {
     historyCalls.push({ type: "back" });
-    if (this.index === 0) return;
-    this.index -= 1;
-    this.pendingTraversal = dispatchPopstate(this.state);
+    this.go(-1);
   },
 
   forward() {
     historyCalls.push({ type: "forward" });
-    if (this.index >= this.entries.length - 1) return;
-    this.index += 1;
+    this.go(1);
+  },
+
+  go(offset) {
+    const target = this.index + offset;
+    if (target < 0 || target >= this.entries.length) return;
+    this.index = target;
     this.pendingTraversal = dispatchPopstate(this.state);
   },
 
@@ -286,6 +289,10 @@ function resetRouter(routes) {
   Router.popstateBound = false;
   Router.suppressPopstateUntil = 0;
   Router.skipConsumeNextPopstate = false;
+  Router.restoringOverlayHistory = null;
+  Router.pendingMount = null;
+  Router.homeHistoryIndex = null;
+  Router.expiredHistoryTraversal = null;
   Router.ignoreNextPopstate = false;
   Router.browserHistoryIndex = null;
   Router.browserHistoryProvenance = null;
@@ -1537,6 +1544,245 @@ test("Detail → Detail app Back restores the existing first Detail entry", asyn
   assert.deepEqual(historyRoutes(), ["detail", "detail"]);
 });
 
+test("Back cancels a pending Detail without leaving the committed Detail", async () => {
+  for (const browserBack of [false, true]) {
+    const detail = makeScreen("detail");
+    let release;
+    const mount = detail.mount;
+    detail.mount = async function (params, context) {
+      if (params.itemId === "B")
+        await new Promise((resolve) => {
+          release = resolve;
+        });
+      return mount.call(this, params, context);
+    };
+    resetRouter({ home: makeScreen("home"), detail });
+    Router.init();
+    await Router.navigate("home");
+    await Router.navigate("detail", { itemId: "A" });
+    const pending = Router.navigate("detail", { itemId: "B" });
+    if (browserBack) history.back();
+    else await Router.back();
+    await history.whenSettled();
+    assert.equal(Router.currentParams.itemId, "A");
+    assert.equal(history.state.params.itemId, "A");
+    release();
+    await pending;
+    assert.deepEqual(historyRoutes(), ["home", "detail"]);
+    assert.equal(Router.currentParams.itemId, "A");
+  }
+});
+
+test("failed mount restores the committed screen and its browser entry", async () => {
+  const detail = makeScreen("detail");
+  detail.mount = async () => {
+    throw new Error("fixture mount failure");
+  };
+  resetRouter({ home: makeScreen("home"), detail });
+  Router.init();
+  await Router.navigate("home");
+  await assert.rejects(Router.navigate("detail"), /fixture mount failure/);
+  assert.equal(Router.current, "home");
+  assert.equal(history.state.route, "home");
+  assert.deepEqual(historyRoutes(), ["home"]);
+});
+
+test("Home reuses the startup entry and generic Back commits its fallback", async () => {
+  resetRouter({
+    home: makeScreen("home"),
+    detail: makeScreen("detail"),
+    library: makeScreen("library")
+  });
+  Router.init();
+  await Router.navigate("home");
+  await Router.navigate("detail");
+  await Router.navigate("library");
+  await Router.goHome();
+  assert.equal(history.index, 0);
+  assert.equal(Router.current, "home");
+  assert.deepEqual(historyRoutes(), ["home", "detail", "library"]);
+  await Router.back();
+  assert.equal(Router.current, "home");
+
+  resetRouter({ home: makeScreen("home"), detail: makeScreen("detail") });
+  Router.init();
+  await Router.navigate("detail");
+  await Router.back();
+  assert.deepEqual(historyRoutes(), ["home"]);
+  assert.equal(Router.current, "home");
+});
+
+test("missing popstate settles a requested Back and permits another one", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  resetRouter({ detail: makeScreen("detail"), stream: makeScreen("stream") });
+  Router.init();
+  await Router.navigate("detail");
+  await Router.navigate("stream");
+  const browserBack = history.back;
+  history.back = () => {};
+  try {
+    const pending = Router.backToPreviousNuvioRoute("detail");
+    assert.equal(pending.accepted, true);
+    context.mock.timers.tick(1600);
+    assert.equal(await pending.settled, false);
+  } finally {
+    history.back = browserBack;
+  }
+  const retry = Router.backToPreviousNuvioRoute("detail");
+  await history.whenSettled();
+  assert.equal(await retry.settled, true);
+  assert.equal(Router.current, "detail");
+});
+
+test("new history branches clear snapshots and long sessions stay bounded", async () => {
+  resetRouter({
+    home: makeScreen("home"),
+    detail: makeScreen("detail"),
+    search: makeScreen("search")
+  });
+  Router.init();
+  await Router.navigate("home");
+  await Router.navigate("detail");
+  RouteStateStore.set("profile:1:entry:1:detail:old", { top: 40 });
+  history.back();
+  await history.whenSettled();
+  await Router.navigate("search");
+  assert.equal(RouteStateStore.get("profile:1:entry:1:detail:old"), null);
+  for (let i = 0; i < 128; i++) RouteStateStore.set(`profile:1:entry:${i}:detail:${i}`, i);
+  assert.equal(RouteStateStore.get("profile:1:entry:0:detail:0"), 0);
+  RouteStateStore.set("profile:1:entry:128:detail:128", 128);
+  assert.equal(RouteStateStore.get("profile:1:entry:1:detail:1"), null);
+  assert.equal(RouteStateStore.get("profile:1:entry:0:detail:0"), 0);
+});
+
+test("Collection editor Back reuses Settings and uses replacement for a direct entry", async () => {
+  for (const startsInSettings of [true, false]) {
+    const editor = makeScreen("collectionEdit", {
+      consumeBackRequest: originalRoutes.collectionEdit.consumeBackRequest
+    });
+    resetRouter({ settings: makeScreen("settings"), collectionEdit: editor });
+    Router.init();
+    if (startsInSettings) await Router.navigate("settings");
+    await Router.navigate("collectionEdit", { collectionId: "fixture" });
+    await Router.back();
+    await history.whenSettled();
+    await flushNavigation();
+    assert.equal(Router.current, "settings");
+    assert.equal(history.index, 0);
+    assert.deepEqual(
+      historyRoutes(),
+      startsInSettings ? ["settings", "collectionEdit"] : ["settings"]
+    );
+  }
+});
+
+test("failed playback reuses the same list and Forward cannot restart the retired Player", async () => {
+  const detail = makeDetailScreen();
+  const stream = makeStreamScreen();
+  const player = makePlayerBackScreen();
+  resetRouter({ detail, stream, player });
+  Router.init();
+  const origin = { itemType: "series", itemId: "series", videoId: "e1" };
+  await Router.navigate("detail", { itemId: origin.itemId });
+  await Router.navigate("stream", origin);
+  await Router.navigate("player", {
+    ...origin,
+    streamRouteParams: origin,
+    returnToStreamOnBack: true
+  });
+  player.streamCandidates = [{ id: "backup" }];
+  await player.returnToStreamPicker("Failed");
+  assert.equal(history.index, 1);
+  assert.equal(Router.currentParams.playbackFailureMessage, "Failed");
+  assert.equal(Router.currentParams.autoResolvedStreams[0].id, "backup");
+  assert.deepEqual(historyRoutes(), ["detail", "stream", "player"]);
+  history.forward();
+  await history.whenSettled();
+  assert.equal(Router.current, "stream");
+  assert.equal(history.index, 1);
+  await Router.back();
+  await history.whenSettled();
+  assert.equal(Router.current, "detail");
+});
+
+test("a different playing episode opens recovery sources for that episode", async () => {
+  const stream = makeStreamScreen();
+  const player = makePlayerBackScreen();
+  resetRouter({ stream, player });
+  Router.init();
+  const origin = { itemType: "series", itemId: "series", videoId: "e1", season: 1, episode: 1 };
+  await Router.navigate("stream", origin);
+  await Router.navigate("player", {
+    ...origin,
+    videoId: "e2",
+    episode: 2,
+    streamRouteParams: origin
+  });
+  player.streamCandidates = [{ id: "e2-source" }];
+  player.getPlaybackCurrentSeconds = () => 42;
+  await player.returnToStreamPicker("Failed");
+  assert.equal(Router.currentParams.videoId, "e2");
+  assert.equal(Router.currentParams.episode, 2);
+  assert.equal(Router.currentParams.resumePositionMs, 42000);
+  assert.equal(Router.currentParams.autoResolvedStreams[0].id, "e2-source");
+});
+
+test("a retained Stream list receives the failure without resetting its scroll, filter or focus", async () => {
+  const stream = makeStreamScreen();
+  const player = makePlayerBackScreen();
+  const container = makeContainer();
+  stream.container = container;
+  screenContainers.set("stream", container);
+  const visible = { top: 290, filter: "priority", focus: 7 };
+  const notices = [];
+  stream.onRouteRevealed = originalRoutes.stream.onRouteRevealed;
+  stream.cancelAutoPlayCountdown = () => {};
+  stream.cancelAutoPlaySelectionWait = () => {};
+  stream.mergePickerRecoveryStreams = (params) => {
+    stream.received = params.autoResolvedStreams;
+  };
+  stream.showStreamToast = (message) => notices.push(message);
+  stream.requestRender = () => {};
+  resetRouter({ stream, player });
+  screenContainers.set("stream", container);
+  screenContainers.set("player", makeContainer());
+  Router.init();
+  const origin = { itemType: "movie", itemId: "film", videoId: "film" };
+  await Router.navigate("stream", { ...origin });
+  stream.listScrollTop = visible.top;
+  stream.addonFilter = visible.filter;
+  stream.focusState = { zone: "list", index: visible.focus };
+  await Router.navigate("player", {
+    ...origin,
+    streamRouteParams: origin,
+    returnToStreamOnBack: true
+  });
+  player.streamCandidates = [{ id: "backup" }];
+  await player.returnToStreamPicker("Try another source");
+  assert.equal(stream.mounts.length, 1);
+  assert.equal(stream.listScrollTop, visible.top);
+  assert.equal(stream.addonFilter, visible.filter);
+  assert.equal(stream.focusState.index, visible.focus);
+  assert.deepEqual(notices, ["Try another source"]);
+  assert.equal(stream.received[0].id, "backup");
+  assert.equal(stream.autoPlayAttempted, true);
+});
+
+test("supported playback origins receive the end-of-playback return", async () => {
+  for (const origin of ["home", "detail", "stream", "library"]) {
+    const player = makePlayerBackScreen();
+    resetRouter({ [origin]: makeScreen(origin), player });
+    Router.init();
+    await Router.navigate(origin, { itemId: "film" });
+    await Router.navigate("player", { itemId: "film" });
+    assert.equal(player.navigateBackToStreamScreen({ preferOrigin: true }), "history");
+    await history.whenSettled();
+    assert.equal(Router.current, origin);
+    assert.equal(history.index, 0);
+    assert.deepEqual(historyRoutes(), [origin, "player"]);
+  }
+});
+
 test("Detail overlays consume the first app Back without moving the route", async () => {
   const home = makeScreen("home");
   let overlayVisible = true;
@@ -1586,6 +1832,115 @@ test("Detail overlays restore Detail on browser Back, then allow the next browse
   await history.whenSettled();
   assert.equal(Router.getCurrent(), "home");
   assert.equal(Router.suppressPopstateUntil, 0);
+});
+
+test("browser Back closing a menu preserves Forward and Forward ignores open menus", async () => {
+  let open = false;
+  const home = makeScreen("home");
+  const detail = makeScreen("detail", {
+    consumeBackRequest() {
+      if (!open) return false;
+      open = false;
+      return true;
+    }
+  });
+  const search = makeScreen("search");
+  resetRouter({ home, detail, search });
+  Router.init();
+  await Router.navigate("home");
+  await Router.navigate("detail");
+  await Router.navigate("search");
+  history.back();
+  await history.whenSettled();
+  const writes = historyCalls.filter(({ type }) => type === "push" || type === "replace").length;
+
+  open = true;
+  history.back();
+  await history.whenSettled();
+  assert.equal(open, false);
+  assert.equal(Router.getCurrent(), "detail");
+  assert.equal(history.index, 1);
+  assert.deepEqual(historyRoutes(), ["home", "detail", "search"]);
+
+  open = true;
+  history.forward();
+  await history.whenSettled();
+  assert.equal(Router.getCurrent(), "search");
+  assert.equal(
+    historyCalls.filter(({ type }) => type === "push" || type === "replace").length,
+    writes
+  );
+});
+
+test("Player closes Subtitles and nested episode views one at a time before leaving", async () => {
+  const stream = makeStreamScreen();
+  const player = makePlayerBackScreen();
+  const focused = [];
+  player.controlsVisible = true;
+  player.closeSubtitleDialog = () => {
+    player.subtitleDialogVisible = false;
+  };
+  player.renderEpisodePanel = () => {};
+  player.hideEpisodePanel = () => {
+    player.episodePanelVisible = false;
+  };
+  const focusTarget = (selector) => ({ focus: () => focused.push(selector) });
+  player.uiRefs = {
+    controlButtons: { querySelector: focusTarget },
+    root: { querySelector: focusTarget }
+  };
+  resetRouter({ stream, player });
+  Router.init();
+  await Router.navigate("stream", { itemId: "series", videoId: "e1" });
+  await Router.navigate("player", { itemId: "series", videoId: "e1", returnToStreamOnBack: true });
+
+  player.subtitleDialogVisible = true;
+  history.back();
+  await history.whenSettled();
+  assert.equal(player.subtitleDialogVisible, false);
+  assert.equal(focused.at(-1), '[data-action="subtitleDialog"]');
+  assert.equal(Router.getCurrent(), "player");
+
+  player.episodePanelVisible = true;
+  player.episodePanelMode = "streams";
+  player.episodePanelIndex = 1;
+  await Router.back();
+  assert.equal(player.episodePanelVisible, true);
+  assert.equal(player.episodePanelMode, "episodes");
+  assert.equal(focused.at(-1), '#episodeSidePanel [data-episode-index="1"]');
+  history.back();
+  await history.whenSettled();
+  assert.equal(player.episodePanelVisible, false);
+  assert.equal(focused.at(-1), '[data-action="episodes"]');
+  assert.equal(Router.getCurrent(), "player");
+
+  await Router.back();
+  await history.whenSettled();
+  assert.equal(Router.getCurrent(), "stream");
+  assert.deepEqual(historyRoutes(), ["stream", "player"]);
+});
+
+test("Settings dialog restores focus to its row before Back returns Home", async () => {
+  const home = makeScreen("home");
+  const settings = makeScreen("settings");
+  const methods = originalRoutes.settings;
+  settings.consumeBackRequest = methods.consumeBackRequest;
+  settings.closeOptionDialog = methods.closeOptionDialog;
+  settings.render = async () => {};
+  resetRouter({ home, settings });
+  Router.init();
+  await Router.navigate("home");
+  await Router.navigate("settings");
+  settings.optionDialog = { returnFocusKey: "playback:skipIntro" };
+  history.back();
+  await history.whenSettled();
+  assert.equal(settings.optionDialog, null);
+  assert.equal(settings.focusZone, "content");
+  assert.equal(settings.contentFocusKey, "playback:skipIntro");
+  assert.equal(Router.getCurrent(), "settings");
+  await Router.back();
+  await history.whenSettled();
+  assert.equal(Router.getCurrent(), "home");
 });
 
 test("browser Back from Stream restores the existing Detail without a synthetic write", async () => {

@@ -2,6 +2,10 @@ import { Router } from "../../navigation/router.js";
 import { ScreenUtils } from "../../navigation/screen.js";
 import { setBrowserDocumentTitle } from "../../navigation/browserDocumentTitle.js";
 import {
+  getBrowserVerticalScrollTop,
+  setBrowserVerticalScrollTop
+} from "../../navigation/browserScrollPosition.js";
+import {
   getEffectiveTmdbApiKey,
   TmdbSettingsStore
 } from "../../../data/local/tmdbSettingsStore.js";
@@ -88,21 +92,81 @@ function uniqueCredits(items = []) {
 }
 
 export const CastDetailScreen = {
-  async mount(params = {}) {
+  getRouteStateKey(params = {}) {
+    const person = params.castId || params.personId || params.castName;
+    return person ? `castDetail:${person}` : null;
+  },
+
+  captureRouteState() {
+    const active = document.activeElement;
+    const focused =
+      this.container?.contains(active) && active?.matches?.(".focusable")
+        ? active
+        : this.container?.querySelector(".focusable.focused");
+    const section = (node) => node.closest("[data-credit-section]")?.dataset.creditSection;
+    return {
+      biographyExpanded: this.biographyExpanded,
+      top: Platform.isBrowser()
+        ? getBrowserVerticalScrollTop(this.container)
+        : this.container?.querySelector(".cast-detail-shell")?.scrollTop,
+      rails: Object.fromEntries(
+        Array.from(this.container?.querySelectorAll(".cast-credit-track") || [], (rail) => [
+          section(rail),
+          rail.scrollLeft
+        ])
+      ),
+      focus: focused
+        ? {
+            section: section(focused),
+            action: focused.dataset.action,
+            itemId: focused.dataset.itemId,
+            itemType: focused.dataset.itemType
+          }
+        : null
+    };
+  },
+
+  async mount(params = {}, { restoredState } = {}) {
     this.container = document.getElementById("castDetail");
     ScreenUtils.show(this.container);
     this.params = params || {};
     this.loadToken = (this.loadToken || 0) + 1;
     this.person = null;
     this.credits = [];
-    this.biographyExpanded = false;
+    this.biographyExpanded = Boolean(restoredState?.biographyExpanded);
     this.posterOptionsController = null;
     this.posterOptionsFocusRestore = null;
     this.pendingPosterHoldTarget = null;
     this.pendingPosterHoldTimer = null;
 
     this.renderLoading();
+    const token = this.loadToken;
     await this.loadCastDetails();
+    if (!restoredState || token !== this.loadToken || !this.person) return;
+    for (const rail of this.container.querySelectorAll(".cast-credit-track")) {
+      const section = rail.closest("[data-credit-section]")?.dataset.creditSection;
+      rail.scrollLeft = Number(restoredState.rails?.[section] || 0);
+    }
+    const saved = restoredState.focus;
+    if (saved) {
+      const focus = Array.from(this.container.querySelectorAll(".focusable")).find(
+        (node) =>
+          node.dataset.action === saved.action &&
+          node.dataset.itemId === saved.itemId &&
+          node.dataset.itemType === saved.itemType &&
+          node.closest("[data-credit-section]")?.dataset.creditSection === saved.section
+      );
+      if (focus) {
+        this.container.querySelector(".focusable.focused")?.classList.remove("focused");
+        focus.classList.add("focused");
+        focus.focus({ preventScroll: true });
+      }
+    }
+    if (Platform.isBrowser()) setBrowserVerticalScrollTop(restoredState.top, this.container);
+    else {
+      const shell = this.container.querySelector(".cast-detail-shell");
+      if (shell) shell.scrollTop = Number(restoredState.top || 0);
+    }
   },
 
   async getPersonIdFromName(name) {

@@ -69,8 +69,23 @@ function sourceLabel(source) {
     .join(" · ");
 }
 
+async function returnToEditorParent(route, params = {}) {
+  const from = Router.getCurrent();
+  const entryParams = Router.currentParams;
+  const back = Router.backToPreviousNuvioRoute(route);
+  if (back.accepted && (await back.settled)) return;
+  if (Router.getCurrent() === from && Router.currentParams === entryParams) {
+    await Router.navigate(route, params, {
+      replaceHistory: true,
+      skipStackPush: true,
+      isBackNavigation: true
+    });
+  }
+}
+
 function backToSettings() {
-  void Router.navigate("settings");
+  const section = Router.canBackToPreviousNuvioRoute("settingsSection");
+  void returnToEditorParent(section ? "settingsSection" : "settings");
 }
 
 function bindImagePreview(input, preview) {
@@ -89,6 +104,11 @@ function bindImagePreview(input, preview) {
 export const CollectionEditorScreen = {
   container: null,
   params: null,
+  consumeBackRequest({ source, hasValidHistoryTarget } = {}) {
+    if (source === "popstate" && hasValidHistoryTarget) return false;
+    backToSettings();
+    return true;
+  },
   async mount(params = {}) {
     this.params = params;
     this.container = document.getElementById("collectionEdit");
@@ -180,18 +200,16 @@ export const CollectionEditorScreen = {
         folderId: folder.id
       });
     });
-    this.container
-      .querySelectorAll("[data-edit-folder]")
-      .forEach((button) =>
-        button.addEventListener(
-          "click",
-          () =>
-            void Router.navigate("collectionFolderEdit", {
-              collectionId: collection.id,
-              folderId: button.dataset.editFolder
-            })
-        )
-      );
+    this.container.querySelectorAll("[data-edit-folder]").forEach((button) =>
+      button.addEventListener(
+        "click",
+        () =>
+          void Router.navigate("collectionFolderEdit", {
+            collectionId: collection.id,
+            folderId: button.dataset.editFolder
+          })
+      )
+    );
     this.container.querySelectorAll("[data-delete-folder]").forEach((button) =>
       button.addEventListener("click", () => {
         const folder = collection.folders.find((item) => item.id === button.dataset.deleteFolder);
@@ -221,6 +239,13 @@ export const CollectionEditorScreen = {
 };
 
 export const CollectionFolderEditorScreen = {
+  consumeBackRequest({ source, hasValidHistoryTarget } = {}) {
+    if (source === "popstate" && hasValidHistoryTarget) return false;
+    const collection = getCollection(this.params?.collectionId);
+    if (collection) void returnToEditorParent("collectionEdit", { collectionId: collection.id });
+    else backToSettings();
+    return true;
+  },
   container: null,
   params: null,
   async mount(params = {}) {
@@ -246,7 +271,9 @@ export const CollectionFolderEditorScreen = {
       (item) => String(item.id) === String(this.params?.folderId)
     );
     if (!collection || !folder) {
-      void Router.navigate("collectionEdit", { collectionId: this.params?.collectionId });
+      void returnToEditorParent(collection ? "collectionEdit" : "settings", {
+        collectionId: this.params?.collectionId
+      });
       return;
     }
     const sources = getCollectionFolderSources(folder);
@@ -278,23 +305,21 @@ export const CollectionFolderEditorScreen = {
       .querySelector("[data-folder-back]")
       ?.addEventListener(
         "click",
-        () => void Router.navigate("collectionEdit", { collectionId: collection.id })
+        () => void returnToEditorParent("collectionEdit", { collectionId: collection.id })
       );
     this.container
       .querySelector("[data-folder-mobile-back]")
       ?.addEventListener(
         "click",
-        () => void Router.navigate("collectionEdit", { collectionId: collection.id })
+        () => void returnToEditorParent("collectionEdit", { collectionId: collection.id })
       );
-    this.container
-      .querySelectorAll("[data-folder-field]")
-      .forEach((input) =>
-        input.addEventListener(input.type === "checkbox" ? "change" : "change", () =>
-          updateFolder({
-            [input.dataset.folderField]: input.type === "checkbox" ? input.checked : input.value
-          })
-        )
-      );
+    this.container.querySelectorAll("[data-folder-field]").forEach((input) =>
+      input.addEventListener(input.type === "checkbox" ? "change" : "change", () =>
+        updateFolder({
+          [input.dataset.folderField]: input.type === "checkbox" ? input.checked : input.value
+        })
+      )
+    );
     const coverInput = this.container.querySelector('[data-folder-field="coverImageUrl"]');
     const preview = this.container.querySelector("[data-cover-preview]");
     if (coverInput && preview) bindImagePreview(coverInput, preview);

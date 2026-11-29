@@ -2064,7 +2064,7 @@ export const PlayerScreen = {
   ...PlayerStartupWatchdog,
   ...BrowserOfflineDownloadOptions,
   ...BrowserPlayerPresentationScreen,
-  async mount(params = {}) {
+  async mount(params = {}, { fromHistory = false } = {}) {
     this.endSourceWatch?.();
     this._decodeAttempts = 0;
     this._skipSourceDecode = false;
@@ -2083,6 +2083,29 @@ export const PlayerScreen = {
     this.container.style.display = "block";
     const mountToken = Number(this.playerMountToken || 0) + 1;
     this.playerMountToken = mountToken;
+    this.playerRouteActive = true;
+    if (fromHistory && params.offlineDownloadId) {
+      const playback = await createBrowserOfflinePlayback(params.offlineDownloadId);
+      if (!this.isActiveMountToken(mountToken)) {
+        if (playback) releaseBrowserOfflinePlayback(playback);
+        return;
+      }
+      if (!playback) throw new Error("Downloaded file is unavailable");
+      params = {
+        ...params,
+        streamUrl: playback.objectUrl,
+        offlineObjectUrl: playback.objectUrl,
+        streamCandidates: [
+          {
+            id: `offline-${playback.download.downloadId}`,
+            url: playback.objectUrl,
+            title: playback.download.filename || params.playerTitle,
+            addonName: "Offline",
+            mimeType: playback.download.mimeType
+          }
+        ]
+      };
+    }
     this._nextEpisodeProbeResults = new Map();
     this._playerListProbeResults = new Map();
     this._playerListProbePending = new Set();
@@ -2093,7 +2116,6 @@ export const PlayerScreen = {
     this._playerRelayAvailability = null;
     this.desktopLastAudibleVolume = null;
     this.desktopMuteRestoreVolume = null;
-    this.playerRouteActive = true;
     this.params = params;
     this._selectedSourceAbort?.abort();
     this._selectedSourceProber?.cancelAll();
@@ -5202,6 +5224,8 @@ export const PlayerScreen = {
   },
 
   async launchExternalPlayer(player) {
+    const mountToken = this.playerMountToken;
+    const generation = this._candidatePlaybackGeneration;
     const context = this.getExternalPlayerContext();
     if (!context) return false;
     const settings = PlayerSettingsStore.get();
@@ -5223,9 +5247,6 @@ export const PlayerScreen = {
     if (!prepared?.launch?.href) {
       return false;
     }
-    if (prepared.handoff) {
-      PlayerController.beginExternalPlaybackHandoff?.(prepared.handoff);
-    }
     // Return notifications are optional: the binding helper resolves false on
     // unsupported, unavailable, or failed Push paths and must not alter launch.
     // An Automation already brings the person back, so asking the relay for a
@@ -5236,6 +5257,15 @@ export const PlayerScreen = {
     if (returnMethod !== "automation") {
       await bindBrowserPushReturn({ token: prepared.handoff?.token });
     }
+    if (
+      !this.isActiveMountToken(mountToken) ||
+      this.playerBackNavigationInProgress ||
+      this._candidatePlaybackGeneration !== generation
+    ) {
+      if (prepared.handoff?.token) clearExternalPlaybackHandoff({ token: prepared.handoff.token });
+      return false;
+    }
+    if (prepared.handoff) PlayerController.beginExternalPlaybackHandoff?.(prepared.handoff);
     launchBrowserExternalPlayer({ href: prepared.launch.href });
     return true;
   },
@@ -6273,6 +6303,9 @@ export const PlayerScreen = {
   },
 
   async navigateDesktopPlayerBack() {
+    if (this.hasBackDismissableOverlay() || this.externalPlayerChooserDialog) {
+      return Router.back();
+    }
     if (this.isDesktopPlayerFullscreen()) {
       try {
         await this.exitDesktopFullscreen();
@@ -6280,7 +6313,7 @@ export const PlayerScreen = {
         // Browser fullscreen exit is best effort before using the existing back path.
       }
     }
-    return this.navigateBackToStreamScreen();
+    return Router.back();
   },
 
   syncDesktopPlaybackTools() {
@@ -8578,6 +8611,49 @@ export const PlayerScreen = {
     };
   },
 
+  returnToStreamPicker(message = "") {
+    const current = this.buildStreamRouteParamsFromPlayer();
+    const origin = this.params?.streamRouteParams;
+    const matchesOrigin =
+      origin &&
+      String(origin.itemId) === String(current.itemId) &&
+      (!origin.itemType || origin.itemType === current.itemType) &&
+      String(origin.videoId || origin.itemId) === String(current.videoId || current.itemId);
+    const params = {
+      ...(matchesOrigin ? origin : {}),
+      ...current,
+      manualSelection: true,
+      streamPickerRecovery: true,
+      autoSelectionFinished: true,
+      autoResolvedStreams: this.streamCandidates,
+      autoResolvedStreamsComplete: this.params.streamCandidatesComplete !== false,
+      autoResolvedStreamId: null,
+      reuseLastLink: null,
+      discoveryId: null,
+      startFromBeginning: false,
+      playbackFailureMessage: message
+    };
+    const replacePlayer = () =>
+      Router.navigate("stream", params, {
+        skipStackPush: true,
+        replaceHistory: true
+      });
+    this.playerBackNavigationInProgress = true;
+    const back =
+      matchesOrigin &&
+      this.shouldReturnToStreamOnBack() &&
+      Router.backToPreviousNuvioRoute("stream", { params, retirePlayback: true });
+    return (
+      back?.accepted
+        ? back.settled.then((landed) => {
+            if (!landed && Router.getCurrent() === "player") return replacePlayer();
+          })
+        : replacePlayer()
+    ).finally(() => {
+      this.playerBackNavigationInProgress = false;
+    });
+  },
+
   shouldReturnToStreamOnBack() {
     if (this.params?.returnToStreamOnBack === false) {
       return false;
@@ -8653,7 +8729,12 @@ export const PlayerScreen = {
     };
   },
 
-  navigateBackToStreamScreen({ forceDetail = false, chooseStream = false } = {}) {
+  navigateBackToStreamScreen({
+    forceDetail = false,
+    chooseStream = false,
+    preferOrigin = false,
+    playbackFailureMessage = ""
+  } = {}) {
     if (
       this.playerBackNavigationInProgress ||
       (Router.getCurrent?.() && Router.getCurrent() !== "player")
@@ -8679,28 +8760,25 @@ export const PlayerScreen = {
       // Route cleanup will make a second best-effort stop if native teardown throws.
     }
     if (chooseStream && !this.params?.cloudSessionToken) {
-      this.navigateToPlayerBackFallback({
-        shouldReturnToStream: true,
-        streamParams: {
-          ...streamParams,
-          manualSelection: true,
-          autoSelectionFinished: true,
-          autoResolvedStreamId: null,
-          autoResolvedStreams: this.streamCandidates,
-          autoResolvedStreamsComplete: this.params.streamCandidatesComplete !== false
-        }
-      });
+      void this.returnToStreamPicker();
       return true;
     }
     const shouldReturnToStream = !forceDetail && this.shouldReturnToStreamOnBack();
     const handoffReturn = String(this.params?.handoffReturnRoute || "").trim();
-    const historyReturnRoute = shouldReturnToStream
-      ? "stream"
-      : ["detail", "home", "library"].includes(handoffReturn)
-        ? handoffReturn
-        : null;
+    const immediateOrigin = preferOrigin
+      ? ["home", "library", "detail"].find((route) => Router.canBackToPreviousNuvioRoute(route))
+      : null;
+    const historyReturnRoute =
+      shouldReturnToStream && (!preferOrigin || !immediateOrigin)
+        ? "stream"
+        : ["detail", "home", "library"].includes(handoffReturn)
+          ? handoffReturn
+          : immediateOrigin || (forceDetail ? "detail" : null);
     if (historyReturnRoute) {
-      const historyBack = Router.backToPreviousNuvioRoute?.(historyReturnRoute);
+      const historyBack = Router.backToPreviousNuvioRoute?.(historyReturnRoute, {
+        params: playbackFailureMessage ? { playbackFailureMessage } : undefined,
+        retirePlayback: Boolean(playbackFailureMessage)
+      });
       if (historyBack?.accepted) {
         void historyBack.settled.then((landed) => {
           this.playerBackNavigationInProgress = false;
@@ -8711,7 +8789,12 @@ export const PlayerScreen = {
           // never going to come. Recover onto the synthetic route instead of
           // making them press Back again.
           if (!landed && Router.getCurrent?.() === "player") {
-            this.navigateToPlayerBackFallback({ shouldReturnToStream, streamParams });
+            this.navigateToPlayerBackFallback({
+              shouldReturnToStream: shouldReturnToStream && !immediateOrigin,
+              streamParams,
+              targetRoute: immediateOrigin,
+              playbackFailureMessage
+            });
           }
         });
         // FocusEngine must preserve the popstate this Back just requested.
@@ -8719,34 +8802,44 @@ export const PlayerScreen = {
       }
     }
 
-    this.navigateToPlayerBackFallback({ shouldReturnToStream, streamParams });
+    this.navigateToPlayerBackFallback({
+      shouldReturnToStream: shouldReturnToStream && !immediateOrigin,
+      streamParams,
+      targetRoute: immediateOrigin,
+      playbackFailureMessage
+    });
     return true;
   },
 
   // Direct, legacy, and malformed Player entries have no proven Stream parent,
   // and a history Back that failed to land leaves the player in the same state.
-  navigateToPlayerBackFallback({ shouldReturnToStream, streamParams }) {
+  navigateToPlayerBackFallback({
+    shouldReturnToStream,
+    streamParams,
+    targetRoute: preferredTarget,
+    playbackFailureMessage = ""
+  }) {
     this.playerBackNavigationInProgress = true;
-    Router.suppressNextPopstate?.(1500);
-    Router.ignoreSinglePopstate?.();
     // The stream route tells this player where Back belongs when its list was
     // never shown. Continue Watching says Home, because the Detail it passed
     // through was replaced on the way in and no longer exists to return to.
     const handoffReturn = String(this.params?.handoffReturnRoute || "").trim();
-    const targetRoute = shouldReturnToStream
-      ? "stream"
-      : ["detail", "home", "library"].includes(handoffReturn)
-        ? handoffReturn
-        : this.params?.itemId
-          ? "detail"
-          : "home";
+    const targetRoute =
+      preferredTarget ||
+      (shouldReturnToStream
+        ? "stream"
+        : ["detail", "home", "library"].includes(handoffReturn)
+          ? handoffReturn
+          : this.params?.itemId
+            ? "detail"
+            : "home");
     const targetParams =
       targetRoute === "stream"
         ? streamParams
         : targetRoute === "detail"
           ? this.buildDetailRouteParamsFromPlayer()
           : targetRoute === "library"
-            ? { playbackReturnState: this.params?.libraryReturnState }
+            ? { playbackReturnState: this.params?.libraryReturnState, playbackFailureMessage }
             : {};
     void Router.navigate(targetRoute, targetParams, {
       skipStackPush: true,
@@ -9481,7 +9574,8 @@ export const PlayerScreen = {
           consecutiveAutoPlayCount: this.consecutiveAutoPlayCount
         },
         {
-          replaceHistory: true
+          replaceHistory: true,
+          skipStackPush: true
         }
       );
       return true;
@@ -13186,24 +13280,15 @@ export const PlayerScreen = {
       }
     }
     if (!this.isActiveMountToken(token) || this.playerBackNavigationInProgress) return;
-    const params = this.buildReturnStreamRouteParamsFromPlayer();
     StartupLoadingOverlay.finish();
-    await Router.navigate(
-      "stream",
-      {
-        ...params,
-        manualSelection: true,
-        autoSelectionFinished: true,
-        autoResolvedStreams: this.streamCandidates,
-        autoResolvedStreamsComplete: this.params.streamCandidatesComplete !== false,
-        autoResolvedStreamId: null,
-        reuseLastLink: null,
-        playbackFailureMessage: this.params.automaticSourceSelection
-          ? "None of the permitted streams could be played. Choose another stream."
-          : String(message || "This stream could not be played. Choose another stream.")
-      },
-      { skipStackPush: true, replaceHistory: true }
-    );
+    const playbackFailureMessage = this.params.automaticSourceSelection
+      ? "None of the permitted streams could be played. Choose another stream."
+      : String(message || "This stream could not be played. Choose another stream.");
+    if (this.params.cloudSessionToken) {
+      this.navigateBackToStreamScreen({ preferOrigin: true, playbackFailureMessage });
+      return;
+    }
+    await this.returnToStreamPicker(playbackFailureMessage);
   },
   async playStreamCandidate(streamCandidate, options = {}) {
     if (streamCandidate && Environment.isBrowser())
@@ -18806,29 +18891,33 @@ export const PlayerScreen = {
         releaseBrowserOfflinePlayback(playback);
         return false;
       }
-      await Router.navigate("player", {
-        ...this.params,
-        videoId: episode.id,
-        season: episode.season,
-        episode: episode.episode,
-        playerSubtitle: `S${episode.season} E${episode.episode} · ${episode.title || ""}`,
-        playerEpisodeTitle: episode.title,
-        streamUrl: playback.objectUrl,
-        streamCandidates: [source],
-        preferredStreamId: source.id,
-        offlineDownloadId: playback.download.downloadId,
-        offlineObjectUrl: playback.objectUrl,
-        playbackSourceContext: { addonName: source.addonName, selectedStreamId: source.id },
-        unverifiedPlayback: null,
-        episodes: this.episodes,
-        automaticSourceSelection: false,
-        prepareSelectedSource: false,
-        startFromBeginning: false,
-        episodeLabel: `S${episode.season}E${episode.episode}`,
-        resumePositionMs: resume?.positionMs || 0,
-        resumeDurationMs: resume?.durationMs || 0,
-        resumeProgressPercent: resume?.progressPercent ?? null
-      });
+      await Router.navigate(
+        "player",
+        {
+          ...this.params,
+          videoId: episode.id,
+          season: episode.season,
+          episode: episode.episode,
+          playerSubtitle: `S${episode.season} E${episode.episode} · ${episode.title || ""}`,
+          playerEpisodeTitle: episode.title,
+          streamUrl: playback.objectUrl,
+          streamCandidates: [source],
+          preferredStreamId: source.id,
+          offlineDownloadId: playback.download.downloadId,
+          offlineObjectUrl: playback.objectUrl,
+          playbackSourceContext: { addonName: source.addonName, selectedStreamId: source.id },
+          unverifiedPlayback: null,
+          episodes: this.episodes,
+          automaticSourceSelection: false,
+          prepareSelectedSource: false,
+          startFromBeginning: false,
+          episodeLabel: `S${episode.season}E${episode.episode}`,
+          resumePositionMs: resume?.positionMs || 0,
+          resumeDurationMs: resume?.durationMs || 0,
+          resumeProgressPercent: resume?.progressPercent ?? null
+        },
+        { replaceHistory: true, skipStackPush: true }
+      );
       return true;
     } catch (_) {
       releaseBrowserOfflinePlayback(playback);
@@ -19030,6 +19119,8 @@ export const PlayerScreen = {
 
   closeEpisodeStreamsView() {
     this.episodePanelMode = "episodes";
+    this.panelAddonPickerOpen = null;
+    this.episodePanelStreamLoadToken = Number(this.episodePanelStreamLoadToken || 0) + 1;
     this.episodePanelStreamsLoading = false;
     this.episodePanelStreamsError = "";
     this.episodePanelFocusZone = "episodes";
@@ -19648,6 +19739,12 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       return;
     }
     this.switchingEpisode = true;
+    const mountToken = this.playerMountToken;
+    const panelToken = this.episodePanelStreamLoadToken;
+    const isCurrentSelection = () =>
+      this.isActiveMountToken(mountToken) &&
+      !this.playerBackNavigationInProgress &&
+      panelToken === this.episodePanelStreamLoadToken;
     try {
       const itemType = this.params?.itemType || "series";
       const streamItems = selectedStream
@@ -19658,7 +19755,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
             season: selected.season,
             episode: selected.episode
           });
-      if (!streamItems.length) {
+      if (!streamItems.length || !isCurrentSelection()) {
         return;
       }
       const bestStreamCandidate = selectedStream || this.selectBestStreamCandidate(streamItems);
@@ -19666,6 +19763,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       const bestStream = streamDirectPlaybackUrl(bestStreamCandidate) || null;
       const nextEpisode = this.episodes[this.episodePanelIndex + 1] || null;
       await PlayerController.flushCurrentProgress({ allowCloudSync: false });
+      if (!isCurrentSelection()) return;
       void PlayerController.pushProgressIfDue?.(true);
       await Router.navigate(
         "player",
@@ -19718,11 +19816,12 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
           nextEpisodeReleased: nextEpisode?.released || ""
         },
         {
-          replaceHistory: true
+          replaceHistory: true,
+          skipStackPush: true
         }
       );
     } finally {
-      this.switchingEpisode = false;
+      if (this.isActiveMountToken(mountToken)) this.switchingEpisode = false;
     }
   },
 
@@ -20653,19 +20752,19 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       this.speedDialogVisible ||
       this.episodePanelVisible ||
       this.moreActionsVisible ||
-      this.pauseOverlayVisible ||
-      this.pauseOverlayTimer
+      this.pauseOverlayVisible
     );
   },
 
-  consumeBackRequest() {
-    if (this.isStartupErrorVisible()) {
-      const navigation = this.navigateBackToStreamScreen();
-      if (navigation) return navigation;
-      Router.back();
-      return true;
+  restoreToolbarFocus(action) {
+    if (Environment.isBrowser()) {
+      this.uiRefs?.controlButtons
+        ?.querySelector(`[data-action="${action}"]`)
+        ?.focus({ preventScroll: true });
     }
+  },
 
+  consumeBackRequest() {
     if (this.stillWatchingPromptVisible) {
       return this.onDismissStillWatchingPrompt();
     }
@@ -20680,7 +20779,12 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       return true;
     }
 
-    if (!this.controlsVisible && this.activeSkipInterval && !this.skipIntervalDismissed) {
+    if (
+      !Environment.isBrowser() &&
+      !this.controlsVisible &&
+      this.activeSkipInterval &&
+      !this.skipIntervalDismissed
+    ) {
       this.skipIntervalDismissed = true;
       this.skipIntroAutoHidden = false;
       this.stopSkipIntroCountdownAnimation();
@@ -20688,45 +20792,108 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       return true;
     }
 
+    if (this.subtitleDialogVisible && this.proposalSubtitleStyleVisible) {
+      this.proposalSubtitleStyleVisible = false;
+      this.renderSubtitleDialog();
+      this.uiRefs?.subtitleDialog
+        ?.querySelector("[data-action='proposalSubtitleStyle']")
+        ?.focus({ preventScroll: true });
+      return true;
+    }
+
+    if (this.subtitleDialogVisible && this.proposalSubtitleLanguagePickerOpen) {
+      this.proposalSubtitleLanguagePickerOpen = false;
+      this.renderSubtitleDialog();
+      this.uiRefs?.subtitleDialog
+        ?.querySelector("[data-action='proposalSubtitleLanguageToggle']")
+        ?.focus({ preventScroll: true });
+      return true;
+    }
+
+    if (this.episodePanelVisible && this.episodeSeasonPickerOpen) {
+      this.episodeSeasonPickerOpen = false;
+      this.renderEpisodePanel();
+      this.uiRefs?.root
+        ?.querySelector("[data-action='toggleEpisodeSeasonPicker']")
+        ?.focus({ preventScroll: true });
+      return true;
+    }
+
+    if (
+      (this.sourcesPanelVisible && this.panelAddonPickerOpen === "player-source") ||
+      (this.episodePanelVisible && this.panelAddonPickerOpen === "player-episode-source")
+    ) {
+      const scope = this.panelAddonPickerOpen;
+      this.panelAddonPickerOpen = null;
+      if (scope === "player-source") this.renderSourcesPanel();
+      else this.renderEpisodePanel();
+      this.uiRefs?.root
+        ?.querySelector(`[data-action="togglePanelAddonPicker"][data-picker="${scope}"]`)
+        ?.focus({ preventScroll: true });
+      return true;
+    }
+
     if (this.sourcesPanelVisible) {
       this.closeSourcesPanel();
+      this.restoreToolbarFocus("source");
       return true;
     }
 
     if (this.subtitleDialogVisible) {
       this.closeSubtitleDialog();
+      this.restoreToolbarFocus("subtitleDialog");
       return true;
     }
 
     if (this.audioDialogVisible) {
       this.closeAudioDialog();
+      this.restoreToolbarFocus("audioTrack");
       return true;
     }
 
     if (this.speedDialogVisible) {
       this.closeSpeedDialog();
+      this.restoreToolbarFocus("more");
       return true;
     }
 
     if (this.episodePanelVisible) {
       if (this.episodePanelMode === "streams") {
         this.closeEpisodeStreamsView();
+        this.uiRefs?.root
+          ?.querySelector(`#episodeSidePanel [data-episode-index="${this.episodePanelIndex}"]`)
+          ?.focus({ preventScroll: true });
       } else {
         this.hideEpisodePanel();
+        this.restoreToolbarFocus("episodes");
       }
       return true;
     }
 
     if (this.moreActionsVisible) {
+      if (this.playbackInfoVisible) {
+        this.playbackInfoVisible = false;
+        this.renderCompactBrowserMorePanel();
+        this.uiRefs?.root
+          ?.querySelector("[data-action='playbackInfo']")
+          ?.focus({ preventScroll: true });
+        return true;
+      }
       this.moreActionsVisible = false;
       this.renderControlButtons();
       this.updateModalBackdrop();
       this.focusFirstControl();
+      this.restoreToolbarFocus("more");
       return true;
     }
 
-    if (this.pauseOverlayVisible || this.pauseOverlayTimer) {
+    if (this.pauseOverlayVisible) {
       this.dismissPauseOverlay({ revealControls: false, focus: false });
+      return true;
+    }
+
+    if (this.isStartupErrorVisible()) {
+      return this.navigateBackToStreamScreen();
     }
 
     if (this.loadingVisible && !this.hasPresentedPlaybackFrame) {
@@ -20736,7 +20903,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     // Match Android TV: when the on screen controls are showing, Back hides
     // them and keeps the video playing. The player only leaves on a Back press
     // once the controls are already hidden.
-    if (this.controlsVisible && !this.nextEpisodeBackExitArmed) {
+    if (!Environment.isBrowser() && this.controlsVisible && !this.nextEpisodeBackExitArmed) {
       this.setControlsVisible(false, { focus: false });
       return true;
     }
@@ -20831,7 +20998,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       event?.preventDefault?.();
       event?.stopPropagation?.();
       event?.stopImmediatePropagation?.();
-      this.consumeBackRequest();
+      void Router.back();
       return true;
     }
 
@@ -21070,7 +21237,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       event?.preventDefault?.();
       if (interactiveTarget) {
         if (interactiveTarget.matches("[data-player-desktop-back]")) {
-          this.navigateBackToStreamScreen();
+          void this.navigateDesktopPlayerBack();
         } else {
           void this.onPointerActivate(interactiveTarget, event);
         }
@@ -21535,6 +21702,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
 
   async handlePlaybackEnded() {
     if (PlayerController.isClientRemuxRestoring()) return;
+    const mountToken = this.playerMountToken;
     // Immediate scrobble stop (may trigger mark-as-watched)
     if (TrackingScrobbleService.isEnabled() && !PlayerController.shouldSuppressOfflineProgress()) {
       TrackingScrobbleService.stop(this.buildScrobbleContext());
@@ -21559,21 +21727,13 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
         return;
       }
       const nextEpisodeHandled = await this.playNextEpisode({ userInitiated: false });
-      if (nextEpisodeHandled || this.nextEpisodeLaunching || Router.getCurrent() !== "player") {
+      if (nextEpisodeHandled || this.nextEpisodeLaunching || !this.isActiveMountToken(mountToken)) {
         return;
       }
     }
 
-    // A finished film leaves the player for the same place a finished episode
-    // does. This asked for the item's type instead, so a film sat in a stopped
-    // player on its own last frame while an episode went back to Detail. The
-    // destination was never about the type: Back already answers it, and a
-    // Player entry carrying an itemId is the one with a Detail page behind it.
     if (this.params?.itemId) {
-      void Router.navigate("detail", this.buildDetailRouteParamsFromPlayer(), {
-        skipStackPush: true,
-        replaceHistory: true
-      });
+      this.navigateBackToStreamScreen({ preferOrigin: true });
       return;
     }
 

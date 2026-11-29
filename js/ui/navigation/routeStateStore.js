@@ -1,9 +1,14 @@
 const stateMap = new Map();
+const MAX_SNAPSHOTS = 128;
 
 export const RouteStateStore = {
   get(key) {
     if (!key) return null;
-    return stateMap.has(key) ? stateMap.get(key) : null;
+    if (!stateMap.has(key)) return null;
+    const value = stateMap.get(key);
+    stateMap.delete(key);
+    stateMap.set(key, value);
+    return value;
   },
 
   set(key, value) {
@@ -12,7 +17,11 @@ export const RouteStateStore = {
       stateMap.delete(key);
       return;
     }
+    stateMap.delete(key);
     stateMap.set(key, value);
+    if (stateMap.size > MAX_SNAPSHOTS) {
+      stateMap.delete(stateMap.keys().next().value);
+    }
   },
 
   clear(key) {
@@ -36,6 +45,14 @@ export const RouteStateStore = {
       if (String(key).includes(entryMarker)) {
         stateMap.delete(key);
       }
+    }
+  },
+
+  clearForwardHistoryEntries(currentIndex) {
+    if (!Number.isInteger(currentIndex)) return;
+    for (const key of stateMap.keys()) {
+      const index = /^profile:[^:]+:entry:(\d+):/.exec(String(key))?.[1];
+      if (index != null && Number(index) > currentIndex) stateMap.delete(key);
     }
   },
 

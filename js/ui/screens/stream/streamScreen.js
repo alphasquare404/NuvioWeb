@@ -109,6 +109,7 @@ import {
   normalizeBrowserExternalPlayer,
   prepareBrowserExternalPlaybackLaunch
 } from "../../components/browserExternalPlayer.js";
+import { clearExternalPlaybackHandoff } from "../../components/browserExternalPlaybackHandoff.js";
 import { resolveExternalHandoffMediaUrl } from "../../components/externalHandoffMediaUrl.js";
 import { resolveExternalResumeSeconds } from "../../components/externalPlayerResume.js";
 import { bindBrowserPushReturn } from "../../components/browserPushReturn.js";
@@ -734,6 +735,34 @@ export const StreamScreen = {
     };
   },
 
+  mergePickerRecoveryStreams(params) {
+    if (!params.streamPickerRecovery || !params.autoResolvedStreams?.length) return;
+    this.streams = mergeStreamItems(this.streams, this.applyAddonLogos(params.autoResolvedStreams));
+    this._filteredStreamsCache = null;
+    const chips = this.buildSourceChipsFromStreams(this.streams);
+    const existingNames = new Set(chips.map(({ name }) => name));
+    this.sourceChips = [
+      ...chips,
+      ...this.sourceChips.filter(({ name }) => !existingNames.has(name))
+    ];
+  },
+
+  onRouteRevealed({ previousRoute, params } = {}) {
+    if (previousRoute !== "player" || !params?.streamPickerRecovery) return;
+    this.cancelAutoPlayCountdown();
+    this.cancelAutoPlaySelectionWait();
+    this.autoPlayAttempted = true;
+    this.autoResumeAttempted = true;
+    this.autoResolvedPlaybackPending = false;
+    this._labelProbePaused = false;
+    Object.assign(this.params, params);
+    this.mergePickerRecoveryStreams(params);
+    this.requestRender({ delayMs: 0 });
+    if (params.playbackFailureMessage) {
+      this.showStreamToast(params.playbackFailureMessage, { durationMs: 10000 });
+    }
+  },
+
   async mount(params = {}, navigationContext = {}) {
     this.container = document.getElementById("stream");
     ScreenUtils.show(this.container);
@@ -867,6 +896,7 @@ export const StreamScreen = {
       this.listScrollTop = Number(restored.listScrollTop || 0);
     }
 
+    if (restored) this.mergePickerRecoveryStreams(params);
     const showAddonLogo = StreamBadgeSettingsStore.snapshot().showAddonLogo === true;
     if (restored && this.streams.length && showAddonLogo) {
       this.streams = this.applyAddonLogos(this.streams);
@@ -3147,7 +3177,8 @@ export const StreamScreen = {
   },
 
   async routeSelectedStream(selected, context = {}) {
-    if (!Environment.isBrowser() || context.offlineObjectUrl) return false;
+    const isCurrent = context.isCurrent || (() => Router.getCurrent() === "stream");
+    if (!Environment.isBrowser() || context.offlineObjectUrl || !isCurrent()) return false;
     const player = normalizeBrowserExternalPlayer(
       context.playerOverride || PlayerSettingsStore.get().browserExternalPlayer
     );
@@ -3158,9 +3189,11 @@ export const StreamScreen = {
     const mediaUrl = await resolveExternalHandoffMediaUrl(selected, {
       season: this.params?.season == null ? null : Number(this.params.season),
       episode: this.params?.episode == null ? null : Number(this.params.episode),
-      onNetworkResolve: () => this.showStreamToast("Preparing stream...")
+      onNetworkResolve: () => {
+        if (isCurrent()) this.showStreamToast("Preparing stream...");
+      }
     });
-    if (!mediaUrl) return false;
+    if (!mediaUrl || !isCurrent()) return false;
     const itemType = normalizeType(this.params?.itemType);
     const prepared = prepareBrowserExternalPlaybackLaunch({
       player,
@@ -3201,6 +3234,10 @@ export const StreamScreen = {
     // this one message is worth.
     if (PlayerSettingsStore.get().externalReturnMethod !== "automation") {
       await bindBrowserPushReturn({ token: prepared.handoff?.token });
+    }
+    if (!isCurrent()) {
+      if (prepared.handoff?.token) clearExternalPlaybackHandoff({ token: prepared.handoff.token });
+      return false;
     }
     return launchBrowserExternalPlayer({ href: prepared.launch.href });
   },
@@ -3307,8 +3344,11 @@ export const StreamScreen = {
         .catch(() => {})
         .finally(() => live.finish());
     }
+    const routeParams = Router.currentParams;
     const selectionCurrent = () =>
-      selectionGeneration === this._playSelectionGeneration && Router.getCurrent() === "stream";
+      selectionGeneration === this._playSelectionGeneration &&
+      Router.getCurrent() === "stream" &&
+      Router.currentParams === routeParams;
     StartupLoadingOverlay.begin(
       this.getStartupOverlayMeta(),
       this.params?.reuseLastLink && this.params.autoResolvedStreamsComplete === false
@@ -3398,6 +3438,7 @@ export const StreamScreen = {
     if (!skipExternalRoute) {
       try {
         routed = await this.routeSelectedStream(selected, {
+          isCurrent: selectionCurrent,
           offlineObjectUrl,
           offlineDownload,
           offlineStream,

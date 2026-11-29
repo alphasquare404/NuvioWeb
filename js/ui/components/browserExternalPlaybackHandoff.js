@@ -151,7 +151,8 @@ export function beginExternalPlaybackHandoff({
   return writeHandoff(handoff, runtime) ? handoff : null;
 }
 
-export function clearExternalPlaybackHandoff({ runtime = globalThis } = {}) {
+export function clearExternalPlaybackHandoff({ runtime = globalThis, token } = {}) {
+  if (token && readPendingExternalPlaybackHandoff({ runtime })?.token !== token) return;
   try {
     getStorage(runtime)?.removeItem?.(STORAGE_KEY);
   } catch (_) {

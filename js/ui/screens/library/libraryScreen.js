@@ -533,6 +533,8 @@ export const LibraryScreen = {
     if (this.controller !== controller || Router.getCurrent() !== "library") {
       return;
     }
+    if (params.playbackFailureMessage)
+      controller.setTransientMessage(params.playbackFailureMessage);
     if (returnState?.cloudPosterKey?.startsWith("cloud:")) {
       controller.setFocusedPosterKey(returnState.cloudPosterKey);
       const item = controller.cloudItemByKey(returnState.cloudItemKey);
@@ -3451,8 +3453,11 @@ export const LibraryScreen = {
   // it. A plain reload rather than the pull-to-refresh path: that one belongs to
   // a deliberate gesture, with its spinner and its "Library synced" message, and
   // neither belongs to simply walking back into a screen.
-  onRouteRevealed() {
+  onRouteRevealed({ previousRoute, params } = {}) {
     if (!this.container || !this.controller) return;
+    if (previousRoute === "player" && params?.playbackFailureMessage) {
+      this.controller.setTransientMessage(params.playbackFailureMessage);
+    }
     void Promise.resolve(this.controller.reload({ preserveOverlay: true })).catch((error) => {
       console.warn("Library refresh on reveal failed", error);
     });

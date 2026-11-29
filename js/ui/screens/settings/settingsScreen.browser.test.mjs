@@ -125,6 +125,10 @@ test("the section page carries the same floating back control as every other scr
   // Painted by the shared rule that lists Detail, Stream, Player and the rest,
   // and wired to the same thing the browser's Back does.
   assert.match(source, /class="settings-section-back focusable"[\s\S]*?data-settings-back/);
+  assert.match(
+    source,
+    /this\.container\?\.id === SETTINGS_SECTION_ROUTE\s*&&\s*!this\.usesSettingsPanels\(\)\s*\?/
+  );
   assert.match(source, /closest\?\.\("\[data-settings-back\]"\)[\s\S]*?Router\.back\(\)/);
   assert.match(desktopCss, /\.desktop-browser \.settings-shell \.settings-section-back/);
 });

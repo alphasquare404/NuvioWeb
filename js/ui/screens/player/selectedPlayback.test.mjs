@@ -242,12 +242,13 @@ test("Choose Stream cancels preparation before playback can start", async () => 
   assert.deepEqual(h.playbackAttempts, []);
 });
 
-test("Choose Stream returns to the loaded list in manual mode even when Back normally goes Home", () => {
+test("Choose Stream returns to the loaded list in manual mode even when Back normally goes Home", async () => {
   const stream = row("source");
   const abort = new AbortController();
+  const navigations = [];
   const ctx = Object.assign(
-    methods(["navigateBackToStreamScreen"], {
-      Router: { getCurrent: () => "player" },
+    methods(["navigateBackToStreamScreen", "returnToStreamPicker"], {
+      Router: { getCurrent: () => "player", navigate: async (...args) => navigations.push(args) },
       StartupLoadingOverlay: { finish() {} },
       PlayerController: { stop() {} }
     }),
@@ -263,18 +264,20 @@ test("Choose Stream returns to the loaded list in manual mode even when Back nor
         itemId: "movie",
         autoResolvedStreamId: stream.id
       }),
-      navigateToPlayerBackFallback({ shouldReturnToStream, streamParams }) {
-        assert.equal(shouldReturnToStream, true);
-        assert.equal(streamParams.manualSelection, true);
-        assert.equal(streamParams.autoSelectionFinished, true);
-        assert.equal(streamParams.autoResolvedStreamId, null);
-        assert.equal(streamParams.autoResolvedStreams[0], stream);
-        assert.equal(streamParams.autoResolvedStreamsComplete, false);
-      }
+      buildStreamRouteParamsFromPlayer: () => ({ itemId: "movie" })
     }
   );
   assert.equal(ctx.navigateBackToStreamScreen({ chooseStream: true }), true);
   assert.equal(abort.signal.aborted, true);
+  await Promise.resolve();
+  const [[route, streamParams, options]] = navigations;
+  assert.equal(route, "stream");
+  assert.equal(streamParams.manualSelection, true);
+  assert.equal(streamParams.autoSelectionFinished, true);
+  assert.equal(streamParams.autoResolvedStreamId, null);
+  assert.equal(streamParams.autoResolvedStreams[0], stream);
+  assert.equal(streamParams.autoResolvedStreamsComplete, false);
+  assert.equal(options.replaceHistory, true);
 });
 
 test("an Unknown source starts verified Direct or the selected transcode route", async () => {
@@ -398,7 +401,7 @@ function retry({
     streamAutoPlaySelectedAddons: ["A"]
   };
   const ctx = Object.assign(
-    methods(["advanceAfterSelectedSourceFailure"], {
+    methods(["advanceAfterSelectedSourceFailure", "returnToStreamPicker"], {
       PlayerController: { stop() {} },
       PlayerSettingsStore: { get: () => settings },
       addonRepository: { getCachedInstalledAddons: () => [{ name: "A" }, { name: "B" }] },
@@ -431,6 +434,7 @@ function retry({
       },
       clearPlaybackStallGuard() {},
       buildReturnStreamRouteParamsFromPlayer: () => ({ itemId: "movie" }),
+      buildStreamRouteParamsFromPlayer: () => ({ itemId: "movie" }),
       async playStreamCandidate(stream) {
         this.current = stream;
         plays.push(stream.id);

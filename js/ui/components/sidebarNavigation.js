@@ -296,7 +296,8 @@ export function activateLegacySidebarAction(action, currentRoute = "") {
     Router.getCurrentScreen()?.onSidebarReselect?.();
     return;
   }
-  Router.navigate(target.route);
+  if (target.route === "home") void Router.goHome();
+  else void Router.navigate(target.route);
 }
 
 export function isSelectedSidebarAction(action, selectedRoute = "") {
@@ -596,7 +597,7 @@ export function handleLegacySidebarBack(screen, event) {
   const sidebarFocused = Boolean(current?.closest?.(".home-sidebar"));
 
   if (sidebarFocused) {
-    Router.navigate("home");
+    void Router.goHome();
     return true;
   }
 

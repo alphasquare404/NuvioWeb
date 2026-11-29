@@ -230,13 +230,27 @@ export const SupportersContributorsScreen = {
     };
   },
 
-  async mount() {
+  getRouteStateKey() {
+    return "supportersContributors";
+  },
+
+  captureRouteState() {
+    this.captureListScrollTop();
+    return {
+      selectedTab: this.selectedTab,
+      focusKey: this.dialog?.returnFocusKey || this.focusKey,
+      scrollTops: { ...this.scrollTops }
+    };
+  },
+
+  async mount(_params, { restoredState } = {}) {
     this.container = document.getElementById("supportersContributors");
     ScreenUtils.show(this.container);
     this.ensureState();
-    this.scrollTops = this.scrollTops || {};
-    this.selectedTab = this.selectedTab || DEFAULT_TAB;
-    this.focusKey = this.focusKey || `tab:${this.selectedTab}`;
+    this.scrollTops = { ...restoredState?.scrollTops };
+    this.selectedTab = restoredState?.selectedTab || DEFAULT_TAB;
+    this.focusKey = restoredState?.focusKey || `tab:${this.selectedTab}`;
+    this.preserveListScrollAfterFocus = Boolean(restoredState);
     this.routeEnterPending = true;
     if (this.routeEnterTimer) {
       clearTimeout(this.routeEnterTimer);
@@ -294,7 +308,9 @@ export const SupportersContributorsScreen = {
       tabState.items = [];
       tabState.loaded = tab === "supporters" || tab === "contributors";
       tabState.error =
-        tab === "supporters" || tab === "contributors" ? null : error?.message || String(error || "");
+        tab === "supporters" || tab === "contributors"
+          ? null
+          : error?.message || String(error || "");
       tabState.fallback = tab === "contributors";
       if (tab === "supporters") {
         this.state.donationProgress = null;
@@ -438,7 +454,10 @@ export const SupportersContributorsScreen = {
         </div>
       `;
     }
-    if (this.selectedTab === "contributors" && (tabState.fallback || (tabState.loaded && !tabState.items.length))) {
+    if (
+      this.selectedTab === "contributors" &&
+      (tabState.fallback || (tabState.loaded && !tabState.items.length))
+    ) {
       return `
         <div class="supporters-status">
           <p>People who have contributed to this NuvioWeb community fork.</p>
@@ -484,7 +503,7 @@ export const SupportersContributorsScreen = {
   renderSupporterCard(supporter, index) {
     return `
       <article class="supporters-person-card supporters-focusable focusable"
-               data-focus-key="item:supporters:${index}"
+               data-focus-key="item:supporters:${escapeHtml(JSON.stringify([supporter.name, supporter.date, supporter.message]))}"
                data-action="openItem"
                data-tab="supporters"
                data-item-index="${index}">
@@ -502,7 +521,7 @@ export const SupportersContributorsScreen = {
   renderSponsorCard(sponsor, index) {
     return `
       <article class="supporters-person-card supporters-focusable focusable"
-               data-focus-key="item:sponsors:${index}"
+               data-focus-key="item:sponsors:${escapeHtml(sponsor.channelUrl || sponsor.name)}"
                data-action="openItem"
                data-tab="sponsors"
                data-item-index="${index}">
@@ -520,7 +539,7 @@ export const SupportersContributorsScreen = {
     const role = contributorRoleLabel(login);
     return `
       <article class="supporters-person-card supporters-focusable focusable"
-               data-focus-key="item:contributors:${index}"
+               data-focus-key="item:contributors:${escapeHtml(login || contributor.profileUrl || contributor.name)}"
                data-action="openItem"
                data-tab="contributors"
                data-item-index="${index}">

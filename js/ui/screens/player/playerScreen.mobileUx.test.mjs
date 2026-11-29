@@ -1879,6 +1879,7 @@ test("manual episode switching carries cast photos and roles to the next player"
     params: { itemId: "series", itemType: "series" },
     episodes: [{ id: "e2", season: 1, episode: 2 }],
     episodePanelIndex: 0,
+    isActiveMountToken: () => true,
     pauseOverlayMeta: { cast },
     getFilteredEpisodePanelStreams: () => [stream],
     getPlaybackSourceContext: () => ({}),
@@ -1886,6 +1887,37 @@ test("manual episode switching carries cast photos and roles to the next player"
   };
   await run.call(ctx, stream);
   assert.deepEqual(navigation.castItems, cast);
+});
+
+test("leaving an episode picker cancels its pending navigation after progress settles", async () => {
+  let releaseProgress;
+  const navigations = [];
+  const run = method("async playEpisodeFromPanel(", {
+    PlayerController: {
+      flushCurrentProgress: () =>
+        new Promise((resolve) => {
+          releaseProgress = resolve;
+        }),
+      pushProgressIfDue() {}
+    },
+    Router: { navigate: (...args) => navigations.push(args) },
+    streamDirectPlaybackUrl: (stream) => stream.url
+  }).playEpisodeFromPanel;
+  const stream = { id: "source", url: "https://media.test/episode" };
+  const ctx = {
+    params: { itemId: "series", itemType: "series" },
+    episodes: [{ id: "e2", season: 1, episode: 2 }],
+    episodePanelIndex: 0,
+    episodePanelStreamLoadToken: 1,
+    isActiveMountToken: () => true,
+    getFilteredEpisodePanelStreams: () => [stream]
+  };
+  const pending = run.call(ctx, stream);
+  ctx.episodePanelStreamLoadToken++;
+  releaseProgress();
+  await pending;
+  assert.deepEqual(navigations, []);
+  assert.equal(ctx.switchingEpisode, false);
 });
 
 test("dismissing an already-cleared pause screen still repairs its DOM visibility", () => {
