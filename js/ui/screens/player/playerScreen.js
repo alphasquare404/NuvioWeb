@@ -7406,7 +7406,12 @@ export const PlayerScreen = {
           startSeconds: Number(this.pendingPlaybackRestore?.timeSeconds) || 0
         }
       };
-    context = { ...context, onSubtitleCues: (cues) => this.showPlaybackSubtitleCues(cues) };
+    const { imdbId, tmdbId, traktId } = this.buildPlaybackIdentityContext();
+    context = {
+      ...context,
+      trackingIds: { imdbId, tmdbId, traktId },
+      onSubtitleCues: (cues) => this.showPlaybackSubtitleCues(cues)
+    };
     const decode = !context.forceEngine && this.wantsDecodePlayback?.(playbackUrl);
     if (decode)
       context = {
