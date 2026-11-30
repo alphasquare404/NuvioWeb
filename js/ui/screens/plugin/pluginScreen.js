@@ -33,16 +33,50 @@ async function getPhoneManagerUrl() {
 }
 
 export const PluginScreen = {
-  async mount() {
+  getRouteStateKey() {
+    return "plugin";
+  },
+
+  captureRouteState() {
+    const active = document.activeElement;
+    const focused =
+      this.container?.contains(active) && active?.matches?.("[data-zone='content']")
+        ? active
+        : this.container?.querySelector("[data-zone='content'].focused");
+    return {
+      action: focused?.dataset.actionId,
+      row: this.contentRow,
+      col: this.contentCol,
+      top: this.container?.querySelector(".addons-main")?.scrollTop || 0
+    };
+  },
+
+  async mount(_params, { restoredState } = {}) {
+    const mountGeneration = this.mountGeneration = (this.mountGeneration || 0) + 1;
     this.container = document.getElementById("plugin");
     ScreenUtils.show(this.container);
     this.pluginRouteEnterPending = true;
-    this.contentRow = Number.isFinite(this.contentRow) ? this.contentRow : 0;
-    this.contentCol = Number.isFinite(this.contentCol) ? this.contentCol : 0;
+    this.contentRow = Number(restoredState?.row || 0);
+    this.contentCol = Number(restoredState?.col || 0);
     this.qrOverlayOpen = false;
     this.syncing = false;
-    this.model = await this.collectModel();
+    const model = await this.collectModel();
+    if (mountGeneration !== this.mountGeneration) return;
+    this.model = model;
     await this.render({ refreshModel: false });
+    if (mountGeneration !== this.mountGeneration) return;
+    const main = this.container.querySelector(".addons-main");
+    if (main && restoredState) {
+      const target = Array.from(main.querySelectorAll("[data-action-id]")).find(
+        (node) => node.dataset.actionId === restoredState.action
+      );
+      if (target) {
+        this.contentRow = Number(target.dataset.row || 0);
+        this.contentCol = Number(target.dataset.col || 0);
+        this.applyFocus();
+      }
+      main.scrollTop = restoredState.top;
+    }
     if (AuthManager.isAuthenticated) {
       this.scheduleInitialRefresh();
     }
@@ -193,8 +227,12 @@ export const PluginScreen = {
   },
 
   async render({ refreshModel = true } = {}) {
+    const mountGeneration = this.mountGeneration;
+    const scrollTop = this.container?.querySelector(".addons-main")?.scrollTop;
     if (refreshModel || !this.model) {
-      this.model = await this.collectModel();
+      const model = await this.collectModel();
+      if (mountGeneration !== this.mountGeneration) return;
+      this.model = model;
     }
     this.rowColumns = new Map();
     this.actionMap = new Map();
@@ -318,6 +356,8 @@ export const PluginScreen = {
     this.bindContentEvents();
     this.normalizeFocus();
     this.applyFocus();
+    const main = this.container.querySelector(".addons-main");
+    if (main && scrollTop != null) main.scrollTop = scrollTop;
     this.renderQrCode();
   },
 
@@ -436,6 +476,7 @@ export const PluginScreen = {
   },
 
   cleanup() {
+    this.mountGeneration = (this.mountGeneration || 0) + 1;
     if (this.initialRefreshTimer) {
       clearTimeout(this.initialRefreshTimer);
       this.initialRefreshTimer = null;

@@ -403,8 +403,9 @@ function bindBottomNavigationScroll() {
 function navigateTo(route) {
   // Going somewhere is the end of asking where to go.
   setNavigationRailOpen(false);
-  if (route === "home" && Router.getCurrent() === "home") {
-    Router.getCurrentScreen()?.onSidebarReselect?.();
+  if (route === "home") {
+    if (Router.getCurrent() === "home") Router.getCurrentScreen()?.onSidebarReselect?.();
+    else void Router.goHome();
     return;
   }
   void Router.navigate(route);

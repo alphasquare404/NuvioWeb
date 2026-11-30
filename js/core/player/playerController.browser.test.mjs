@@ -513,3 +513,53 @@ test("relative HLS with a nested MKV source loads the HLS engine libraries", () 
     "application/vnd.apple.mpegurl"
   );
 });
+
+test("a fatal initial HLS manifest error is handed to the player immediately", () => {
+  const originalHls = globalThis.Hls;
+  const handlers = new Map();
+  const errors = [];
+  let startLoads = 0;
+  class FakeHls {
+    static Events = {
+      ERROR: "error",
+      MEDIA_ATTACHED: "attach",
+      MANIFEST_PARSED: "parsed",
+      LEVEL_LOADED: "level"
+    };
+    static ErrorTypes = { NETWORK_ERROR: "networkError" };
+    on(event, handler) {
+      handlers.set(event, handler);
+    }
+    attachMedia() {}
+    startLoad() {
+      startLoads++;
+    }
+    destroy() {}
+  }
+  const url = "https://media.example/video.m3u8";
+  const controller = Object.assign(Object.create(PlayerController), {
+    video: createBrowserPlaybackVideo(),
+    currentPlaybackUrl: url,
+    hlsInstance: null,
+    dashInstance: null,
+    canUseHlsJs: () => true,
+    captureHlsErrorDiagnostic() {},
+    emitVideoEvent: (name, detail) => errors.push({ name, detail })
+  });
+  globalThis.Hls = FakeHls;
+  try {
+    assert.equal(controller.playWithHlsJs(url), true);
+    handlers.get("error")(null, {
+      fatal: true,
+      type: "networkError",
+      details: "manifestLoadError"
+    });
+    assert.equal(startLoads, 0);
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].name, "error");
+    assert.equal(errors[0].detail.mediaErrorCode, 2);
+    assert.equal(controller.hlsInstance, null);
+  } finally {
+    globalThis.Hls = originalHls;
+  }
+});

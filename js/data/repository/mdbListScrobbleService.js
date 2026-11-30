@@ -1,7 +1,5 @@
 import { MdbListAuthService } from "./mdbListAuthService.js";
 import { MdbListSyncService } from "./mdbListSyncService.js";
-import { WatchProgressSource } from "../local/traktSettingsStore.js";
-import { ownsWatchProgress } from "./trackingWriteScope.js";
 
 const START_DEBOUNCE_MS = 15_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
@@ -93,7 +91,7 @@ async function send(action, context) {
 
 export const MdbListScrobbleService = {
   isEnabled() {
-    return ownsWatchProgress(WatchProgressSource.MDBLIST) && MdbListAuthService.isAuthenticated();
+    return MdbListAuthService.isAuthenticated();
   },
 
   start(context) {

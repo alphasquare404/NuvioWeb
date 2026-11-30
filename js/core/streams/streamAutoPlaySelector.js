@@ -3,7 +3,12 @@ import { indexOfPluginBingeMatch } from "./pluginBingeGroup.js";
 import { filterFilenameStreams } from "./filenameStreamPolicy.js";
 import { streamHdrStatus } from "./streamHdrPreference.js";
 import { applyHdrPreference } from "./streamHdrPreference.js";
-import { autoplaySourceIdentity, normalizeAutoplaySourcePriority } from "./autoplaySourcePolicy.js";
+import {
+  AUTOPLAY_SOURCE_GROUPS,
+  autoplaySourceIdentity,
+  normalizeAutoplaySourcePriority,
+  orderedAutoplaySourceIds
+} from "./autoplaySourcePolicy.js";
 
 // Auto stream selection uses the same preference model as the original app. Given the list of
 // streams shown in the picker and the user's auto-play settings, it returns the
@@ -174,15 +179,19 @@ export function filterAutoPlaySourceStreams(streams, options = {}) {
   const selectedServers = new Set(options.selectedServers || []);
   return list.filter((stream) => {
     const { group, id } = autoplaySourceIdentity(stream, installedAddonNames);
+    if (options.sourcePolicy && !options.sourcePolicy.groups.includes(group)) return false;
     if (group === "servers")
-      return source === STREAM_AUTO_PLAY_SOURCE.ALL_SOURCES && selectedServers.has(id);
+      return (
+        (options.sourcePolicy || source === STREAM_AUTO_PLAY_SOURCE.ALL_SOURCES) &&
+        selectedServers.has(id)
+      );
     if (group === "addons")
       return (
-        source !== STREAM_AUTO_PLAY_SOURCE.ENABLED_PLUGINS_ONLY &&
+        (options.sourcePolicy || source !== STREAM_AUTO_PLAY_SOURCE.ENABLED_PLUGINS_ONLY) &&
         (selectedAddons.size ? selectedAddons.has(id) : !options.addonsDisabled)
       );
     return (
-      source !== STREAM_AUTO_PLAY_SOURCE.INSTALLED_ADDONS_ONLY &&
+      (options.sourcePolicy || source !== STREAM_AUTO_PLAY_SOURCE.INSTALLED_ADDONS_ONLY) &&
       (selectedPlugins.size ? selectedPlugins.has(id) : !options.pluginsDisabled)
     );
   });
@@ -214,24 +223,46 @@ export function autoPlayCandidates(streams, options = {}) {
     );
   }
   let candidates =
-    mode === STREAM_AUTO_PLAY_MODE.FIRST_STREAM ? applyHdrPreference(scoped, options) : scoped;
-  const priority = normalizeAutoplaySourcePriority(options.sourcePriority);
-  if (priority.length && normalizeSource(options.source) === STREAM_AUTO_PLAY_SOURCE.ALL_SOURCES) {
+    options.sourcePolicy?.strategy === "FIRST_READY" && options.hdrPreference !== "AVOID"
+      ? scoped
+      : mode === STREAM_AUTO_PLAY_MODE.FIRST_STREAM || options.hdrPreference === "AVOID"
+        ? applyHdrPreference(scoped, options)
+        : scoped;
+  const configuredPriority = normalizeAutoplaySourcePriority(options.sourcePriority);
+  const priority =
+    configuredPriority.length || !options.sourcePolicy
+      ? configuredPriority
+      : AUTOPLAY_SOURCE_GROUPS;
+  if (
+    priority.length &&
+    (options.sourcePolicy?.strategy === "PRIORITY" ||
+      (!options.sourcePolicy &&
+        normalizeSource(options.source) === STREAM_AUTO_PLAY_SOURCE.ALL_SOURCES))
+  ) {
     const installed = new Set(options.installedAddonNames || []);
     const rank = (stream) => priority.indexOf(autoplaySourceIdentity(stream, installed).group);
+    const sourceRank = (stream) => {
+      const { group, id } = autoplaySourceIdentity(stream, installed);
+      if (!options.sourcePolicy) return Number.MAX_SAFE_INTEGER;
+      const ids = options.providerOrder?.get(group)?.keys() || [];
+      const index = orderedAutoplaySourceIds(options.sourcePolicy, group, [...ids]).indexOf(id);
+      return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+    };
     const preferHdr =
       mode === STREAM_AUTO_PLAY_MODE.FIRST_STREAM && options.hdrPreference === "PREFER";
     const hdrRank = (stream) => (preferHdr && streamHdrStatus(stream, options) === true ? 0 : 1);
     candidates = [...candidates].sort(
       (a, b) =>
-        hdrRank(a) - hdrRank(b) ||
         rank(a) - rank(b) ||
+        sourceRank(a) - sourceRank(b) ||
+        hdrRank(a) - hdrRank(b) ||
         (installed.has(a.addonName) && installed.has(b.addonName)
           ? (a.addonOrderIndex ?? Number.MAX_SAFE_INTEGER) -
             (b.addonOrderIndex ?? Number.MAX_SAFE_INTEGER)
           : 0)
     );
   }
+  if (options.sourcePolicy?.strategy === "FIRST_READY") return candidates;
   const group = String(options.preferredBingeGroup || "").trim();
   if (!options.preferBingeGroupInSelection || !group)
     return options.bingeGroupOnly ? [] : candidates;
@@ -239,9 +270,16 @@ export function autoPlayCandidates(streams, options = {}) {
     mode === STREAM_AUTO_PLAY_MODE.FIRST_STREAM &&
     options.hdrPreference === "PREFER" &&
     candidates.some((stream) => streamHdrStatus(stream, options) === true);
-  const eligible = preferredHdr
+  let eligible = preferredHdr
     ? candidates.filter((stream) => streamHdrStatus(stream, options) === true)
     : candidates;
+  if (options.sourcePolicy?.strategy === "PRIORITY" && candidates.length) {
+    const first = autoplaySourceIdentity(candidates[0], options.installedAddonNames || new Set());
+    eligible = eligible.filter((stream) => {
+      const source = autoplaySourceIdentity(stream, options.installedAddonNames || new Set());
+      return source.group === first.group && source.id === first.id;
+    });
+  }
   const groups = eligible.map(streamBingeGroup);
   const exact = eligible.filter((_, index) => groups[index] === group);
   const variantIndex = exact.length ? null : indexOfPluginBingeMatch(group, groups);

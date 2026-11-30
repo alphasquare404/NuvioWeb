@@ -145,9 +145,9 @@ test("the library list re-reads when Back uncovers it", async () => {
   // and Detail already had.
   const source = await readFile(new URL("./libraryScreen.js", import.meta.url), "utf8");
 
-  assert.match(source, /onRouteRevealed\(\) \{/);
-  assert.match(source, /onRouteRevealed\(\) \{[\s\S]*?this\.controller\.reload\(/);
+  const onReveal = source.match(/^ {2}onRouteRevealed\([^\n]*\) \{[\s\S]*?^ {2}\},/m)?.[0] || "";
+  assert.match(onReveal, /this\.controller\.reload\(/);
   // Not the pull-to-refresh path: that one owns a spinner and a "synced"
   // message, and neither belongs to walking back into a screen.
-  assert.doesNotMatch(source, /onRouteRevealed\(\) \{[\s\S]*?refreshNow\(/);
+  assert.doesNotMatch(onReveal, /refreshNow\(/);
 });

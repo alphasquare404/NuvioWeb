@@ -71,17 +71,7 @@ export const FocusEngine = {
     normalizedEvent.stopPropagation();
     normalizedEvent.stopImmediatePropagation();
 
-    const currentScreen = Router.getCurrentScreen();
-    const consumeResult = currentScreen?.consumeBackRequest?.();
-    if (consumeResult) {
-      if (consumeResult === "history") {
-        return;
-      }
-      Router.suppressNextPopstate?.();
-      return;
-    }
-
-    Router.back();
+    void Router.back();
   },
 
   handleKey(event) {

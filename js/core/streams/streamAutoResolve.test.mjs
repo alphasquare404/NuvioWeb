@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { autoplayDiscovery } from "./autoplayDiscovery.js";
 import {
   canSelectFromPartialList,
   reportAutoPlaySelection,
@@ -561,3 +562,95 @@ test("selection diagnostics exclude source URLs, credentials, regex and raw exce
   assert.match(logs[0], /selection-finished/);
   assert.doesNotMatch(logs[0], /secret|private|token/);
 });
+
+test("first-priority selection leaves the same search running for an eligible backup", async () => {
+  const first = stream("First", "https://a.example/first");
+  const backup = { ...stream("Backup", "https://b.example/backup"), addonName: "Plugin" };
+  let provider;
+  let finish;
+  let calls = 0;
+  const results = (rows) => ({ status: "success", data: groupFor(rows) });
+  const selected = await resolveAutoPlayStream({
+    itemType: "movie",
+    videoId: "movie",
+    settings: {
+      ...FIRST_STREAM,
+      streamAutoPlaySource: "ALL_SOURCES",
+      streamAutoPlaySourcePriority: ["addons", "plugins"]
+    },
+    installedAddonNames: new Set(["Addon"]),
+    returnOnFirstMatch: true,
+    repository: {
+      getStreamsFromAllAddons(_type, _id, options) {
+        calls++;
+        provider = options;
+        options.onChunk(results([first]));
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      }
+    }
+  });
+  assert.equal(selected.selected.url, first.url);
+  assert.equal(selected.complete, false);
+  const search = autoplayDiscovery(selected.discoveryId);
+  const next = search.waitFor((rows) => rows.find((row) => row.url === backup.url));
+  provider.onChunk(results([backup]));
+  assert.equal((await next).url, backup.url);
+  assert.equal(calls, 1);
+  finish(results([first, backup]));
+});
+
+for (const strategy of ["PRIORITY", "FIRST_READY"]) {
+  test(`autoplay respects individual addon order using ${strategy}`, async () => {
+    const preferred = stream("Preferred", "https://preferred.example/first");
+    const faster = { ...stream("Faster", "https://faster.example/first"), addonName: "Faster" };
+    const disallowed = {
+      ...stream("Blocked", "https://blocked.example/first"),
+      addonName: "Blocked"
+    };
+    let publish;
+    let finish;
+    let settled = false;
+    const result = resolveAutoPlayStream({
+      itemType: "movie",
+      videoId: "movie",
+      settings: {
+        ...FIRST_STREAM,
+        streamAutoPlaySelectedAddons: ["Addon", "Faster"],
+        streamAutoPlaySourcePolicy: {
+          strategy,
+          groups: ["addons"],
+          order: { addons: ["Addon", "Faster"] }
+        }
+      },
+      installedAddonNames: new Set(["Addon", "Faster", "Blocked"]),
+      returnOnFirstMatch: true,
+      repository: {
+        getStreamsFromAllAddons(_type, _id, options) {
+          options.onSourceState("addons", "Addon", false);
+          options.onSourceState("addons", "Faster", false);
+          publish = (row) => options.onChunk({ status: "success", data: groupFor([row]) });
+          publish(disallowed);
+          publish(faster);
+          options.onSourceState("addons", "Faster", true);
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        }
+      }
+    }).then((value) => {
+      settled = true;
+      return value;
+    });
+    if (strategy === "PRIORITY") {
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(settled, false);
+      publish(preferred);
+    }
+    const selection = await result;
+    assert.equal(selection.selected.url, strategy === "PRIORITY" ? preferred.url : faster.url);
+    assert.equal(selection.complete, false);
+    finish({ status: "success", data: groupFor([preferred, faster]) });
+  });
+}

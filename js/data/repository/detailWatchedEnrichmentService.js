@@ -3,7 +3,7 @@ import { watchProgressRepository } from "./watchProgressRepository.js";
 import { TraktAuthService } from "./traktAuthService.js";
 import { ProfileManager } from "../../core/profile/profileManager.js";
 import { TraktSettingsStore, WatchProgressSource } from "../local/traktSettingsStore.js";
-import { ownsWatchProgress } from "./trackingWriteScope.js";
+import { isSelectedWatchProgressSource } from "./watchProgressSourceSelection.js";
 import { watchedItemsShareIdentity } from "./watchedIdentity.js";
 
 const CACHE_TTL_MS = 30 * 60 * 1000;
@@ -107,7 +107,7 @@ async function fetchTraktSeriesWatchedMap(showTraktId) {
   // Only the source that owns watch progress may answer for it. Otherwise the
   // Detail badge could say "watched" from Trakt while Continue Watching (Nuvio
   // Sync or MDBList) says the title has not been seen.
-  if (!ownsWatchProgress(WatchProgressSource.TRAKT)) return new Map();
+  if (!isSelectedWatchProgressSource(WatchProgressSource.TRAKT)) return new Map();
 
   const isAuthenticated = await TraktAuthService.isAuthenticated();
   if (!isAuthenticated) return new Map();
@@ -123,7 +123,7 @@ async function fetchTraktSeriesWatchedMap(showTraktId) {
 
 async function fetchTraktMovieWatchedState(movieTraktId) {
   if (!movieTraktId) return null;
-  if (!ownsWatchProgress(WatchProgressSource.TRAKT)) return null;
+  if (!isSelectedWatchProgressSource(WatchProgressSource.TRAKT)) return null;
 
   const isAuthenticated = await TraktAuthService.isAuthenticated();
   if (!isAuthenticated) return null;

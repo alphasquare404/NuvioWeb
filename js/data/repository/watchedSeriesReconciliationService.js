@@ -3,20 +3,11 @@ import { watchedItemsRepository } from "./watchedItemsRepository.js";
 import { watchProgressRepository } from "./watchProgressRepository.js";
 import { detailWatchedEnrichmentService } from "./detailWatchedEnrichmentService.js";
 import { isWatchProgressCompleted } from "../../domain/model/watchProgress.js";
-import { MdbListAuthStore } from "../local/mdbListAuthStore.js";
 import { WatchProgressSource } from "../local/traktSettingsStore.js";
-import { ownsWatchProgress } from "./trackingWriteScope.js";
 
-function writesMdbListEpisodes() {
-  return ownsWatchProgress(WatchProgressSource.MDBLIST) && MdbListAuthStore.isAuthenticated();
-}
-
-function skipEpisodeTrackingWrite(requested = false) {
-  // MDBList has no useful show-level mark in this app: the provider expands a
-  // show mark over every episode. The episode rows are the correct targets, so
-  // do not suppress them when the finished series is pushed.
-  return Boolean(requested) && !writesMdbListEpisodes();
-}
+// Explicit series history uses a show-level write where supported. MDBList
+// needs episode coordinates, so the expanded episode writes target it alone.
+const seriesEpisodeTracking = { trackingProviders: [WatchProgressSource.MDBLIST] };
 
 function isSeriesType(type = "") {
   const normalized = String(type || "")
@@ -154,18 +145,11 @@ async function loadSeriesMeta(contentId, contentType, meta = null) {
   }
 }
 
-async function markReleasedEpisodes(
-  contentId,
-  contentType,
-  meta,
-  watchedAt = Date.now(),
-  { skipTrackingWrite = false } = {}
-) {
+async function markReleasedEpisodes(contentId, contentType, meta, watchedAt = Date.now()) {
   const episodes = getReleasedMainEpisodes(meta);
   if (!episodes.length) {
     return false;
   }
-  const effectiveSkipTrackingWrite = skipEpisodeTrackingWrite(skipTrackingWrite);
   for (const episode of episodes) {
     await watchedItemsRepository.mark(
       {
@@ -177,7 +161,7 @@ async function markReleasedEpisodes(
         videoId: episode.id,
         watchedAt
       },
-      { skipTrackingWrite: effectiveSkipTrackingWrite }
+      seriesEpisodeTracking
     );
     await watchProgressRepository.removePlaybackProgress({
       contentId,
@@ -291,9 +275,7 @@ export const watchedSeriesReconciliationService = {
       watchedAt
     });
     if (meta) {
-      await markReleasedEpisodes(normalizedContentId, normalizedType, meta, watchedAt, {
-        skipTrackingWrite: true
-      });
+      await markReleasedEpisodes(normalizedContentId, normalizedType, meta, watchedAt);
     }
     detailWatchedEnrichmentService.invalidateCache(normalizedContentId);
     return true;
@@ -306,15 +288,22 @@ export const watchedSeriesReconciliationService = {
     }
     const meta = options.meta || null;
     const episodes = getReleasedMainEpisodes(meta || {});
-    await watchedItemsRepository.unmark(normalizedContentId);
+    const localEpisodes = new Set(
+      (await watchedItemsRepository.listLocal())
+        .filter((item) => item.contentId === normalizedContentId && item.episode != null)
+        .map((item) => watchedEpisodeKey(item.season, item.episode))
+    );
+    await watchedItemsRepository.unmark(normalizedContentId, { contentType: "series" });
     await watchProgressRepository.removeProgress(normalizedContentId);
     for (const episode of episodes) {
-      await watchedItemsRepository.unmark(normalizedContentId, {
-        season: episode.season,
-        episode: episode.episode,
-        videoId: episode.id,
-        skipTrackingWrite: skipEpisodeTrackingWrite(true)
-      });
+      if (!localEpisodes.has(watchedEpisodeKey(episode.season, episode.episode))) {
+        await watchedItemsRepository.unmark(normalizedContentId, {
+          season: episode.season,
+          episode: episode.episode,
+          videoId: episode.id,
+          ...seriesEpisodeTracking
+        });
+      }
       await watchProgressRepository.removeProgress(normalizedContentId, episode.id);
     }
     detailWatchedEnrichmentService.invalidateCache(normalizedContentId);

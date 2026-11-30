@@ -130,9 +130,12 @@ test("Player external launches bind the optional Push return subscription unless
   // back, so a notification would arrive for an app they are looking at. The
   // launch stays outside the branch: nothing about the chosen way back may
   // decide whether playback starts.
+  const launch =
+    source.match(/^ {2}async launchExternalPlayer\([^\n]*\) \{[\s\S]*?^ {2}\},/m)?.[0] || "";
+  assert.match(launch, /if \(returnMethod !== "automation"\) \{\s*await bindBrowserPushReturn\(/);
   assert.match(
-    source,
-    /if \(returnMethod !== "automation"\) \{\s*await bindBrowserPushReturn\(\{ token: prepared\.handoff\?\.token \}\);\s*\}\s*launchBrowserExternalPlayer\(\{ href: prepared\.launch\.href \}\);/
+    launch,
+    /await bindBrowserPushReturn[\s\S]*?if \(\s*!this\.isActiveMountToken[\s\S]*?return false;\s*\}[\s\S]*?launchBrowserExternalPlayer\(\{ href: prepared\.launch\.href \}\);/
   );
   // Choosing an Automation must never cancel the subscription: it carries
   // every other notification the app sends.

@@ -1001,6 +1001,7 @@ export function createClientRemux({
     },
     getSubtitleTracks: () => subtitles.tracks(),
     selectSubtitle: (id) => subtitles.select(id),
+    prepareSubtitle: (id) => subtitles.prepare(id),
     setSubtitleDelay: (delay) => subtitles.setDelay(delay),
     async dispose() {
       if (disposed) return;

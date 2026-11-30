@@ -9,12 +9,13 @@ import { createWakeLock } from "../../core/player/movi/wakeLock.js";
 const STAGES = {
   reopening: ["startup_loading_reopening", "Opening last stream…"],
   finding: ["startup_loading_finding", "Finding a stream…"],
-  checking: ["startup_loading_preparing", "Preparing video…"],
+  checking: ["startup_loading_title", "Loading title information…"],
   probing: ["startup_loading_checking", "Checking stream metadata…"],
-  opening: ["startup_loading_preparing", "Preparing video…"],
-  loading: ["startup_loading_preparing", "Preparing video…"],
-  metadata: ["startup_loading_preparing", "Preparing video…"],
-  frame: ["startup_loading_starting", "Starting playback…"],
+  opening: ["startup_loading_opening", "Opening player…"],
+  resolving: ["startup_loading_link", "Resolving stream link…"],
+  loading: ["startup_loading_data", "Waiting for video data…"],
+  metadata: ["startup_loading_metadata", "Reading video information…"],
+  frame: ["startup_loading_frame", "Waiting for the first frame…"],
   restoring: ["startup_loading_restoring", "Resuming playback…"]
 };
 
@@ -22,10 +23,7 @@ export function usesUnifiedStartup(
   settings = PlayerSettingsStore.get(),
   { internalPlayer = false } = {}
 ) {
-  return (
-    (internalPlayer || settings.browserExternalPlayer === "disabled") &&
-    (!settings.playerEngine || settings.playerEngine === "native")
-  );
+  return internalPlayer || settings.browserExternalPlayer === "disabled";
 }
 
 // This node belongs to the playback attempt, rather than to any one route.
@@ -37,6 +35,7 @@ let playbackAttempt = null;
 let presentation = {};
 let backHandler = null;
 let probeActions = null;
+let stallActions = null;
 let orientation = null;
 let artworkResize = null;
 let wakeLock = null;
@@ -49,7 +48,17 @@ export const StartupLoadingOverlay = {
     return Boolean(host);
   },
   get probing() {
-    return Boolean(probeActions);
+    return Boolean(probeActions || stallActions);
+  },
+  setStallActions(actions, meta) {
+    stallActions = actions;
+    this.begin(meta, stage);
+    return () => {
+      if (stallActions !== actions) return;
+      stallActions = null;
+      if (!probeActions && PlayerSettingsStore.get().loadingOverlayEnabled === false) this.finish();
+      else this.setStage(stage);
+    };
   },
   setProbeActions(actions, meta) {
     if (meta?.itemKey && presentation.itemKey && meta.itemKey !== presentation.itemKey)
@@ -60,8 +69,9 @@ export const StartupLoadingOverlay = {
       if (probeActions !== actions) return;
       probeActions = null;
       if (
-        !usesUnifiedStartup(undefined, { internalPlayer: true }) ||
-        PlayerSettingsStore.get().loadingOverlayEnabled === false
+        !stallActions &&
+        (!usesUnifiedStartup(undefined, { internalPlayer: true }) ||
+          PlayerSettingsStore.get().loadingOverlayEnabled === false)
       ) {
         this.finish();
       } else {
@@ -82,6 +92,7 @@ export const StartupLoadingOverlay = {
     const settings = PlayerSettingsStore.get();
     if (
       !probeActions &&
+      !stallActions &&
       (!usesUnifiedStartup(settings, { internalPlayer: meta.internalPlayer === true }) ||
         settings.loadingOverlayEnabled === false)
     ) {
@@ -121,12 +132,13 @@ export const StartupLoadingOverlay = {
       const skip = host.querySelector(".startup-probe-skip");
       if (skip) {
         skip.textContent = I18n.t("skip_generic", {}, { fallback: "Skip" });
-        skip.onclick = () => probeActions?.onSkip();
+        skip.onclick = () => (stallActions ? stallActions.onWait() : probeActions?.onSkip());
       }
       const choose = host.querySelector(".startup-probe-choose");
       if (choose) {
         choose.textContent = I18n.t("player_choose_stream", {}, { fallback: "Choose Stream" });
-        choose.onclick = () => probeActions?.onChooseStream();
+        choose.onclick = () =>
+          stallActions ? stallActions.onChoose() : probeActions?.onChooseStream();
       }
       document.body.appendChild(host);
       wakeLock = createWakeLock();
@@ -206,13 +218,16 @@ export const StartupLoadingOverlay = {
   },
   setStage(nextStage) {
     if (probeActions) stage = "probing";
-    else if (
-      STAGES[nextStage] &&
-      !(stage === "reopening" && ["opening", "loading", "metadata"].includes(nextStage))
-    )
-      stage = nextStage;
+    else if (STAGES[nextStage]) stage = nextStage;
     const actions = host?.querySelector(".startup-probe-actions");
-    if (actions) actions.hidden = !probeActions;
+    if (actions) actions.hidden = !probeActions && !stallActions;
+    const skip = host?.querySelector(".startup-probe-skip");
+    if (skip) {
+      skip.hidden = stallActions?.automatic === true;
+      skip.textContent = stallActions
+        ? I18n.t("startup_keep_waiting", {}, { fallback: "Keep waiting" })
+        : I18n.t("skip_generic", {}, { fallback: "Skip" });
+    }
     if (stage === "frame" || stage === "restoring") relayText = "";
     const node = host?.querySelector(".player-loading-status");
     if (!node) return;
@@ -230,7 +245,7 @@ export const StartupLoadingOverlay = {
       "client-transcode": ["startup_loading_video_conversion", "Converting video on this device…"],
       "server-transcode": ["startup_loading_video_conversion_server", "Converting video on server…"]
     };
-    if (playbackAttempt && !["finding", "probing", "frame", "restoring"].includes(stage)) {
+    if (playbackAttempt && stage === "opening") {
       const route = routes[playbackAttempt.route];
       if (route) status = I18n.t(route[0], {}, { fallback: route[1] });
     }
@@ -241,7 +256,20 @@ export const StartupLoadingOverlay = {
         }) +
         " · " +
         status;
-    node.textContent = enabled ? status : "";
+    if (stallActions) {
+      status = stallActions.automatic
+        ? I18n.t(
+            "startup_wait_backup",
+            {},
+            { fallback: "Stream is slow. Waiting for another source…" }
+          )
+        : I18n.t(
+            "startup_wait_source",
+            {},
+            { fallback: "No playback progress. Keep waiting or choose another stream." }
+          );
+    }
+    node.textContent = enabled || stallActions ? status : "";
     const detail = host.querySelector(".player-loading-detail");
     if (detail) {
       let failure = "";
@@ -286,7 +314,7 @@ export const StartupLoadingOverlay = {
       detail.textContent = enabled ? detailText : "";
       detail.classList.toggle("hidden", !enabled || !detailText);
     }
-    node.classList.toggle("hidden", !enabled);
+    node.classList.toggle("hidden", !enabled && !stallActions);
   },
   setPlaybackAttempt({ sourceNumber, route, failedRoute } = {}) {
     if (
@@ -325,7 +353,9 @@ export const StartupLoadingOverlay = {
       ].includes(failedRoute)
         ? failedRoute
         : "";
-    this.setStage(stage);
+    this.setStage(
+      playbackAttempt.route && route !== undefined && stage !== "probing" ? "opening" : stage
+    );
   },
   setRelayText(text) {
     relayText = String(text || "");
@@ -346,5 +376,6 @@ export const StartupLoadingOverlay = {
     presentation = {};
     backHandler = null;
     probeActions = null;
+    stallActions = null;
   }
 };

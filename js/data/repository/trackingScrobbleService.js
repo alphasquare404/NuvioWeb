@@ -59,9 +59,10 @@ export function createTrackingScrobbleService(providers = DEFAULT_PROVIDERS) {
       if (!shouldSendTerminalScrobbleReport(context)) return false;
       const key = terminalScrobbleReportKey(context);
       if (!key || key === lastTerminalReportKey) return false;
+      const enabled = enabledProviders();
+      if (!enabled.length) return false;
       lastTerminalReportKey = key;
       const action = terminalScrobbleAction(context);
-      const enabled = enabledProviders();
       enabled.forEach((provider) =>
         provider[action === "pause" ? "reportPosition" : "stop"](context)
       );

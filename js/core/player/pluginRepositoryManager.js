@@ -481,6 +481,7 @@ export const PluginRepositoryManager = {
     season = null,
     episode = null,
     onGroup,
+    onSourceState,
     signal,
     priorityBingeGroup,
     preferredPluginOnly
@@ -549,10 +550,34 @@ export const PluginRepositoryManager = {
         sourceId,
         previous ? { ...group, streams: [...previous.streams, ...streams] } : group
       );
-      onGroup?.(group);
+      await onGroup?.(group);
       return true;
     };
-    if (!plan.preferred || !(await run(plan.preferred))) await Promise.all(plan.others.map(run));
+    const sourceName = (scraper) =>
+      state.settings.groupStreamsByRepository
+        ? state.repositories.find((entry) => entry.id === scraper.repositoryId)?.name
+        : scraper.name;
+    const remaining = new Map();
+    for (const scraper of eligible) {
+      const name = sourceName(scraper);
+      if (name) remaining.set(name, (remaining.get(name) || 0) + 1);
+    }
+    for (const name of remaining.keys()) onSourceState?.(name, false);
+    const runAndReport = async (scraper) => {
+      try {
+        return await run(scraper);
+      } finally {
+        const name = sourceName(scraper);
+        if (name) {
+          const countLeft = remaining.get(name) - 1;
+          remaining.set(name, countLeft);
+          if (countLeft === 0) onSourceState?.(name, true);
+        }
+      }
+    };
+    if (!plan.preferred || !(await runAndReport(plan.preferred))) {
+      await Promise.all(plan.others.map(runAndReport));
+    }
     return signal?.aborted ? [] : [...groups.values()];
   }
 };

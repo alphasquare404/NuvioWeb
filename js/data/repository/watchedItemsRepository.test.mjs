@@ -16,6 +16,64 @@ const { SimklAuthStore } = await import("../local/simklAuthStore.js");
 const { SimklSyncService } = await import("./simklSyncService.js");
 const { MdbListAuthStore } = await import("../local/mdbListAuthStore.js");
 const { MdbListSyncService } = await import("./mdbListSyncService.js");
+const { TraktAuthService } = await import("./traktAuthService.js");
+const { SimklScrobbleService } = await import("./simklScrobbleService.js");
+const { TraktScrobbleService } = await import("./traktScrobbleService.js");
+const { MdbListScrobbleService } = await import("./mdbListScrobbleService.js");
+const { TrackingScrobbleService } = await import("./trackingScrobbleService.js");
+
+test("CW source does not limit scrobble or watched writes to connected trackers", async (t) => {
+  values.clear();
+  t.after(() => values.clear());
+  SimklAuthStore.saveToken("test-simkl");
+  MdbListAuthStore.saveToken({ access_token: "test-mdb", refresh_token: "test-refresh" });
+  t.mock.method(TraktAuthService, "isAuthenticated", () => true);
+  t.mock.method(TraktAuthService, "getValidAccessToken", async () => "test-trakt");
+  const sent = [];
+  for (const [name, service] of [
+    ["simkl", SimklSyncService],
+    ["mdblist", MdbListSyncService]
+  ]) {
+    t.mock.method(service, "markWatched", async () => sent.push(name + ":mark"));
+    t.mock.method(service, "unmarkWatched", async () => sent.push(name + ":unmark"));
+  }
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const path = new URL(url).pathname;
+    assert.ok(["/sync/history", "/sync/history/remove"].includes(path));
+    sent.push(path.endsWith("/remove") ? "trakt:unmark" : "trakt:mark");
+    return new Response("{}");
+  });
+  const providers = [TraktScrobbleService, SimklScrobbleService, MdbListScrobbleService];
+  for (const source of Object.values(WatchProgressSource)) {
+    TraktSettingsStore.setWatchProgressSource(source);
+    assert.ok(providers.every((provider) => provider.isEnabled()));
+  }
+  TraktSettingsStore.setWatchProgressSource(WatchProgressSource.NUVIO_SYNC);
+  const item = { contentId: "tt0133093", contentType: "movie" };
+  for (const provider of providers) {
+    for (const action of ["start", "pause", "stop"]) t.mock.method(provider, action, () => {});
+  }
+  for (const action of ["start", "pause", "stop"]) {
+    TrackingScrobbleService[action](item);
+    assert.ok(providers.every((provider) => provider[action].mock.callCount() === 1));
+  }
+  await watchedItemsRepository.mark(item, { skipServerWrite: true });
+  await watchedItemsRepository.unmark(item.contentId, { skipServerWrite: true });
+  await new Promise(setImmediate);
+  const allWrites = ["mdblist", "simkl", "trakt"].flatMap((name) => [
+    name + ":mark",
+    name + ":unmark"
+  ]);
+  assert.deepEqual(sent.sort(), allWrites);
+  MdbListAuthStore.clearAuth();
+  assert.equal(MdbListScrobbleService.isEnabled(), false);
+  TrackingScrobbleService.start(item);
+  assert.equal(MdbListScrobbleService.start.mock.callCount(), 1);
+  assert.equal(SimklScrobbleService.start.mock.callCount(), 2);
+  await watchedItemsRepository.mark(item, { skipTrackingWrite: true, skipServerWrite: true });
+  await new Promise(setImmediate);
+  assert.deepEqual(sent, allWrites);
+});
 
 test("marking watched commits the local row before a tracking provider completes", async () => {
   values.clear();

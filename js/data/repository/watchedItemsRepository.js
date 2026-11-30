@@ -7,7 +7,7 @@ import { SimklSyncService } from "./simklSyncService.js";
 import { MdbListAuthStore } from "../local/mdbListAuthStore.js";
 import { MdbListSyncService } from "./mdbListSyncService.js";
 import { TraktAuthService, requestJson as traktRequestJson } from "./traktAuthService.js";
-import { ownsWatchProgress } from "./trackingWriteScope.js";
+import { isSelectedWatchProgressSource } from "./watchProgressSourceSelection.js";
 import { mirrorWatchedToServers } from "../../core/media/mediaServerWatchedMirror.js";
 import { watchedItemIdentityValues } from "./watchedIdentity.js";
 import { selectWatchedItemsForSource } from "./watchedItemsScope.js";
@@ -33,15 +33,21 @@ function selectedLocalWatchedSource() {
 }
 
 function shouldUseSimkl() {
-  return ownsWatchProgress(WatchProgressSource.SIMKL) && SimklAuthStore.isAuthenticated();
+  return (
+    isSelectedWatchProgressSource(WatchProgressSource.SIMKL) && SimklAuthStore.isAuthenticated()
+  );
 }
 
 function shouldUseTrakt() {
-  return ownsWatchProgress(WatchProgressSource.TRAKT) && TraktAuthService.isAuthenticated();
+  return (
+    isSelectedWatchProgressSource(WatchProgressSource.TRAKT) && TraktAuthService.isAuthenticated()
+  );
 }
 
 function shouldUseMdbList() {
-  return ownsWatchProgress(WatchProgressSource.MDBLIST) && MdbListAuthStore.isAuthenticated();
+  return (
+    isSelectedWatchProgressSource(WatchProgressSource.MDBLIST) && MdbListAuthStore.isAuthenticated()
+  );
 }
 
 // The source that owns Continue Watching right now, matching how the progress
@@ -52,6 +58,13 @@ function selectedWatchedSource() {
   if (shouldUseMdbList()) return WatchProgressSource.MDBLIST;
   if (shouldUseTrakt()) return WatchProgressSource.TRAKT;
   return WatchProgressSource.NUVIO_SYNC;
+}
+
+function writesTrackingHistory(options, provider) {
+  return (
+    options?.skipTrackingWrite !== true &&
+    (options?.trackingProviders == null || options.trackingProviders.includes(provider))
+  );
 }
 
 function traktIds(item = {}) {
@@ -370,17 +383,26 @@ class WatchedItemsRepository {
         console.warn("Media server watched update failed", error);
       });
     }
-    if (shouldUseSimkl() && options.skipTrackingWrite !== true) {
+    if (
+      SimklAuthStore.isAuthenticated() &&
+      writesTrackingHistory(options, WatchProgressSource.SIMKL)
+    ) {
       void SimklSyncService.markWatched(item).catch((error) => {
         console.warn("SIMKL watched history update failed", error);
       });
     }
-    if (shouldUseTrakt() && options.skipTrackingWrite !== true) {
+    if (
+      TraktAuthService.isAuthenticated() &&
+      writesTrackingHistory(options, WatchProgressSource.TRAKT)
+    ) {
       void writeTraktHistory(item, false).catch((error) => {
         console.warn("Trakt watched history update failed", error);
       });
     }
-    if (shouldUseMdbList() && options.skipTrackingWrite !== true) {
+    if (
+      MdbListAuthStore.isAuthenticated() &&
+      writesTrackingHistory(options, WatchProgressSource.MDBLIST)
+    ) {
       void MdbListSyncService.markWatched(item).catch((error) => {
         console.warn("MDBList watched history update failed", error);
       });
@@ -441,9 +463,10 @@ class WatchedItemsRepository {
       console.warn("Watched items cloud delete failed", error);
     });
 
-    if (options?.skipTrackingWrite === true) return;
-
-    if (shouldUseSimkl()) {
+    if (
+      SimklAuthStore.isAuthenticated() &&
+      writesTrackingHistory(options, WatchProgressSource.SIMKL)
+    ) {
       void (async () => {
         // With no local row to name, the provider's own list is the only place
         // the identity can come from -- and that lookup is exactly why this
@@ -472,6 +495,7 @@ class WatchedItemsRepository {
                 }
               ];
         for (const item of targets) {
+          if (activeProfileId() !== pid) return;
           await SimklSyncService.unmarkWatched(item);
         }
       })().catch((error) => {
@@ -479,7 +503,10 @@ class WatchedItemsRepository {
       });
     }
 
-    if (shouldUseTrakt()) {
+    if (
+      TraktAuthService.isAuthenticated() &&
+      writesTrackingHistory(options, WatchProgressSource.TRAKT)
+    ) {
       const targets = removedItems.length
         ? removedItems
         : [
@@ -500,6 +527,7 @@ class WatchedItemsRepository {
           ];
       void (async () => {
         for (const item of targets) {
+          if (activeProfileId() !== pid) return;
           await writeTraktHistory(item, true);
         }
       })().catch((error) => {
@@ -507,7 +535,10 @@ class WatchedItemsRepository {
       });
     }
 
-    if (shouldUseMdbList()) {
+    if (
+      MdbListAuthStore.isAuthenticated() &&
+      writesTrackingHistory(options, WatchProgressSource.MDBLIST)
+    ) {
       const targets = removedItems.length
         ? removedItems
         : [
@@ -528,6 +559,7 @@ class WatchedItemsRepository {
           ];
       void (async () => {
         for (const item of targets) {
+          if (activeProfileId() !== pid) return;
           await MdbListSyncService.unmarkWatched(item);
         }
       })().catch((error) => {

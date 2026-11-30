@@ -879,7 +879,7 @@
     <string name="autoplay_timeout_unlimited">Unlimited</string>
     <string name="autoplay_allowed_addons">Allowed Addons</string>
     <string name="autoplay_allowed_sources">Allowed Sources</string>
-    <string name="autoplay_source_priority_hint">Drag groups to set priority. Switch individual sources on or off.</string>
+    <string name="autoplay_source_priority_hint">Drag groups and sources to set priority. Switch groups or individual sources on or off.</string>
     <string name="autoplay_group_addons">Add-ons</string>
     <string name="autoplay_group_plugins">Plugins</string>
     <string name="autoplay_group_servers">Media Servers</string>
@@ -3090,7 +3090,7 @@
     <string name="settings_preview_examples">Example filenames only; no stream is fetched or checked.</string>
     <string name="settings_preview_no_matches">No examples match this device and filter.</string>
     <string name="settings_audio_languages">Audio languages</string>
-    <string name="settings_filename_route_short">Estimate how to play the stream from its filename. If playback fails, another supported method is tried automatically.</string>
+    <string name="settings_filename_route_short">Use the filename to choose the initial playback mode.</string>
     <string name="settings_filename_filter_short">Filename estimates. Also applies to autoplay and next episodes.</string>
     <string name="settings_filename_help_title">About estimates and fallback</string>
     <string name="settings_filename_route_help">When there is no verified route and filename routing is off, try Direct first. Transcoding uses verified stream metadata.</string>
@@ -3186,6 +3186,13 @@
     <string name="player_audio_direct_default">Player default audio</string>
     <string name="player_audio_direct_default_help">The browser chooses the track during Direct playback.</string>
     <string name="startup_loading_preparing">Preparing video…</string>
+    <string name="startup_loading_title">Loading title information…</string>
+    <string name="startup_loading_data">Waiting for video data…</string>
+    <string name="startup_loading_link">Resolving stream link…</string>
+    <string name="startup_keep_waiting">Keep waiting</string>
+    <string name="startup_wait_backup">Stream is slow. Waiting for another source…</string>
+    <string name="startup_wait_source">No playback progress. Keep waiting or choose another stream.</string>
+    <string name="startup_source_timeout">The stream did not start in time. Try again or choose another stream.</string>
     <string name="startup_loading_starting">Starting playback…</string>
     <string name="player_external_player">External player</string>
     <string name="player_file_on_device">Saved on this device</string>
@@ -3344,4 +3351,9 @@
     <string name="servers_type_label">Type</string>
     <string name="servers_type_movies">Movies</string>
     <string name="servers_type_shows">Shows</string>
+    <string name="stream_selection_missing">This source is no longer available. Choose another stream.</string>
+    <string name="autoplay_strategy_title">Automatic source selection order</string>
+    <string name="autoplay_strategy_help">Follow the source order or try the first eligible result.</string>
+    <string name="autoplay_strategy_priority">Follow priority</string>
+    <string name="autoplay_strategy_first_ready">First available</string>
 </resources>

@@ -44,6 +44,15 @@
  */
 
 export class NuvioDialog {
+  static #mounted = [];
+
+  static dismissTop() {
+    const dialog = this.#mounted.at(-1);
+    if (!dialog) return false;
+    dialog._dismiss();
+    return true;
+  }
+
   constructor({
     title,
     subtitle = null,
@@ -179,7 +188,9 @@ export class NuvioDialog {
     }
 
     backdrop.appendChild(panel);
+    this._returnFocus = document.activeElement;
     container.appendChild(backdrop);
+    NuvioDialog.#mounted.push(this);
     document.body?.classList?.add("nuvio-modal-open");
 
     this._backdrop = backdrop;
@@ -303,7 +314,8 @@ export class NuvioDialog {
   }
 
   _onKey(e) {
-    if (this._destroyed) return;
+    const topDialog = NuvioDialog.#mounted.at(-1);
+    if (this._destroyed || (topDialog && topDialog !== this)) return;
     const key = this._eventKey(e);
 
     // A dialog can opt an editable field into native deletion. This check must
@@ -319,6 +331,7 @@ export class NuvioDialog {
     if (key.isBack) {
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation?.();
       this._dismiss();
       return;
     }
@@ -386,12 +399,20 @@ export class NuvioDialog {
   _dismiss() {
     if (this._destroyed) return;
     if (this.onDismiss) this.onDismiss();
+    const activeElement = document.activeElement;
+    const restoreFocus = activeElement === document.body || this._panel?.contains(activeElement);
     this.destroy();
+    if (restoreFocus && this._returnFocus?.isConnected && !this._returnFocus.closest?.("[inert]")) {
+      this._returnFocus.focus?.({ preventScroll: true });
+    }
   }
 
   destroy({ afterExit = null } = {}) {
     if (this._destroyed) return;
     this._destroyed = true;
+    const mountedIndex = NuvioDialog.#mounted.indexOf(this);
+    if (mountedIndex >= 0) NuvioDialog.#mounted.splice(mountedIndex, 1);
+    if (!NuvioDialog.#mounted.length) document.body?.classList?.remove("nuvio-modal-open");
     window.removeEventListener("keydown", this._keyHandler, { capture: true });
     window.removeEventListener("keyup", this._keyUpHandler, { capture: true });
 
@@ -403,6 +424,7 @@ export class NuvioDialog {
     }
 
     // Exit animation
+    backdrop.inert = true;
     backdrop.classList.remove("nuvio-dialog-backdrop-enter");
     panel.classList.remove("nuvio-dialog-panel-enter");
     backdrop.classList.add("nuvio-dialog-backdrop-exit");
@@ -411,9 +433,6 @@ export class NuvioDialog {
     // Remove after animation completes (150ms exit)
     setTimeout(() => backdrop.remove(), 200);
     setTimeout(() => {
-      if (!document.querySelector(".nuvio-dialog-backdrop")) {
-        document.body?.classList?.remove("nuvio-modal-open");
-      }
       if (typeof afterExit === "function") afterExit();
     }, 220);
   }

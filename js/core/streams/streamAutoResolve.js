@@ -1,4 +1,10 @@
-import { autoplaySourceOptions, hasAutoplaySourcePriority } from "./autoplaySourcePolicy.js";
+import { startAutoplayDiscovery } from "./autoplayDiscovery.js";
+import {
+  autoplaySourceOptions,
+  hasAutoplaySourcePriority,
+  isHighestReadySource,
+  recordAutoplaySourceState
+} from "./autoplaySourcePolicy.js";
 import { reusableStreamPreference, matchesReusableStream } from "./streamReusePreference.js";
 // Picking a stream without a screen to pick it on.
 //
@@ -178,6 +184,14 @@ export async function resolveAutoPlayStream({
   const startedAt = now();
   const waitSeconds = normalizeSelectionWaitSeconds(settings.streamAutoPlayTimeoutSeconds);
   const waitForPriority = hasAutoplaySourcePriority(settings);
+  const live = returnOnFirstMatch ? startAutoplayDiscovery(deadlineAt, signal) : null;
+  const completedGroups = live?.completedGroups || new Set();
+  const providers = live?.providers || new Map();
+  const ready = (candidate) =>
+    waitForPriority
+      ? isHighestReadySource(candidate, settings, knownAddonNames, completedGroups, providers)
+      : settings.streamAutoPlaySourcePolicy?.strategy === "FIRST_READY" ||
+        canSelectFromPartialList({ waitSeconds, elapsedMs: now() - startedAt });
   const reusableStream = reusableStreamPreference(settings, itemId, videoId);
   let streams = [];
   let selected = null;
@@ -230,12 +244,7 @@ export async function resolveAutoPlayStream({
         }
         if (result?.selected) {
           bestVerified = result.selected;
-          if (
-            (complete && atRevision === revision) ||
-            (!complete &&
-              !waitForPriority &&
-              canSelectFromPartialList({ waitSeconds, elapsedMs: now() - startedAt }))
-          ) {
+          if ((complete && atRevision === revision) || (!complete && ready(bestVerified))) {
             selected = bestVerified;
             if (returnOnFirstMatch) releaseCandidate({ status: "success", data: [] });
           }
@@ -267,6 +276,7 @@ export async function resolveAutoPlayStream({
       regexPattern: settings.streamAutoPlayRegex,
       installedAddonNames: knownAddonNames,
       ...autoplaySourceOptions(settings),
+      providerOrder: providers,
       preferredBingeGroup,
       preferBingeGroupInSelection: Boolean(preferredBingeGroup)
     });
@@ -295,13 +305,22 @@ export async function resolveAutoPlayStream({
     title,
     season,
     episode,
-    signal,
+    signal: live?.signal || signal,
     priorityBingeGroup: preferredBingeGroup,
     onAddon: (addon) => {
       const name = String(addon?.displayName || addon?.name || "").trim();
       if (name && !finished && !cancelled()) knownAddonNames.add(name);
     },
+    onSourceState: (group, id, complete) => {
+      recordAutoplaySourceState(providers, group, id, complete);
+      if (complete && !finished && !cancelled()) options.onChunk({ status: "success", data: [] });
+    },
+    onGroupComplete: (name) => {
+      completedGroups.add(name);
+      if (!finished && !cancelled()) options.onChunk({ status: "success", data: [] });
+    },
     onChunk: (chunkResult) => {
+      live?.update(chunkResult);
       if (finished || cancelled() || chunkResult?.status !== "success") return;
       absorb(Array.isArray(chunkResult.data) ? chunkResult.data : []);
       if (verifySelection) {
@@ -310,13 +329,9 @@ export async function resolveAutoPlayStream({
       }
       // A chunk is a partial list, so it only counts once the grace period for
       // better sources has passed.
-      if (
-        waitForPriority ||
-        !canSelectFromPartialList({ waitSeconds, elapsedMs: now() - startedAt })
-      )
-        return;
       const candidate = choose();
-      if (candidate?.id) {
+      if (!ready(candidate)) return;
+      if (candidate?.id && !(returnOnFirstMatch && selected)) {
         selected = candidate;
         if (returnOnFirstMatch) releaseCandidate({ status: "success", data: [] });
       }
@@ -336,10 +351,18 @@ export async function resolveAutoPlayStream({
       () => {
         const all = Promise.resolve(
           repository.getStreamsFromAllAddons(type, videoId, options)
-        ).then((value) => {
-          complete = true;
-          return value;
-        });
+        ).then(
+          (value) => {
+            complete = true;
+            live?.update(value);
+            live?.finish();
+            return value;
+          },
+          (error) => {
+            live?.finish();
+            throw error;
+          }
+        );
         return Promise.race([
           returnOnFirstMatch ? Promise.race([all, firstCandidate]) : all,
           aborted
@@ -399,6 +422,7 @@ export async function resolveAutoPlayStream({
   return {
     streams,
     selected: selected || null,
+    discoveryId: live?.id || null,
     cancelled: false,
     complete,
     hdrExcluded:

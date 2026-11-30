@@ -62,6 +62,21 @@ test("leaving mid-way still records where the viewer got to", () => {
   assert.equal(calls[0].value.progressPercent, 85);
 });
 
+test("leaving mid-way preserves resolved tracker IDs for an addon title", () => {
+  const controller = controllerAt(500_000, 1_000_000, {
+    createProgressContext: PlayerController.createProgressContext,
+    currentItemId: "addon:movie123",
+    currentItemType: "movie",
+    currentTrackingIds: { imdbId: "tt0133093", tmdbId: 603 }
+  });
+  const [call] = captureTerminalReports(() =>
+    PlayerController.scrobbleTerminalReport.call(controller)
+  );
+  assert.equal(call.value.imdbId, "tt0133093");
+  assert.equal(call.value.tmdbId, 603);
+  assert.equal(call.value.progressPercent, 50);
+});
+
 test("the natural end is not reported a second time by teardown", () => {
   const calls = captureTerminalReports(() =>
     PlayerController.scrobbleTerminalReport.call(

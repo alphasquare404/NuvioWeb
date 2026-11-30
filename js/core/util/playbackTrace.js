@@ -8,6 +8,22 @@
  */
 const MAX_ENTRIES = 120;
 const entries = [];
+const candidateLabels = new Map();
+
+// Opaque labels are comparable within the same page. The lookup key never
+// leaves this module and may contain an expiring resolver URL.
+export function traceCandidate(candidate) {
+  if (!candidate) return {};
+  const locator = candidate.url || candidate.externalUrl || candidate.id;
+  if (!locator) return {};
+  const name = String(candidate.addonName || "");
+  const addon = /^[\p{L}\p{N} .()_-]{1,60}$/u.test(name) ? name : "unknown";
+  const key = JSON.stringify([name, locator, candidate.fileIdx ?? null]);
+  if (!candidateLabels.has(key)) {
+    candidateLabels.set(key, candidateLabels.size + 1);
+  }
+  return { candidate: candidateLabels.get(key), addon };
+}
 
 export function tracePlayback(event, data = {}) {
   const entry = { at: new Date().toISOString(), event, ...data };

@@ -10397,6 +10397,17 @@ button:focus-visible {
   gap: 10px;
 }
 
+.autoplay-source-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.autoplay-source-row .autoplay-source-switch {
+  flex: 1;
+  min-width: 0;
+}
+
 .autoplay-source-handle,
 .autoplay-source-switch {
   color: inherit;

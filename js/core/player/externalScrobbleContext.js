@@ -12,7 +12,9 @@ function providerIds(context = {}) {
   const raw = String(context?.contentId || context?.itemId || "").trim();
   const prefixed = raw.match(/^(imdb|tmdb|trakt):(.+)$/i);
   const rawImdb = String(context?.imdbId || "").trim();
-  const imdb = rawImdb || (/^tt\d+$/i.test(raw) ? raw : "");
+  const imdb =
+    (/^tt\d+$/i.test(rawImdb) && rawImdb) ||
+    (prefixed?.[1]?.toLowerCase() === "imdb" ? prefixed[2] : raw);
   const tmdb =
     Number(context?.tmdbId) > 0
       ? Number(context.tmdbId)

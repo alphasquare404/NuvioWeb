@@ -546,25 +546,9 @@ const STREAM_AUTOPLAY_MODE_OPTIONS = [
   }
 ];
 
-const STREAM_AUTOPLAY_SOURCE_OPTIONS = [
-  {
-    id: "ALL_SOURCES",
-    labelKey: "autoplay_scope_all",
-    captionKey: "autoplay_scope_all_desc",
-    label: "All sources"
-  },
-  {
-    id: "INSTALLED_ADDONS_ONLY",
-    labelKey: "autoplay_scope_addons",
-    captionKey: "autoplay_scope_addons_desc",
-    label: "Installed addons only"
-  },
-  {
-    id: "ENABLED_PLUGINS_ONLY",
-    labelKey: "autoplay_scope_plugins",
-    captionKey: "autoplay_scope_plugins_desc",
-    label: "Enabled plugins only"
-  }
+const STREAM_AUTOPLAY_STRATEGY_OPTIONS = [
+  { id: "PRIORITY", labelKey: "autoplay_strategy_priority", label: "Follow priority" },
+  { id: "FIRST_READY", labelKey: "autoplay_strategy_first_ready", label: "First available" }
 ];
 
 const STREAM_AUTOPLAY_TIMEOUT_OPTIONS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30]
@@ -8031,12 +8015,18 @@ export const SettingsScreen = {
     });
     this.actionMap.set("playback:autoStreamSource", () => {
       this.openOptionDialog({
-        title: t("autoplay_scope", {}, "Auto-play Source Scope"),
-        options: STREAM_AUTOPLAY_SOURCE_OPTIONS,
-        selectedId: PlayerSettingsStore.get().streamAutoPlaySource,
+        title: t("autoplay_strategy_title", {}, "Automatic source selection order"),
+        options: STREAM_AUTOPLAY_STRATEGY_OPTIONS.map((option) => ({
+          ...option,
+          label: t(option.labelKey, {}, option.label)
+        })),
+        selectedId: PlayerSettingsStore.get().streamAutoPlaySourcePolicy?.strategy || "PRIORITY",
         returnFocusKey: "playback:autoStreamSource",
         onSelect: (option) => {
-          PlayerSettingsStore.set({ streamAutoPlaySource: option.id });
+          const policy = PlayerSettingsStore.get().streamAutoPlaySourcePolicy;
+          PlayerSettingsStore.set({
+            streamAutoPlaySourcePolicy: { ...policy, strategy: option.id }
+          });
         }
       });
     });
@@ -8760,20 +8750,21 @@ export const SettingsScreen = {
           )
         })}
         ${
-          String(model.player.streamAutoPlayMode || "MANUAL") !== "MANUAL"
+          String(model.player.streamAutoPlayMode || "MANUAL") !== "MANUAL" ||
+          model.player.autoplayNextEpisode
             ? `
         ${this.renderActionRow({
           focusKey: "playback:autoStreamSource",
-          title: t("autoplay_scope", {}, "Auto-play Source Scope"),
-          subtitle: labelForOptionId(
-            STREAM_AUTOPLAY_SOURCE_OPTIONS,
-            model.player.streamAutoPlaySource,
-            "All sources"
+          title: t("autoplay_strategy_title", {}, "Automatic source selection order"),
+          subtitle: t(
+            "autoplay_strategy_help",
+            {},
+            "Follow the source order or try the first eligible result."
           ),
           value: labelForOptionId(
-            STREAM_AUTOPLAY_SOURCE_OPTIONS,
-            model.player.streamAutoPlaySource,
-            "All sources"
+            STREAM_AUTOPLAY_STRATEGY_OPTIONS,
+            model.player.streamAutoPlaySourcePolicy?.strategy,
+            "Follow priority"
           )
         })}
         ${this.renderActionRow({
@@ -8782,7 +8773,7 @@ export const SettingsScreen = {
           subtitle: t(
             "autoplay_source_priority_hint",
             {},
-            "Drag groups to set priority. Switch individual sources on or off."
+            "Drag groups and sources to set priority. Switch groups or individual sources on or off."
           )
         })}`
             : ""
@@ -8911,8 +8902,30 @@ export const SettingsScreen = {
       })}
     `
       : "";
+    const filenameRoutingRow = this.renderToggleRow({
+      focusKey: "playback:filenameRouting",
+      title: t(
+        "settings_filename_route_title",
+        {},
+        "Determine stream processing based on filename"
+      ),
+      subtitle: isDesktopBrowser
+        ? t(
+            "settings_filename_route_short",
+            {},
+            "Use the filename to choose the initial playback mode."
+          )
+        : "Use the filename to choose a first playback route when metadata has not been verified.",
+      checked: model.player.filenamePlaybackRoutingEnabled !== false
+    });
+    const streamFilterRows = `
+      <div class="settings-group-heading"><div class="settings-group-title">Stream filter</div></div>
+      ${this.renderActionRow({ focusKey: "playback:filenameStreamFilter", title: t("settings_filter_streams_to_show", {}, "Streams to show"), subtitle: isDesktopBrowser ? t("settings_filename_filter_short", {}, "Filename estimates. Also applies to autoplay and next episodes.") : FILENAME_FILTER_NOTICE, value: filenameStreamFilterSummary(model.player, t) })}
+
+      ${isDesktopBrowser ? `<details class="settings-field-help"><summary>${escapeHtml(t("settings_filename_help_title", {}, "About estimates and fallback"))}</summary><p>${escapeHtml(FILENAME_FILTER_NOTICE)}</p><p>${escapeHtml(t("settings_filename_route_help", {}, "When there is no verified route and filename routing is off, try Direct first. Transcoding uses verified stream metadata."))}</p></details>${!filenameStreamFilter(model.player).includes("all") ? `<p class="settings-filename-filter-warning" role="note">${escapeHtml(t("settings_filename_filter_warning", {}, "Incorrect filenames can hide playable streams, including Unknown results."))}</p>` : ""}` : ""}
+    `;
     const audioBody = `
-      ${mediabunnyRows}
+      ${isDesktopBrowser ? "" : mediabunnyRows}
       <div class="settings-audio-language-group">${isDesktopBrowser ? `<div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("settings_audio_languages", {}, "Audio languages"))}</div></div>` : ""}
         ${this.renderActionRow({
           focusKey: "playback:audioLanguage",
@@ -8938,7 +8951,7 @@ export const SettingsScreen = {
         })}
 </div>
 
-      ${this.renderToggleRow({ focusKey: "playback:filenameRouting", title: t("settings_filename_route_title", {}, "Determine stream processing based on filename"), subtitle: isDesktopBrowser ? t("settings_filename_route_short", {}, "Estimate how to play the stream from its filename. If playback fails, another supported method is tried automatically.") : "Use the filename to choose a first playback route when metadata has not been verified.", checked: model.player.filenamePlaybackRoutingEnabled !== false })}
+      ${isDesktopBrowser ? "" : filenameRoutingRow}
       ${
         shouldOfferProbeStream(model.player)
           ? this.renderActionRow({
@@ -8955,10 +8968,7 @@ export const SettingsScreen = {
             })
           : ""
       }
-      <div class="settings-group-heading"><div class="settings-group-title">Stream filter</div></div>
-      ${this.renderActionRow({ focusKey: "playback:filenameStreamFilter", title: t("settings_filter_streams_to_show", {}, "Streams to show"), subtitle: isDesktopBrowser ? t("settings_filename_filter_short", {}, "Filename estimates. Also applies to autoplay and next episodes.") : FILENAME_FILTER_NOTICE, value: filenameStreamFilterSummary(model.player, t) })}
-
-      ${isDesktopBrowser ? `<details class="settings-field-help"><summary>${escapeHtml(t("settings_filename_help_title", {}, "About estimates and fallback"))}</summary><p>${escapeHtml(FILENAME_FILTER_NOTICE)}</p><p>${escapeHtml(t("settings_filename_route_help", {}, "When there is no verified route and filename routing is off, try Direct first. Transcoding uses verified stream metadata."))}</p></details>${!filenameStreamFilter(model.player).includes("all") ? `<p class="settings-filename-filter-warning" role="note">${escapeHtml(t("settings_filename_filter_warning", {}, "Incorrect filenames can hide playable streams, including Unknown results."))}</p>` : ""}` : ""}
+      ${isDesktopBrowser ? "" : streamFilterRows}
       <div class="settings-stack">
         ${
           // Only offered where the deployment runs the endpoint: a field that
@@ -9148,12 +9158,14 @@ export const SettingsScreen = {
       return (
         this.renderSectionHeader(SECTION_META.find((item) => item.id === "playback")) +
         this.renderBrowserPlaybackSections(model, {
-          general: stack(playerInformationRows + clockRows),
+          general:
+            stack(playerInformationRows + clockRows + streamFilterRows) +
+            this.renderSettingsStreamPreview(model, true),
           autoplay: stack(nextEpisodeRows + nextEpisodeDetailsRows + autoSelectionRows),
-          audio: `<div class="settings-playback-audio-controls">${audioBody}</div>${this.renderSettingsStreamPreview(model, true)}`,
+          audio: `<div class="settings-playback-audio-controls">${audioBody}</div>`,
           subtitles: this.renderSettingsSubtitlePreview(model.player.subtitleStyle) + subtitleBody,
           skipping: stack(skipIntroRows + autoSkipRows),
-          external: stack(externalRows),
+          external: stack(externalRows + mediabunnyRows + filenameRoutingRow),
           p2p: p2pBody
         })
       );

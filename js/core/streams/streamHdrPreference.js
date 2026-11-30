@@ -8,7 +8,8 @@ export function normalizeHdrPreference(value) {
 }
 
 export function resolveHdrPreference(settings = {}, support = getHdrPlaybackSupport()) {
-  if (String(settings.streamAutoPlayMode || "").toUpperCase() !== "FIRST_STREAM") return "ANY";
+  const mode = String(settings.streamAutoPlayMode || "").toUpperCase();
+  if (mode !== "FIRST_STREAM" && mode !== "REGEX_MATCH") return "ANY";
   const preference = normalizeHdrPreference(settings.streamAutoPlayHdrPreference);
   return preference === "AUTO"
     ? support === true

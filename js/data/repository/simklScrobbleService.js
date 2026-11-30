@@ -1,8 +1,7 @@
 import { SimklAuthService } from "./simklAuthService.js";
 import { simklRequest } from "./simklAuthService.js";
 import { SimklSyncService } from "./simklSyncService.js";
-import { WatchProgressSource } from "../local/traktSettingsStore.js";
-import { ownsWatchProgress } from "./trackingWriteScope.js";
+import { shouldSendTerminalScrobbleReport } from "./terminalScrobbleReport.js";
 
 const START_DEBOUNCE_MS = 15000;
 const WATCHED_THRESHOLD_PERCENT = 80;
@@ -93,7 +92,7 @@ async function send(action, context) {
 
 export const SimklScrobbleService = {
   isEnabled() {
-    return ownsWatchProgress(WatchProgressSource.SIMKL) && SimklAuthService.isAuthenticated();
+    return SimklAuthService.isAuthenticated();
   },
 
   start(context) {
@@ -106,7 +105,9 @@ export const SimklScrobbleService = {
 
   pause(context) {
     clearStartTimer();
-    if (lastAction === "start") void send("pause", context);
+    if (lastAction === "start" || shouldSendTerminalScrobbleReport(context)) {
+      void send("pause", context);
+    }
   },
 
   // A terminal position past the watched threshold, where a stop would finish

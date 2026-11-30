@@ -20,7 +20,10 @@ function createStorage() {
 }
 
 globalThis.localStorage = createStorage();
-globalThis.__NUVIO_ENV__ = { TRAKT_CLIENT_ID: "audit-fake-client-id" };
+globalThis.__NUVIO_ENV__ = {
+  TRAKT_CLIENT_ID: "audit-fake-client-id",
+  SIMKL_CLIENT_ID: "audit-fake-simkl-id"
+};
 globalThis.fetch = async () => {
   throw new Error("audit: network disabled");
 };
@@ -29,6 +32,8 @@ const { LocalStore } = await import("../../core/storage/localStore.js");
 const { AuthManager } = await import("../../core/auth/authManager.js");
 const { AuthState } = await import("../../core/auth/authState.js");
 const { TraktAuthStore } = await import("../local/traktAuthStore.js");
+const { SimklAuthStore } = await import("../local/simklAuthStore.js");
+const { SimklScrobbleService } = await import("./simklScrobbleService.js");
 const { TraktAuthService } = await import("./traktAuthService.js");
 const { TraktSettingsStore, WatchProgressSource } = await import("../local/traktSettingsStore.js");
 const { watchedItemsRepository } = await import("./watchedItemsRepository.js");
@@ -41,6 +46,35 @@ function reset() {
   LocalStore.set("activeProfileId", "1");
   AuthManager.setState(AuthState.AUTHENTICATED);
 }
+
+test("SIMKL sends partial playback on pause even before its debounced start", async (t) => {
+  reset();
+  SimklAuthStore.saveToken("test-token", "1");
+  t.after(() => SimklScrobbleService.cancel());
+  let receive;
+  const request = new Promise((resolve) => {
+    receive = resolve;
+  });
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+    receive({ path: new URL(url).pathname, body: JSON.parse(options.body) });
+    return new Response("{}");
+  });
+  const context = {
+    contentId: "tt0133093",
+    imdbId: "tt0133093",
+    contentType: "movie",
+    positionMs: 50000,
+    durationMs: 100000,
+    progressPercent: 50
+  };
+  SimklScrobbleService.start(context);
+  SimklScrobbleService.pause(context);
+  const { path, body } = await request;
+  assert.equal(path, "/scrobble/pause");
+  assert.equal(body.progress, 50);
+  assert.equal(body.movie.ids.imdb, context.imdbId);
+  assert.equal(fetch.mock.callCount(), 1);
+});
 
 test("F10: reconciling a derived series marker never sends a provider removal", async () => {
   reset();

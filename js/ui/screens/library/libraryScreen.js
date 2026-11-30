@@ -347,13 +347,20 @@ export const LibraryScreen = {
     return "library";
   },
 
-  captureRouteState() {
+  captureRouteState({ nextRoute } = {}) {
+    if (nextRoute && this.controller?.state.resolvingCloudFileKey) {
+      this.controller.setState({ resolvingCloudFileKey: null });
+    }
     const controllerState = this.controller?.captureRouteState?.() || null;
     if (!controllerState) {
       return null;
     }
     return {
       ...controllerState,
+      cloudItemKey: this.controller.state.cloudFilePickerItem?.stableKey || null,
+      cloudPosterKey: this.controller.state.lastFocusedPosterKey || null,
+      cloudFileKey: this.lastMainFocus?.dataset?.cloudFileKey || null,
+      cloudFileScrollTop: this.container?.querySelector(".library-cloud-file-list")?.scrollTop || 0,
       verticalScrollTop: Platform.isBrowser() ? getBrowserVerticalScrollTop(this.container) : 0
     };
   },
@@ -448,6 +455,7 @@ export const LibraryScreen = {
       this.handleControllerChange(state, change)
     );
     this.controller = controller;
+    this.pendingCloudFileKey = null;
     this.unsubscribeMediaServerChanges?.();
     this.unsubscribeMediaServerChanges = MediaConnectionsStore.subscribe(
       ({ profileId, syncSource }) => {
@@ -461,9 +469,12 @@ export const LibraryScreen = {
       }
     );
     this.pendingVerticalScrollTop = null;
-    if (navigationContext?.restoreRouteState) {
-      controller.hydrateFromRouteState(navigationContext?.restoredState || null);
-      const restoredScrollTop = Number(navigationContext?.restoredState?.verticalScrollTop);
+    const returnState =
+      navigationContext.restoreRouteState &&
+      (params.playbackReturnState || navigationContext.restoredState);
+    if (returnState) {
+      controller.hydrateFromRouteState(returnState);
+      const restoredScrollTop = Number(returnState.verticalScrollTop);
       if (Platform.isBrowser() && Number.isFinite(restoredScrollTop) && restoredScrollTop > 0) {
         this.pendingVerticalScrollTop = restoredScrollTop;
       }
@@ -521,6 +532,18 @@ export const LibraryScreen = {
     await controller.init();
     if (this.controller !== controller || Router.getCurrent() !== "library") {
       return;
+    }
+    if (params.playbackFailureMessage)
+      controller.setTransientMessage(params.playbackFailureMessage);
+    if (returnState?.cloudPosterKey?.startsWith("cloud:")) {
+      controller.setFocusedPosterKey(returnState.cloudPosterKey);
+      const item = controller.cloudItemByKey(returnState.cloudItemKey);
+      if (item) controller.openCloudFilePicker(item);
+      this.pendingCloudFileKey = returnState.cloudFileKey;
+      this.pendingVerticalScrollTop = Number(returnState.verticalScrollTop) || 0;
+      this.render();
+      const list = this.container.querySelector(".library-cloud-file-list");
+      if (list) list.scrollTop = Number(returnState.cloudFileScrollTop) || 0;
     }
     controller.closePicker();
   },
@@ -733,6 +756,7 @@ export const LibraryScreen = {
     }
     if (!sidebarFocused) {
       this.lastMainFocus = target;
+      this.pendingCloudFileKey = target.dataset.cloudFileKey || null;
       if (ensureVisible) {
         ensureSpatialFocusVisible(target);
       }
@@ -1904,7 +1928,7 @@ export const LibraryScreen = {
             t("cloud_library_file_picker_title", {}, "Choose a file to play")
           )}</h3>
           <p class="library-dialog-subtitle">${escapeHtml(item.name)}</p>
-          <div class="library-cloud-file-list">
+          <div class="library-cloud-file-list" data-cloud-item-key="${escapeHtml(item.stableKey)}">
             ${files
               .map((file) => {
                 const key = `${item.stableKey}:${file.stableKey}`;
@@ -1943,6 +1967,12 @@ export const LibraryScreen = {
     const useDesktopNavigation = Platform.isBrowser();
     this.sidebarExpanded = Boolean(this.layoutPrefs?.modernSidebar && this.sidebarExpanded);
     const state = this.controller.getState();
+    const previousFileList = this.container.querySelector(".library-cloud-file-list");
+    const fileScrollTop =
+      state.cloudFilePickerItem &&
+      previousFileList?.dataset.cloudItemKey === state.cloudFilePickerItem.stableKey
+        ? previousFileList.scrollTop
+        : 0;
     const expandedPicker = state.expandedPicker || null;
     if (this.lastRenderedExpandedPicker && this.lastRenderedExpandedPicker !== expandedPicker) {
       this.startClosingPicker(this.lastRenderedExpandedPicker);
@@ -2013,6 +2043,8 @@ export const LibraryScreen = {
       });
     }
     this.bindDesktopMediaHoverPreview();
+    const fileList = this.container.querySelector(".library-cloud-file-list");
+    if (fileList && fileScrollTop) fileList.scrollTop = fileScrollTop;
     if (this.pendingVerticalScrollTop != null) {
       setBrowserVerticalScrollTop(this.pendingVerticalScrollTop, this.container);
       this.pendingVerticalScrollTop = null;
@@ -2216,7 +2248,11 @@ export const LibraryScreen = {
         ? `.library-manage-list-button[data-list-key="${selectorValue(state.manageSelectedListKey)}"]`
         : ".library-manage-dialog .focusable";
     } else if (state.cloudFilePickerItem) {
-      selector = ".library-cloud-file-dialog .focusable";
+      const file = this.pendingCloudFileKey;
+      selector =
+        file && this.container.querySelector(`[data-cloud-file-key="${selectorValue(file)}"]`)
+          ? `[data-cloud-file-key="${selectorValue(file)}"]`
+          : ".library-cloud-file-dialog .focusable";
     } else if (this.downloadedPickerOpen) {
       selector = `.library-picker.open .library-picker-option[data-picker="downloaded_type"][data-option-index="${this.downloadedPickerFocusIndex}"]`;
     } else if (state.expandedPicker) {
@@ -2906,8 +2942,10 @@ export const LibraryScreen = {
   },
 
   async playCloudFile(item, file) {
+    this.controller.setFocusedPosterKey(`cloud:${item.stableKey}`);
+    this.pendingCloudFileKey = file.stableKey;
     const result = await this.controller.resolveCloudPlayback(item, file);
-    if (!result?.url) return;
+    if (!result?.url || Router.getCurrent() !== "library") return;
     const filename = result.filename || file.name || item.name;
     const streamId = `${item.stableKey}:${file.stableKey}`;
     CloudLibraryPlaybackSessionStore.start({
@@ -2948,7 +2986,9 @@ export const LibraryScreen = {
       cloudSessionToken: streamId,
       playerTitle: filename,
       playerSubtitle: item.name,
-      handoffReturnRoute: "home",
+      prepareSelectedSource: true,
+      handoffReturnRoute: "library",
+      libraryReturnState: { ...this.captureRouteState(), cloudFileKey: file.stableKey },
       returnToStreamOnBack: false,
       streamCandidates: [stream],
       preferredStreamId: streamId
@@ -3413,8 +3453,11 @@ export const LibraryScreen = {
   // it. A plain reload rather than the pull-to-refresh path: that one belongs to
   // a deliberate gesture, with its spinner and its "Library synced" message, and
   // neither belongs to simply walking back into a screen.
-  onRouteRevealed() {
+  onRouteRevealed({ previousRoute, params } = {}) {
     if (!this.container || !this.controller) return;
+    if (previousRoute === "player" && params?.playbackFailureMessage) {
+      this.controller.setTransientMessage(params.playbackFailureMessage);
+    }
     void Promise.resolve(this.controller.reload({ preserveOverlay: true })).catch((error) => {
       console.warn("Library refresh on reveal failed", error);
     });

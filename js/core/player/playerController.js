@@ -1148,15 +1148,22 @@ export const PlayerController = {
       }
       if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
         const responseCode = Number(data?.response?.code || data?.networkDetails?.status || 0);
+        const details = String(data.details || "");
         if (
-          String(data?.details || "") === "levelLoadError" &&
+          details === "levelLoadError" &&
           responseCode === 404 &&
           transientLevelNotFoundRetries < HLS_TRANSIENT_LEVEL_404_RETRY_LIMIT
         ) {
           scheduleTransientLevelNotFoundRetry();
           return;
         }
-        if (isTerminalHlsHttpStatus(responseCode)) {
+        // startLoad resumes level/fragment loading after the manifest is
+        // parsed. A fatal initial manifest failure needs a new engine or source.
+        if (
+          details === "manifestLoadError" ||
+          details === "manifestLoadTimeOut" ||
+          isTerminalHlsHttpStatus(responseCode)
+        ) {
           emitFatalHlsNetworkError(data, responseCode);
           return;
         }
@@ -1804,6 +1811,7 @@ export const PlayerController = {
     {
       itemId = null,
       itemType = "movie",
+      trackingIds = null,
       videoId = null,
       season = null,
       episode = null,
@@ -1851,6 +1859,7 @@ export const PlayerController = {
 
     this.currentItemId = itemId;
     this.currentItemType = itemType;
+    this.currentTrackingIds = trackingIds;
     this.currentVideoId = videoId;
     this.currentSeason = season == null ? null : Number(season);
     this.currentEpisode = episode == null ? null : Number(episode);
@@ -2172,6 +2181,7 @@ export const PlayerController = {
     this.isPlaying = false;
     this.currentItemId = null;
     this.currentItemType = null;
+    this.currentTrackingIds = null;
     this.currentVideoId = null;
     this.currentSeason = null;
     this.currentEpisode = null;
@@ -2214,6 +2224,7 @@ export const PlayerController = {
     return {
       itemId: this.currentItemId,
       itemType,
+      ...this.currentTrackingIds,
       // Android stores movie progress at content level and episode progress at
       // the exact season/episode identity. A movie's discovery video ID can
       // vary between addons and must not split resume state by source.
