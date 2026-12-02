@@ -30,6 +30,12 @@ test("paused playback and a ready decoder aim for two minutes ahead", () => {
   );
 });
 
+test("a ready decoder can fill beyond two minutes when the app uses only its byte budget", () => {
+  const facts = { aheadSeconds: 180, readyState: 4, paused: true };
+  assert.equal(shouldThrottleAhead({ ...facts, limitSeconds: Infinity }), false);
+  assert.equal(shouldThrottleAhead({ ...facts, limitSeconds: 140 }), true);
+});
+
 test("large buffer budgets require the browser to report sufficient device memory", () => {
   const mib = 1024 * 1024;
   for (const memory of [undefined, 2, 4, Infinity]) {

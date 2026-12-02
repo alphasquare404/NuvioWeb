@@ -1,16 +1,69 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRangeFetcher, readRange } from "./range.mjs";
+import { createSourceHttpMetrics } from "./sourceHttpMetrics.mjs";
 
 const source = "https://aio.example/file";
 const cdn = "https://cdn.example/file?token=fixture";
 const refreshedCdn = "https://cdn.example/file?token=renewed";
+
+test("temporary HTTP failures retry a valid byte range", async () => {
+  for (const status of [429, 503]) {
+    let calls = 0;
+    const bytes = await readRange(source, 0, 2, null, {}, async () => {
+      if (++calls === 1) return new Response(null, { status });
+      return new Response(new Uint8Array([5, 7]), {
+        status: 206,
+        headers: { "content-range": "bytes 0-1/9" }
+      });
+    });
+    assert.equal(calls, 2);
+    assert.deepEqual(bytes, new Uint8Array([5, 7]));
+  }
+});
 
 function response(url, status, headers, body, redirected = false) {
   const result = new Response(body, { status, headers });
   Object.defineProperties(result, { url: { value: url }, redirected: { value: redirected } });
   return result;
 }
+
+test("media HTTP diagnostics count the redirect, HEAD and retry and retain a 429 after success", async () => {
+  const target = "https://nexus-1.apac.tb-cdn.pw/dld/fixture?token=fixture";
+  const warnings = [];
+  const meter = createSourceHttpMetrics({ log: (...args) => warnings.push(args) });
+  let rejectedOnce = false;
+  const fetcher = createRangeFetcher(
+    source,
+    null,
+    async (url, options) => {
+      if (url === source)
+        return response(target, 206, { "content-length": "1" }, Uint8Array.of(5), true);
+      if (options.method === "HEAD") return response(target, 200, { "content-length": "9" }, null);
+      if (!rejectedOnce) {
+        rejectedOnce = true;
+        return response(target, 429, { "retry-after": "0" }, null);
+      }
+      return response(target, 206, { "content-range": "bytes 1-1/9" }, Uint8Array.of(7));
+    },
+    undefined,
+    meter.record
+  );
+  const stats = {};
+  await readRange(source, 0, 1, undefined, stats, fetcher);
+  await readRange(source, 1, 2, undefined, stats, fetcher);
+  const metrics = meter.snapshot();
+  assert.equal(stats.lastRangeStatus, 206);
+  assert.equal(metrics.sourceFetchesLast60s, 4);
+  assert.equal(metrics.sourceRangeFetchesLast60s, 3);
+  assert.equal(metrics.sourceHeadFetchesLast60s, 1);
+  assert.equal(metrics.torBoxCdnRequestsLast60s, 4);
+  assert.equal(metrics.responses429Last60s, 1);
+  assert.equal(metrics.torBoxCdn429Last60s, 1);
+  assert.equal(metrics.last429RetryAfterMs, 0);
+  assert.equal(warnings[0][0], "[Source HTTP] 429");
+  assert.equal(JSON.stringify(warnings).includes("fixture"), false);
+});
 
 test("a redirected full response is canceled before retrying the same range, then reads stay on the validated CDN", async () => {
   const calls = [];

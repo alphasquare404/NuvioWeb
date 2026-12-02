@@ -44,7 +44,7 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
     }
   });
   expose("duration", { get: duration });
-  expose("readyState", { get: () => ready });
+  expose("readyState", { get: () => (ready === 3 && state()?.buffering ? 2 : ready) });
   expose("ended", { get: () => Boolean(state()?.ended) });
   expose("seeking", { get: () => seekPending });
   expose("videoWidth", { get: () => (ready >= 2 ? canvas.width : 0) });
@@ -113,10 +113,11 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
 
   async function seek(value) {
     if (!playback || !Number.isFinite(value)) return;
-    seekPending = value < duration();
-    if (seekPending) emit("seeking");
+    const waitForFrame = value < duration();
+    seekPending = waitForFrame;
+    if (waitForFrame) emit("seeking");
     playback.seek(value);
-    if (!seekPending) emit("seeked");
+    if (!waitForFrame) emit("seeked");
   }
 
   async function resume() {
@@ -168,10 +169,10 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
           chooseAudio,
           onState: reportState,
           onFrame: reportFrame,
-          onError: () => {
+          onError: (error) => {
             if (signal.aborted) return;
             failed = true;
-            onError();
+            onError(error);
           }
         });
       } catch (error) {
@@ -226,7 +227,7 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
       emit("loadedmetadata");
       if (pendingPlay) {
         const onReady = () => {
-          if (pendingPlay) void resume().catch(() => onError());
+          if (pendingPlay) void resume().catch(onError);
         };
         if (ready >= 2) onReady();
         else video.addEventListener("canplay", onReady, { once: true, signal });
@@ -238,13 +239,20 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
         state: failed ? "error" : ready >= 2 ? "ready" : "opening",
         position: time(),
         duration: duration(),
+        bufferedRanges: current?.bufferedRanges ?? null,
+        downloadedRanges: current?.downloadedRanges ?? null,
+        seekPath: current?.seekPath ?? null,
+        decodedPictureBytes: current?.decodedPictureBytes ?? 0,
+        decodedAudioBytes: current?.decodedAudioBytes ?? 0,
+        decodedAudioAheadSeconds: current?.decodedAudioAheadSeconds ?? 0,
+        scheduledAudioAheadSeconds: current?.scheduledAudioAheadSeconds ?? 0,
         restoring: seekPending,
         autoplayBlocked,
         audioTracks: (playback?.audioTracks || []).map((track) => ({
           ...track,
           id: String(track.index),
           label: track.name || track.language || "Audio " + (track.index + 1),
-          supported: true
+          supported: track.supported
         })),
         audioIndex: current?.audioIndex ?? -1,
         subtitle: subtitles?.snapshot() || { state: "off" }
@@ -254,8 +262,10 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
     pause: () => video.pause(),
     seek,
     async selectAudio(index) {
-      playback?.selectAudio(index);
+      const switched = await playback?.selectAudio(index);
+      if (signal.aborted) return false;
       emit("audiotrackschanged");
+      return switched;
     },
     setRate: (rate) => playback?.setRate(rate),
     setGain: (gain) => playback?.setGain(gain),
@@ -267,7 +277,7 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
       if (signal.aborted) return;
       abort.abort();
       void wakeLock.stop();
-      video.removeEventListener("volumechange", setVolume);
+      video.removeEventListener("volumechange", syncElementVolume);
       subtitles?.destroy();
       if (playback) playback.destroy();
       else input?.dispose();

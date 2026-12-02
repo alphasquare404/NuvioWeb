@@ -7,8 +7,20 @@ const SMALL_READ_BYTES = 4096;
 
 // Only small reads acquire bounded adjacent bytes. Large media reads remain exact.
 // This cache belongs to one input/session; it is never shared across source URLs.
-export function createSourceReader({ url, signal, stats, fetcher = fetch }) {
+export function createSourceReader({ url, signal, stats, fetcher = fetch, cacheRead }) {
   const pages = new Map();
+  const network = (start, end, readAheadSignal) =>
+    readRange(
+      url,
+      start,
+      end,
+      signal && readAheadSignal && typeof AbortSignal.any === "function"
+        ? AbortSignal.any([signal, readAheadSignal])
+        : readAheadSignal || signal,
+      stats,
+      fetcher
+    );
+  const read = cacheRead ? (start, end) => cacheRead(start, end, network) : network;
   let queue = Promise.resolve();
   const update = () => {
     stats.metadataCacheBytes = Array.from(pages.values()).reduce((n, p) => n + p.length, 0);
@@ -34,7 +46,7 @@ export function createSourceReader({ url, signal, stats, fetcher = fetch }) {
           pages.delete(pages.keys().next().value);
           update();
         }
-        page = await readRange(url, pageStart, pageEnd, signal, stats, fetcher);
+        page = await read(pageStart, pageEnd);
         pages.set(pageStart, page);
         update();
       }
@@ -56,9 +68,18 @@ export function createSourceReader({ url, signal, stats, fetcher = fetch }) {
     if (!Number.isSafeInteger(stats.size) || end > stats.size)
       return Promise.reject(Error("range-read-limit"));
     stats.sourceReadStrategy = "bounded-64k-metadata-pages";
-    if (end - start > SMALL_READ_BYTES) return readRange(url, start, end, signal, stats, fetcher);
-    const pending = queue.then(() => smallRead(start, end));
-    queue = pending.catch(() => {});
-    return pending;
+    const began = Date.now();
+    stats.sourceReadsInFlight = (stats.sourceReadsInFlight || 0) + 1;
+    stats.sourceReadStartedAt = began;
+    let pending;
+    if (end - start > SMALL_READ_BYTES) pending = read(start, end);
+    else {
+      pending = queue.then(() => smallRead(start, end));
+      queue = pending.catch(() => {});
+    }
+    return pending.finally(() => {
+      stats.sourceReadsInFlight--;
+      stats.lastSourceReadMs = Date.now() - began;
+    });
   };
 }

@@ -893,14 +893,16 @@ export function createTranscodeBridgeHandler({
         }
         // The rename that follows has to see a closed file, or Windows hands the
         // caller a half-written one.
-        if (sink.destroyed || sink.writableEnded) {
+        if (sink.closed) {
           resolve(outcome);
           return;
         }
-        sink.end(() => resolve(outcome));
+        sink.once("close", () => resolve(outcome));
+        if (!sink.destroyed && !sink.writableEnded) sink.end();
       };
 
       const timer = setTimeout(() => settle(committed ? "aborted" : "rejected"), timeoutMs);
+      sink.on("error", () => settle(committed ? "aborted" : "rejected"));
 
       child.stdout?.on("data", (chunk) => {
         if (settled) return;
@@ -922,7 +924,6 @@ export function createTranscodeBridgeHandler({
       child.on("error", () => settle(committed ? "aborted" : "rejected"));
       child.on("close", (code) => {
         if (code === 0 && committed) {
-          response.end();
           settle("done");
           return;
         }
@@ -947,10 +948,14 @@ export function createTranscodeBridgeHandler({
       if (outcome === "done") {
         await rm(finalFile, { force: true }).catch(() => {});
         await rename(partFile, finalFile).catch(() => {});
+        if (!response.destroyed) response.end();
         return existsSync(finalFile) && statSync(finalFile).size > 0 ? "done" : "rejected";
       }
       await rm(partFile, { force: true }).catch(() => {});
-      if (outcome !== "rejected") return outcome;
+      if (outcome !== "rejected") {
+        if (!response.destroyed) response.destroy();
+        return outcome;
+      }
     }
     return outcome;
   }

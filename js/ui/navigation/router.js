@@ -3,7 +3,6 @@ import { closeNavigationSearch } from "../components/desktopNavigation.js";
 import { NuvioDialog } from "../components/nuvioDialog.js";
 import { HomeScreen } from "../screens/home/homeScreen.js";
 import { PlayerScreen } from "../screens/player/playerScreen.js";
-import { MoviPlayerScreen } from "../screens/player/movi/moviPlayerScreen.js";
 import { AccountScreen } from "../screens/account/accountScreen.js";
 import { AuthQrSignInScreen } from "../screens/account/authQrSignInScreen.js";
 import { AuthSignInScreen } from "../screens/account/authSignInScreen.js";
@@ -123,7 +122,7 @@ const MAX_SUSPENDED_LAYERS = 4;
 // decoder and network resources that must be released when they are left, never
 // retained merely to preserve navigation state. The movi route owns a WASM
 // demuxer and its cache, so it belongs here for the same reason as `player`.
-const NEVER_SUSPEND_ROUTES = new Set(["player", "moviPlayer"]);
+const NEVER_SUSPEND_ROUTES = new Set(["player"]);
 
 // The inline styles the router owns on whichever screen is drawn as a layer.
 const LAYER_CHROME_PROPERTIES = [
@@ -210,7 +209,6 @@ export const Router = {
   routes: {
     home: HomeScreen,
     player: PlayerScreen,
-    moviPlayer: MoviPlayerScreen,
     account: AccountScreen,
     authQrSignIn: AuthQrSignInScreen,
     authSignIn: AuthSignInScreen,

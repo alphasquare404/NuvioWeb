@@ -505,6 +505,74 @@ test("server HLS duration uses source facts before ENDLIST and cannot leak into 
   assert.equal(PlayerController.getDurationSeconds.call(controller), 0);
 });
 
+test("buffer ranges survive an EVENT duration and preserve gaps", () => {
+  const controller = Object.assign(Object.create(PlayerController), {
+    clientRemux: null,
+    playbackEngine: "hls.js",
+    video: {
+      duration: Infinity,
+      currentTime: 400,
+      buffered: {
+        length: 2,
+        start: (index) => [390, 450][index],
+        end: (index) => [428, 460][index]
+      }
+    }
+  });
+  assert.deepEqual(controller.getPlaybackBufferedRanges(), [
+    [390, 428],
+    [450, 460]
+  ]);
+  assert.equal(controller.getBufferedTimeSeconds(), 428);
+  assert.equal(controller.getPlaybackDownloadedRanges(), null);
+  controller.playbackEngine = "mediabunny-decode";
+  controller.clientRemux = {
+    snapshot: () => ({ position: 2, bufferedRanges: [[2, 3]], downloadedRanges: [[2, 32]] })
+  };
+  assert.deepEqual(controller.getPlaybackBufferedRanges(), [[2, 3]]);
+  assert.deepEqual(controller.getPlaybackDownloadedRanges(), [[2, 32]]);
+  assert.equal(controller.getBufferedTimeSeconds(), 3);
+});
+
+test("DASH caption and native callbacks do not re-enter the video error channel", () => {
+  const handlers = new Map();
+  const emitted = [];
+  let settings;
+  const dash = {
+    initialize() {},
+    updateSettings(value) {
+      settings = value;
+    },
+    on(name, handler) {
+      handlers.set(name, handler);
+    }
+  };
+  const controller = Object.assign(Object.create(PlayerController), {
+    video: {},
+    currentPlaybackUrl: "https://media.example/video.mpd",
+    dashInstance: null,
+    hlsInstance: null,
+    emitVideoEvent: (name, detail) => emitted.push([name, detail.mediaErrorCode])
+  });
+  globalThis.dashjs = {
+    MediaPlayer: Object.assign(() => ({ create: () => dash }), {
+      events: { ERROR: "dash-error", PLAYBACK_ERROR: "native-error" }
+    })
+  };
+  try {
+    assert.equal(controller.playWithDashJs(controller.currentPlaybackUrl), true);
+    assert.equal(settings.streaming.scheduling.scheduleWhilePaused, false);
+    assert.equal(settings.streaming.buffer.bufferToKeep, 20);
+    handlers.get("dash-error")({ error: { code: 33 } });
+    assert.equal(handlers.has("native-error"), false);
+    assert.deepEqual(emitted, []);
+    handlers.get("dash-error")({ error: { code: 11 } });
+    assert.deepEqual(emitted, [["playbackcontrollererror", 2]]);
+  } finally {
+    globalThis.dashjs = originalDashJs;
+  }
+});
+
 test("relative HLS with a nested MKV source loads the HLS engine libraries", () => {
   assert.equal(
     PlayerController.guessMediaMimeType(
@@ -524,7 +592,8 @@ test("a fatal initial HLS manifest error is handed to the player immediately", (
       ERROR: "error",
       MEDIA_ATTACHED: "attach",
       MANIFEST_PARSED: "parsed",
-      LEVEL_LOADED: "level"
+      LEVEL_LOADED: "level",
+      FRAG_BUFFERED: "buffered"
     };
     static ErrorTypes = { NETWORK_ERROR: "networkError" };
     on(event, handler) {
@@ -556,8 +625,24 @@ test("a fatal initial HLS manifest error is handed to the player immediately", (
     });
     assert.equal(startLoads, 0);
     assert.equal(errors.length, 1);
-    assert.equal(errors[0].name, "error");
+    assert.equal(errors[0].name, "playbackcontrollererror");
     assert.equal(errors[0].detail.mediaErrorCode, 2);
+    assert.equal(controller.hlsInstance, null);
+    assert.equal(controller.playWithHlsJs(url), true);
+    const fragmentError = {
+      fatal: true,
+      type: "networkError",
+      details: "fragLoadError",
+      response: { code: 503 }
+    };
+    handlers.get("error")(null, fragmentError);
+    controller.video.currentTime = 11;
+    handlers.get("buffered")(null, { frag: { type: "main" } });
+    handlers.get("error")(null, fragmentError);
+    assert.equal(startLoads, 2);
+    assert.equal(errors.length, 1);
+    handlers.get("error")(null, fragmentError);
+    assert.equal(errors.length, 2);
     assert.equal(controller.hlsInstance, null);
   } finally {
     globalThis.Hls = originalHls;

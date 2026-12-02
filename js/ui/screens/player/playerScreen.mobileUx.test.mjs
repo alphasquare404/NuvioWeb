@@ -12,6 +12,21 @@ function method(signature, deps = {}) {
     ...Object.values(deps)
   );
 }
+
+test("seek maps the live window to absolute media time and uses the verified duration for films", () => {
+  const video = { duration: Infinity, seekable: { length: 1, start: () => 40, end: () => 100 } };
+  const getPlaybackTimeline = method("getPlaybackTimeline()", {
+    PlayerController: { video }
+  }).getPlaybackTimeline;
+  const getPointer = method("getProgressPointerPosition(event, shell)", {
+    clamp: (value, min, max) => Math.max(min, Math.min(max, value))
+  }).getProgressPointerPosition;
+  const ctx = { getPlaybackTimeline, getPlaybackDurationSeconds: () => 0 };
+  const shell = { getBoundingClientRect: () => ({ left: 10, width: 200 }) };
+  assert.equal(getPointer.call(ctx, { clientX: 110 }, shell).seconds, 70);
+  ctx.getPlaybackDurationSeconds = () => 160;
+  assert.equal(getPointer.call(ctx, { clientX: 110 }, shell).seconds, 80);
+});
 test("mouse hover and active touch preview time without seeking", () => {
   const hidden = new Set(["hidden"]);
   const preview = {
@@ -122,17 +137,17 @@ test("visible controls protect misses below the timeline without blocking taps a
   ctx.controlsVisible = false;
   assert.equal(run.call(ctx, target, { clientY: 520 }), true);
 });
-test("frame preparation budget is 18 seconds and playback buffering budget is 9 seconds", () => {
+test("frame preparation budget is 18 seconds and playback recovery starts after 20 seconds", () => {
   const run = method(
     "getPlaybackStallTimeoutMs({ startup = false } = {})"
   ).getPlaybackStallTimeoutMs;
   assert.equal(run({ startup: true }), 18000);
-  assert.equal(run(), 9000);
+  assert.equal(run(), 20000);
 });
-test("a buffering timer can declare failure while the page is hidden if no pause event arrives", () => {
+test("a buffering timer first tries the same source without opening the picker", async () => {
   let expire;
   let delay;
-  let opened = 0;
+  let retried = 0;
   const run = method("schedulePlaybackStallGuard({ timeoutMs: timeoutOverrideMs = null } = {})", {
     setTimeout: (callback, ms) => {
       expire = callback;
@@ -155,7 +170,12 @@ test("a buffering timer can declare failure while the page is hidden if no pause
     activePlaybackUrl: "https://example.test/video.mp4",
     hasPresentedPlaybackFrame: true,
     loadingVisible: true,
-    getPlaybackStallTimeoutMs: () => 9000,
+    getPlaybackStallTimeoutMs: () => 20000,
+    getPlaybackCurrentSeconds: () => 120,
+    retryInterruptedPlayback: () => {
+      retried++;
+      return true;
+    },
     getStreamCandidateByUrl: () => null,
     getCurrentStreamCandidate: () => null,
     releaseStartupAudioGate() {},
@@ -166,14 +186,41 @@ test("a buffering timer can declare failure while the page is hidden if no pause
     mediaErrorMessage: () => "Buffering",
     formatPlaybackErrorForSources: (x) => x,
     streamCandidates: [{}, {}],
-    openSourcesPanel: () => opened++,
+    openSourcesPanel: () => assert.fail("must leave the current stream selected"),
     updateUiTick() {}
   };
   run.call(ctx);
-  assert.equal(delay, 9000);
-  expire();
-  assert.equal(opened, 1);
-  assert.equal(ctx.paused, true);
+  assert.equal(delay, 20000);
+  await expire();
+  assert.equal(retried, 1);
+  assert.equal(ctx.paused, undefined);
+});
+
+test("a busy remux server gets another start request once it can accept work", async () => {
+  const requested = [];
+  const responses = [
+    new Response(null, { status: 503 }),
+    Response.json({ state: "working" }),
+    Response.json({ state: "ready" })
+  ];
+  const run = method("async awaitRelayedSource(streamUrl, mountToken = null)", {
+    fetch: async (url) => {
+      requested.push(new URL(url).searchParams.has("start"));
+      return responses.shift();
+    },
+    setTimeout: (callback) => callback(),
+    t: (_key, _params, fallback) => fallback
+  }).awaitRelayedSource;
+  const ctx = {
+    _playbackUrlGeneration: 1,
+    isActiveMountToken: () => true,
+    setRelayStatusText() {}
+  };
+  assert.equal(
+    await run.call(ctx, "https://relay.example/api/remux?u=https%3A%2F%2Fmedia.example%2Ffile"),
+    true
+  );
+  assert.deepEqual(requested, [true, true, false]);
 });
 test("pause content scales to available height without adding scroll", () => {
   const content = { style: {}, scrollHeight: 600, getBoundingClientRect: () => ({ top: 84 }) };
@@ -1470,7 +1517,7 @@ test("startup metadata has its own absolute deadline and the observed 27.7 secon
   assert.equal(schedules, 2);
   now = 45704;
   assert.equal(timeout.call(ctx, { startup: true }), 1);
-  assert.equal(timeout.call(ctx), 9000);
+  assert.equal(timeout.call(ctx), 20000);
   ctx.startupReadiness = { url: ctx.activePlaybackUrl, video, startedAt: 0, metadataAt: null };
   now = 60001;
   assert.equal(timeout.call(ctx, { startup: true }), 1);

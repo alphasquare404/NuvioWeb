@@ -1,3 +1,5 @@
+import { isTorBoxCdnHost, retryAfterMs } from "./sourceHttpMetrics.mjs";
+
 export const MAX_READ = 8 * 1024 * 1024;
 const NETWORK_RETRY_DELAYS_MS = [150, 400];
 const headSizes = new WeakMap();
@@ -7,14 +9,45 @@ const positiveSize = (value) =>
     ? Number(value)
     : null;
 
-export function createRangeFetcher(sourceUrl, requestHeaders, fetchImpl = fetch, resolveSource) {
+export function createRangeFetcher(
+  sourceUrl,
+  requestHeaders,
+  fetchImpl = fetch,
+  resolveSource,
+  onHttpEvent
+) {
   const sourceOrigin = new URL(sourceUrl).origin;
-  const request = (url, options) => {
+  const request = async (url, options) => {
+    options.signal?.throwIfAborted();
+    const target = new URL(url);
     const headers = new Headers(
-      new URL(url).origin === sourceOrigin ? (requestHeaders ?? undefined) : undefined
+      target.origin === sourceOrigin ? (requestHeaders ?? undefined) : undefined
     );
     for (const [name, value] of Object.entries(options.headers || {})) headers.set(name, value);
-    return fetchImpl(url, { ...options, headers });
+    onHttpEvent?.({
+      type: "request",
+      at: Date.now(),
+      head: options.method === "HEAD",
+      torBoxCdn: isTorBoxCdnHost(target.hostname)
+    });
+    const response = await fetchImpl(url, { ...options, headers });
+    if (onHttpEvent && (response.redirected || response.status === 429)) {
+      const final = response.url ? new URL(response.url) : target;
+      const torBoxCdn = isTorBoxCdnHost(final.hostname);
+      const redirectedToTorBoxCdn = response.redirected && torBoxCdn;
+      const rateLimited = response.status === 429;
+      if (redirectedToTorBoxCdn || rateLimited) {
+        onHttpEvent({
+          type: "response",
+          at: Date.now(),
+          torBoxCdn,
+          redirectedToTorBoxCdn,
+          rateLimited,
+          retryAfterMs: rateLimited ? retryAfterMs(response.headers) : null
+        });
+      }
+    }
+    return response;
   };
   return async (url, options) => {
     try {
@@ -103,10 +136,25 @@ export async function readRange(url, start, end, signal, stats, fetcher = fetch)
       return await readRangeAttempt(url, start, end, signal, stats, fetcher);
     } catch (error) {
       signal?.throwIfAborted();
-      const transient = error?.name === "TypeError" || error?.message === "range-body-truncated";
+      const transient =
+        error?.name === "TypeError" ||
+        error?.message === "range-body-truncated" ||
+        [429, 502, 503, 504].includes(error?.httpStatus);
       if (!transient || attempt >= NETWORK_RETRY_DELAYS_MS.length) throw error;
+      if (error?.retryAfterMs > 5000) throw error;
       stats.rangeNetworkRetries = (stats.rangeNetworkRetries || 0) + 1;
-      await new Promise((resolve) => setTimeout(resolve, NETWORK_RETRY_DELAYS_MS[attempt]));
+      const delay = Math.max(NETWORK_RETRY_DELAYS_MS[attempt], error?.retryAfterMs || 0);
+      await new Promise((resolve, reject) => {
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(signal.reason);
+        };
+        const timer = setTimeout(() => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        }, delay);
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
     }
   }
 }
@@ -128,11 +176,13 @@ async function readRangeAttempt(url, start, end, signal, stats, fetcher) {
   stats.maxNetworkRangeBytes = Math.max(stats.maxNetworkRangeBytes || 0, out.length);
   const rangeStarted = performance.now();
   stats.rangeAttempts = (stats.rangeAttempts || 0) + 1;
+  if (!stats.rangeRequestsInFlight) stats.rangeBusySinceMs = Date.now();
   stats.rangeRequestsInFlight = (stats.rangeRequestsInFlight || 0) + 1;
   stats.currentRangeStartedAt = Date.now();
   let count = 0,
     rangeStatus = 0,
     rangeHeadersMs = null,
+    bodyStarted = null,
     headWaitMs = 0;
   stats.rangeStep = "request";
   stats.rangeRedirected = null;
@@ -191,7 +241,12 @@ async function readRangeAttempt(url, start, end, signal, stats, fetcher) {
       }
     }
     try {
-      if (response.status !== 206) throw Error("range-response-invalid");
+      if (response.status !== 206) {
+        const error = Error("range-response-invalid");
+        error.httpStatus = response.status;
+        error.retryAfterMs = retryAfterMs(response.headers) ?? 0;
+        throw error;
+      }
       const contentRange = response.headers.get("content-range");
       stats.rangeContentRangeVisible = contentRange !== null;
       if (contentRange !== null) {
@@ -237,6 +292,7 @@ async function readRangeAttempt(url, start, end, signal, stats, fetcher) {
     }
     stats.requests = (stats.requests || 0) + 1;
     stats.rangeStep = "body";
+    bodyStarted = performance.now();
     const reader = response.body.getReader();
     try {
       while (true) {
@@ -253,6 +309,8 @@ async function readRangeAttempt(url, start, end, signal, stats, fetcher) {
       if (source.target === startingTarget || source.target === url)
         source.target = validatedTarget;
       stats.rangeSuccesses = (stats.rangeSuccesses || 0) + 1;
+      stats.lastCompletedRangeStart = start;
+      stats.lastCompletedRangeEnd = end;
       stats.rangeStep = "complete";
     } finally {
       await reader.cancel().catch(() => {});
@@ -261,10 +319,16 @@ async function readRangeAttempt(url, start, end, signal, stats, fetcher) {
     stats.lastRangeMs = Math.round(performance.now() - rangeStarted);
     stats.lastRangeStatus = rangeStatus;
     stats.lastRangeHeadersMs = rangeHeadersMs;
+    stats.lastRangeBodyMs =
+      bodyStarted === null ? null : Math.round(performance.now() - bodyStarted);
     stats.lastRangeHeadWaitMs = headWaitMs;
     stats.totalRangeMs = (stats.totalRangeMs || 0) + stats.lastRangeMs;
     stats.lastRangeBodyBytes = count;
     stats.rangeRequestsInFlight--;
+    if (!stats.rangeRequestsInFlight) {
+      stats.rangeBusyMs = (stats.rangeBusyMs || 0) + Date.now() - stats.rangeBusySinceMs;
+      stats.rangeBusySinceMs = null;
+    }
   }
   return out;
 }

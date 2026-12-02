@@ -186,6 +186,7 @@ export function readPendingExternalPlaybackHandoff({
 }
 
 function updatePendingHandoff(handoff, patch, runtime = globalThis) {
+  if (readPendingExternalPlaybackHandoff({ runtime })?.token !== handoff.token) return null;
   const next = { ...handoff, ...patch };
   return writeHandoff(next, runtime) ? next : handoff;
 }
@@ -250,6 +251,7 @@ export function installExternalPlaybackReturnCoordinator({
 } = {}) {
   let wasBackgrounded = runtime.document?.visibilityState === "hidden";
   let collecting = false;
+  let pendingForeground = false;
   const promptManually = (handoff) => {
     if (!handoff?.manualPromptEligible) return;
     if (!handoff || (handoff.state === "manual-required" && handoff.manualPromptedAt)) return;
@@ -261,7 +263,7 @@ export function installExternalPlaybackReturnCoordinator({
       },
       runtime
     );
-    onManualFallback(pending);
+    if (pending) onManualFallback(pending);
   };
   // A collected report is persisted before it is applied. The relay record is
   // one-time, so a page that reloads mid-apply must be able to finish with the
@@ -273,19 +275,21 @@ export function installExternalPlaybackReturnCoordinator({
       { state: "applying-report", pendingReport: reportPayload },
       runtime
     );
+    if (!applying) return;
     let applied = false;
     try {
       applied = await onAutomaticReport({ found: true, handoff: applying, ...reportPayload });
     } catch (error) {
       console.warn("[ExternalPlayback] report application failed", error);
     }
+    if (readPendingExternalPlaybackHandoff({ runtime })?.token !== applying.token) return;
     if (applied) {
       // A report that arrives after the prompt went up answers the very
       // question it is asking, so the prompt must go rather than let the
       // viewer overwrite the real position with a guess.
       onManualFallbackResolved();
       // Keep the identity-bearing handoff until its application has succeeded.
-      clearExternalPlaybackHandoff({ runtime });
+      clearExternalPlaybackHandoff({ runtime, token: applying.token });
       return;
     }
     if (applying.manualPromptEligible) {
@@ -299,7 +303,18 @@ export function installExternalPlaybackReturnCoordinator({
   };
   const runAfterForeground = ({ confirmedReturn = true } = {}) => {
     const handoff = readPendingExternalPlaybackHandoff({ runtime, profileId: getProfileId() });
-    if (!handoff || collecting) return;
+    if (!handoff) return;
+    if (collecting) {
+      pendingForeground ||= confirmedReturn;
+      return;
+    }
+    const finishCollecting = () => {
+      collecting = false;
+      if (pendingForeground) {
+        pendingForeground = false;
+        runAfterForeground({ confirmedReturn: true });
+      }
+    };
     if (!handoff.automatic) {
       // A manual launch has no callback protocol; only prompt after the app
       // actually returns from the external player, never at normal startup.
@@ -314,9 +329,7 @@ export function installExternalPlaybackReturnCoordinator({
       // attempt, so finish applying it rather than blocking forever.
       if (handoff.pendingReport) {
         collecting = true;
-        void applyReport(handoff, handoff.pendingReport).finally(() => {
-          collecting = false;
-        });
+        void applyReport(handoff, handoff.pendingReport).finally(finishCollecting);
       }
       return;
     }
@@ -329,16 +342,27 @@ export function installExternalPlaybackReturnCoordinator({
       runtime
     );
     collecting = true;
-    const finishCollecting = () => {
-      collecting = false;
-    };
     const run = async (index) => {
+      if (
+        readPendingExternalPlaybackHandoff({ runtime, profileId: getProfileId() })?.token !==
+        handoff.token
+      ) {
+        finishCollecting();
+        return;
+      }
       try {
         const result = await collectExternalPlaybackReport({
           runtime,
           fetchImpl,
           profileId: getProfileId()
         });
+        if (
+          readPendingExternalPlaybackHandoff({ runtime, profileId: getProfileId() })?.token !==
+          handoff.token
+        ) {
+          finishCollecting();
+          return;
+        }
         if (result.found) {
           await applyReport(result.handoff, {
             outcome: result.outcome,
@@ -361,9 +385,9 @@ export function installExternalPlaybackReturnCoordinator({
         // is now safe to offer the manual path exactly once.
         if (pending?.manualPromptEligible) promptManually(pending);
         finishCollecting();
-      } finally {
-        // Completion is owned by the terminal report/no-report branches so a
-        // slow report application remains protected from duplicate events.
+      } catch (error) {
+        console.warn("[ExternalPlayback] report collection failed", error);
+        finishCollecting();
       }
     };
     // The first ask goes out in this same task, not through a timer. Coming

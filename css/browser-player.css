@@ -908,7 +908,6 @@
   top: 0;
   height: 4px;
   border-radius: 2px;
-  background: #c4ccd45c;
 }
 .desktop-browser #player #playerUiRoot.player-presentation .nv-seek-preview {
   top: auto;

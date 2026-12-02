@@ -190,6 +190,7 @@ async function transcodeToContainer({
   stats,
   metadata,
   write,
+  writeOutput,
   supportsOutput = async () => true,
   beforeEncode = async () => {},
   audioOnly = false,
@@ -228,6 +229,7 @@ async function transcodeToContainer({
     webm
       ? createWebmOutput(
           (data, position, timestamp) => {
+            stats.muxFragmentStart = timestamp + trimStart;
             const videoTrack = output.tracks.find((track) => track.type === "video");
             webmClusters.push({
               end: position + data.length,
@@ -238,7 +240,13 @@ async function transcodeToContainer({
             webmInitEnd = position + data.length;
           }
         )
-      : new Mp4OutputFormat({ fastStart: "fragmented", minimumFragmentDuration: 1 });
+      : new Mp4OutputFormat({
+          fastStart: "fragmented",
+          minimumFragmentDuration: 1,
+          onMoof(_data, _position, timestamp) {
+            stats.muxFragmentStart = timestamp + trimStart;
+          }
+        });
   const format = makeFormat();
   let videoParameter;
   let encoding = null;
@@ -405,6 +413,10 @@ async function transcodeToContainer({
   const init = [];
 
   const append = async (data, end) => {
+    if (writeOutput && !webm) {
+      await writeOutput(data);
+      return;
+    }
     const randomAccessPoints = [];
     let guard = 0;
     while (webmClusters.length && webmClusters[0].end <= end) {
@@ -444,6 +456,7 @@ async function transcodeToContainer({
             if (chunk.position !== position || chunk.data.length > MAX_COMPRESSED_BYTES)
               throw Error("output-write-exceeds-buffer-budget");
             position += chunk.data.length;
+            stats.muxedBytes = position;
             if (!initialized) {
               const initReady = webm
                 ? webmInitEnd > 0 && position >= webmInitEnd

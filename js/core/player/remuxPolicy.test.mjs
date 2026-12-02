@@ -23,16 +23,16 @@ test("explicit modes and invalid values never infer an unintended media server",
   });
 });
 test("disk cache remains bounded and invalid explicit budgets fail closed", () => {
-  for (const value of [undefined, "", "  "]) assert.equal(normalizeRemuxCacheMiB(value), 512);
+  for (const value of [undefined, "", "  "]) assert.equal(normalizeRemuxCacheMiB(value), 2048);
   for (const value of [0, 1, 127, -1, "abc", "128.5", "9007199254740992"])
     assert.equal(normalizeRemuxCacheMiB(value), 0);
   for (const [value, expected] of [
     [128, 128],
     [256, 256],
     [512, 512],
-    [1024, 512],
+    [1024, 1024],
     ["000128", 128],
-    ["1000000000000000", 512]
+    ["1000000000000000", 2048]
   ])
     assert.equal(normalizeRemuxCacheMiB(value), expected);
 });

@@ -5,6 +5,36 @@ import { TrackingScrobbleService } from "../../data/repository/trackingScrobbleS
 
 const context = { itemId: "tt0133093", itemType: "movie", title: "The Matrix" };
 
+test("hiding the page saves progress without ending playback scrobble", (t) => {
+  const handlers = new Map();
+  const listen = (name, handler) => handlers.set(name, handler);
+  const video = { paused: false };
+  globalThis.document = {
+    visibilityState: "hidden",
+    getElementById: () => video,
+    addEventListener: listen
+  };
+  globalThis.window = { addEventListener: listen };
+  t.after(() => {
+    delete globalThis.document;
+    delete globalThis.window;
+  });
+  const calls = [];
+  const controller = {
+    video,
+    bindVideoElement() {},
+    flushCurrentProgress: (options) => calls.push(["save", options]),
+    scrobbleTerminalReport: () => calls.push(["terminal"])
+  };
+
+  PlayerController.init.call(controller);
+  handlers.get("visibilitychange")();
+  assert.deepEqual(calls, [["save", { forceCloudSync: true }]]);
+
+  handlers.get("pagehide")();
+  assert.deepEqual(calls.slice(1), [["save", { forceCloudSync: true }], ["terminal"]]);
+});
+
 function controllerAt(positionMs, durationMs, overrides = {}) {
   return {
     createProgressContext: () => context,

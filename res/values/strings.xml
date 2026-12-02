@@ -3242,6 +3242,12 @@
     <string name="player_file_location">Location</string>
     <string name="player_app_storage">App storage</string>
     <string name="player_file_cannot_play">File cannot be played yet</string>
+    <string name="player_audio_track_unsupported">This audio track cannot be decoded.</string>
+    <string name="player_buffer_ahead">Buffered ahead</string>
+    <string name="player_buffer_unknown">Unavailable</string>
+    <string name="player_playback_interrupted">Playback interrupted</string>
+    <string name="player_playback_interrupted_help">Try again to resume from your last position.</string>
+    <string name="player_playback_stalled">Playback stopped while waiting for data.</string>
     <string name="player_video_cannot_play">Video cannot be played yet</string>
     <string name="player_file_error_help">This downloaded file is unavailable or incomplete.</string>
     <string name="player_stream_error_help">The stream did not respond. Try again or choose another stream.</string>

@@ -67,7 +67,8 @@ export async function remux({
   supportsOutput = async () => true,
   beforeEncode,
   metadata,
-  fetcher = fetch
+  fetcher = fetch,
+  cacheRead
 }) {
   const started = performance.now(),
     stamp = (name) => {
@@ -76,12 +77,12 @@ export async function remux({
   stats.packetBudgetBytes = MAX_PENDING_PACKET_BYTES;
   stats.outputWriteBudgetBytes = MAX_COMPRESSED_BYTES;
   stats.pipelinePhase = "source-open";
-  await readRange(url, 0, 1, signal, stats, fetcher);
+  if (!stats.size) await readRange(url, 0, 1, signal, stats, fetcher);
   const input = new Input({
     formats: ALL_FORMATS,
     source: new CustomSource({
       getSize: () => stats.size,
-      read: createSourceReader({ url, signal, stats, fetcher }),
+      read: createSourceReader({ url, signal, stats, fetcher, cacheRead }),
       maxCacheSize: LIBRARY_CACHE_BYTES,
       prefetchProfile: "none"
     })
@@ -97,6 +98,7 @@ export async function remux({
         stats,
         metadata,
         write,
+        writeOutput,
         supportsOutput,
         beforeEncode,
         audioOnly: transcode === "audio"
@@ -275,6 +277,7 @@ export async function remux({
             if (chunk.position !== outputPosition) throw Error("non-sequential-output");
             if (chunk.data.length > MAX_COMPRESSED_BYTES)
               throw Error("output-write-exceeds-buffer-budget");
+            stats.muxedBytes = chunk.position + chunk.data.length;
             pendingBytes -= webm ? pendingClusterPayload : mediaPayloadBytes(chunk.data);
             pendingClusterPayload = 0;
             if (pendingBytes < 0) throw Error("packet-accounting-invalid");
@@ -339,6 +342,7 @@ export async function remux({
       stats.maxPendingPackets = Math.max(stats.maxPendingPackets || 0, pendingBytes);
       if (pendingBytes > MAX_PENDING_PACKET_BYTES) throw Error("fragment-packet-budget");
       stats.packets = (stats.packets || 0) + 1;
+      stats.inputPacketBytes = (stats.inputPacketBytes || 0) + packet.byteLength;
       if (isV) {
         await vout.add(packet, firstV ? { decoderConfig: vc } : undefined);
         firstV = false;

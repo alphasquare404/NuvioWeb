@@ -538,6 +538,7 @@ test("playback information uses runtime and probed metadata and omits unavailabl
     Source: "Addon",
     "Source file": "Matroska · 1.50 GiB",
     "Playback container": "Fragmented MP4 (fMP4)",
+    "Buffered ahead": "Unavailable",
     Video: "1920 × 960 · HEVC",
     Audio: "English (EAC3 5.1) · 48 kHz",
     Playback: "Remux · Client"
@@ -558,6 +559,16 @@ test("playback information uses runtime and probed metadata and omits unavailabl
   );
   ctx.offlineDownloadId = "saved";
   assert.equal(Object.fromEntries(rows.call(ctx)).Video, "1920 × 960");
+  ctx.getPlaybackCurrentSeconds = () => 10;
+  controller.getPlaybackBufferedRanges = () => [[10, 10.3]];
+  assert.equal(Object.fromEntries(rows.call(ctx))["Buffered ahead"], "0.3 s");
+  controller.playbackEngine = "mediabunny-decode";
+  controller.getPlaybackDownloadedRanges = () => [[10, 40]];
+  const decodeRows = Object.fromEntries(rows.call(ctx));
+  assert.equal(decodeRows["Buffered ahead"], "30.0 s");
+  assert.equal(decodeRows["Ready to play"], undefined);
+  controller.getPlaybackDownloadedRanges = () => [];
+  assert.equal(Object.fromEntries(rows.call(ctx))["Buffered ahead"], "0.0 s");
 });
 test("playback information shows converted output independently of source metadata", () => {
   const mixin = readFileSync(
@@ -603,6 +614,7 @@ test("playback information shows converted output independently of source metada
     Source: "Addon",
     "Source file": "mkv",
     "Playback container": "Fragmented MP4 (fMP4)",
+    "Buffered ahead": "Unavailable",
     Video: "1280 × 720 · VP9",
     Audio: "OPUS · 2 ch · 48 kHz",
     Playback: "Full Transcode · Client"
