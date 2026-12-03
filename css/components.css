@@ -12684,6 +12684,10 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   background: rgba(230, 237, 243, 0.72);
 }
 
+.player-progress-buffered > [data-buffer-layer="downloaded"] {
+  background: rgba(180, 203, 231, 0.38);
+}
+
 .player-progress-fill {
   z-index: 2;
   background: var(--player-secondary);

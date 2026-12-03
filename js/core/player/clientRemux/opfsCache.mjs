@@ -176,8 +176,8 @@ export class OpfsCache {
       }
     });
   }
-  lookup(time) {
-    return this.closed ? null : this.index.lookup(time);
+  lookup(time, minimumAhead = 0) {
+    return this.closed ? null : this.index.lookup(time, minimumAhead);
   }
   async invalidateRun(runId) {
     await this.serial(async () => {

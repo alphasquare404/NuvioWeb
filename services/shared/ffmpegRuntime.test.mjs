@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import {
   ffmpegCandidates,
+  ffmpegMediaInputArgs,
   inspectFFmpegRuntime,
   publicFFmpegCapabilities
 } from "./ffmpegRuntime.mjs";
@@ -15,6 +16,7 @@ function fakeRun({
   mp4 = true,
   hls = true,
   https = true,
+  reconnectMaxRetries = false,
   fail = []
 } = {}) {
   return async (file, args, options) => {
@@ -25,7 +27,8 @@ function fakeRun({
       "-version": "ffmpeg version 6.1.1",
       "-muxers": `${mp4 ? " E mp4 MP4 format\n" : ""}${hls ? " E hls HLS format\n" : ""}`,
       "-encoders": `${aac ? " A..... aac AAC audio\n" : ""}${x264 ? " V....D libx264 H.264 encoder\n" : ""}`,
-      "-protocols": `http\n${https ? "https\n" : ""}`
+      "-protocols": `http\n${https ? "https\n" : ""}`,
+      "-h": reconnectMaxRetries ? "  -reconnect_max_retries <int> .D.........\n" : ""
     };
     return { stdout: outputs[args[1]] };
   };
@@ -45,6 +48,25 @@ test("host override is authoritative and package binary precedes PATH", () => {
 });
 
 const bundled = [{ path: "/package/ffmpeg", source: "bundled" }];
+test("new FFmpeg builds explicitly cap HTTP 400 retries while older builds use backoff", async () => {
+  const source = "https://cdn.test/video.mp4";
+  const modern = await inspectFFmpegRuntime({
+    candidates: bundled,
+    run: fakeRun({ reconnectMaxRetries: true })
+  });
+  const older = await inspectFFmpegRuntime({ candidates: bundled, run: fakeRun() });
+  const common = ["-reconnect_on_http_error", "400", "-reconnect_delay_max", "3"];
+  assert.deepEqual(ffmpegMediaInputArgs(source, modern), [
+    ...common,
+    "-reconnect_max_retries",
+    "3",
+    "-i",
+    source
+  ]);
+  assert.deepEqual(ffmpegMediaInputArgs(source, older), [...common, "-i", source]);
+  assert.deepEqual(ffmpegMediaInputArgs("clip.mp4", modern), ["-i", "clip.mp4"]);
+});
+
 test("capability check confirms MP4, HLS, HTTPS and AAC independently", async () => {
   const runtime = await inspectFFmpegRuntime({ candidates: bundled, run: fakeRun() });
   assert.equal(runtime.remux, true);

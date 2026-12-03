@@ -49,6 +49,10 @@ self.onmessage = ({ data }) => {
     sourceReader?.warmAhead();
     return;
   }
+  if (data.type === "source-playback-window") {
+    sourceReader?.updatePlaybackWindow(data);
+    return;
+  }
   if (data.type === "reply" || data.type === "ack") {
     const wait = replies.get(data.requestId);
     if (wait) {
@@ -64,6 +68,14 @@ self.onmessage = ({ data }) => {
   wake?.();
   wake = null;
 };
+async function deliverChunk(file, boundary) {
+  stats.workerWaitingFor = "append-ack";
+  try {
+    await request("chunk", { file, boundary });
+  } finally {
+    stats.workerWaitingFor = null;
+  }
+}
 async function legacy(bytes, boundary) {
   const began = performance.now();
   const name = `chunk-${stats.chunks++}`;
@@ -78,12 +90,7 @@ async function legacy(bytes, boundary) {
   stats.stagingWriteMs = (stats.stagingWriteMs || 0) + performance.now() - began;
   stats.opfsBytes = bytes.length;
   stats.peakOpfsBytes = Math.max(stats.peakOpfsBytes, bytes.length);
-  stats.workerWaitingFor = "append-ack";
-  try {
-    await request("chunk", { file: await handle.getFile(), boundary });
-  } finally {
-    stats.workerWaitingFor = null;
-  }
+  await deliverChunk(await handle.getFile(), boundary);
   await legacyDir.removeEntry(name);
   stats.opfsBytes = 0;
 }
@@ -128,6 +135,31 @@ async function store(unit) {
     }
   }
 }
+async function openStaging(data) {
+  const root = await navigator.storage.getDirectory();
+  legacyDir = await (
+    await root.getDirectoryHandle("nuvio-remux-staging", { create: true })
+  ).getDirectoryHandle(data.session, { create: true });
+  if (data.cacheSession) {
+    cacheDir = await (
+      await (
+        await (await root.getDirectoryHandle("nuvio-remux-cache")).getDirectoryHandle("v1")
+      ).getDirectoryHandle(data.cacheSession)
+    ).getDirectoryHandle(data.session);
+    cacheMode = true;
+  }
+  const probeHandle = await legacyDir.getFileHandle("probe.bin", { create: true });
+  const probeAccess = await probeHandle.createSyncAccessHandle();
+  try {
+    if (probeAccess.write(new Uint8Array([1]), { at: 0 }) !== 1)
+      throw Error("staging-write-failed");
+    probeAccess.flush();
+  } finally {
+    probeAccess.close();
+  }
+  await legacyDir.removeEntry("probe.bin");
+  return root;
+}
 async function start(data) {
   options = data;
   stats = { opfsBytes: 0, peakOpfsBytes: 0, chunks: 0, pipelinePhase: "worker-storage" };
@@ -137,33 +169,12 @@ async function start(data) {
     }, 2000),
     splitter = new OutputFragments();
   try {
-    const root = await navigator.storage.getDirectory();
-    legacyDir = await (
-      await root.getDirectoryHandle("nuvio-remux-staging", { create: true })
-    ).getDirectoryHandle(data.session, { create: true });
-    if (data.cacheSession) {
-      cacheDir = await (
-        await (
-          await (await root.getDirectoryHandle("nuvio-remux-cache")).getDirectoryHandle("v1")
-        ).getDirectoryHandle(data.cacheSession)
-      ).getDirectoryHandle(data.session);
-      cacheMode = true;
-    }
-    // Staging must actually support bounded writes; no whole-file RAM fallback.
-    const probeHandle = await legacyDir.getFileHandle("probe.bin", { create: true });
-    const probeAccess = await probeHandle.createSyncAccessHandle();
-    try {
-      if (probeAccess.write(new Uint8Array([1]), { at: 0 }) !== 1)
-        throw Error("staging-write-failed");
-      probeAccess.flush();
-    } finally {
-      probeAccess.close();
-    }
-    await legacyDir.removeEntry("probe.bin");
+    const root = data.memoryStaging ? null : await openStaging(data);
     send("capabilities", {
       workerCapabilities: {
-        opfs: true,
+        opfs: Boolean(root),
         syncAccessHandle:
+          Boolean(root) &&
           typeof FileSystemFileHandle.prototype.createSyncAccessHandle === "function"
       }
     });
@@ -205,13 +216,16 @@ async function start(data) {
           data.sourceCacheId,
           data.sourceCacheLimit,
           data.expectedSourceSize,
-          stats
+          stats,
+          data.sourcePrefetchPages
         )
-      : data.transcode
-        ? createMemorySourcePageReader(stats)
-        : undefined;
-    if (data.sourceCacheId && sourceReader && data.expectedSourceSize)
-      stats.size = data.expectedSourceSize;
+      : undefined;
+    if (sourceReader && data.expectedSourceSize) stats.size = data.expectedSourceSize;
+    if (
+      !sourceReader &&
+      (data.transcode || data.memoryStaging || data.sourcePrefetchPages === "adaptive")
+    )
+      sourceReader = createMemorySourcePageReader(stats, data.sourcePrefetchPages);
     let timestampOffset = 0;
     await remux({
       url: data.url,
@@ -224,6 +238,7 @@ async function start(data) {
       fetcher: fetchRange,
       cacheRead: sourceReader,
       metadata: (info) => {
+        stats.sourceDurationS = info.duration;
         timestampOffset = info.timestampOffset || 0;
         if (info.mime.startsWith("video/webm;")) {
           if (options.prefetch) throw Error("cache-prefetch-unavailable");
@@ -243,7 +258,11 @@ async function start(data) {
       beforePacket: async () => {
         if (cacheMode) await credit();
       },
-      write: legacy,
+      // The test page may stage one muxed chunk in RAM and wait for the same
+      // acknowledgement used for disk, keeping outstanding output bounded.
+      write: data.memoryStaging
+        ? (bytes, boundary) => deliverChunk(new Blob([bytes]), boundary)
+        : legacy,
       ...(cacheMode
         ? {
             writeOutput: async (bytes, _timing) => {

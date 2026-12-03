@@ -6,6 +6,15 @@ import {
   BufferBudget,
   MAX_PLAYBACK_COMPRESSED_BYTES
 } from "./bufferBudget.mjs";
+test("the byte ledger releases groups fully evicted by the browser", () => {
+  const budget = new BufferBudget();
+  budget.reserve(3000);
+  budget.append(3000, 10, true, 0);
+  budget.reserve(5000);
+  budget.append(5000, 20, true, 10);
+  budget.reconcileBuffered([[12, 20]]);
+  assert.equal(budget.heldBytes, 5000);
+});
 test("a playing decoder that needs more future data can fill beyond the normal time window", () => {
   let buffered = 0,
     readyState = 2,

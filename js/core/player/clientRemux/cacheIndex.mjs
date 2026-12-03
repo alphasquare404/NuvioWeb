@@ -138,7 +138,7 @@ export class CacheIndex {
     this.entries.delete(id);
     this.pending.delete(id);
   }
-  lookup(time) {
+  lookup(time, minimumAhead = 0) {
     const runs = [
       ...new Set([...this.entries.values()].filter((e) => e.kind === "media").map((e) => e.runId))
     ];
@@ -171,6 +171,7 @@ export class CacheIndex {
           video.find(([a, b]) => query >= a - 0.0001 && query < b - 0.0001)[1],
           hasAudio ? audio.find(([a, b]) => query >= a - 0.0001 && query < b - 0.0001)[1] : Infinity
         );
+        if (end - time + 0.002 < minimumAhead) continue;
         const playable = chain.filter((e) =>
           [...e.timing.video, ...e.timing.audio].some(([start]) => start < end + 0.0001)
         );

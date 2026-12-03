@@ -15,7 +15,7 @@ import { WatchProgressSyncService } from "../profile/watchProgressSyncService.js
 import { nativeVideoEngine } from "./engines/nativeVideoEngine.js";
 import { hlsJsEngine } from "./engines/hlsJsEngine.js";
 import { dashJsEngine } from "./engines/dashJsEngine.js";
-import { isTerminalHlsHttpStatus } from "./hlsNetworkErrorPolicy.js";
+import { hlsMediaLoadPolicies, isTerminalHlsHttpStatus } from "./hlsNetworkErrorPolicy.js";
 import { loadStreamingLibs } from "../../runtime/loadStreamingLibs.js";
 
 import { loadClientRemux } from "./remuxClient.js";
@@ -554,6 +554,7 @@ export const PlayerController = {
       return { engine: null };
     }
     if (!allowModeFallback || modeChanged) return null;
+    if (this.playbackEngine === "mediabunny-decode") return { engine: "decode-fallback" };
     const engine = this.getAlternativePlaybackEngine(url);
     return engine ? { engine } : null;
   },
@@ -569,9 +570,16 @@ export const PlayerController = {
     }
     if (this.clientRemux) {
       const runtime = this.clientRemux;
-      void runtime.seek(seconds).catch(() => {
-        if (this.clientRemux === runtime) this.reportClientRemuxError("seek-failed");
-      });
+      const request = (this.pendingRuntimeSeek = { runtime });
+      void runtime
+        .seek(seconds)
+        .catch(() => {
+          if (this.clientRemux === runtime && this.pendingRuntimeSeek === request)
+            this.reportClientRemuxError("seek-failed");
+        })
+        .finally(() => {
+          if (this.pendingRuntimeSeek === request) this.pendingRuntimeSeek = null;
+        });
       return true;
     }
     try {
@@ -584,6 +592,13 @@ export const PlayerController = {
 
   isClientRemuxRestoring() {
     return Boolean(this.clientRemux?.snapshot().restoring);
+  },
+  isPlaybackSeeking() {
+    return Boolean(
+      this.video?.seeking ||
+      (this.clientRemux && this.pendingRuntimeSeek?.runtime === this.clientRemux) ||
+      this.isClientRemuxRestoring()
+    );
   },
   getClientSubtitleTracks() {
     return this.clientRemux?.getSubtitleTracks() || [];
@@ -647,12 +662,19 @@ export const PlayerController = {
     return JSON.stringify(facts);
   },
   reportClientRemuxError(reason) {
-    this.lastPlaybackErrorCode = 4;
-    this.emitVideoEvent("playbackcontrollererror", { mediaErrorCode: 4, reason });
+    const mediaErrorCode =
+      /^(?:range-(?:response-invalid|body-truncated|(?:headers|body)-timeout)|typeerror)$/i.test(
+        reason
+      )
+        ? 2
+        : 4;
+    this.lastPlaybackErrorCode = mediaErrorCode;
+    this.emitVideoEvent("playbackcontrollererror", { mediaErrorCode, reason });
   },
   disposeClientRemux() {
     const runtime = this.clientRemux;
     this.clientRemux = null;
+    this.pendingRuntimeSeek = null;
     if (runtime)
       this.clientRemuxDisposal = this.clientRemuxDisposal
         .catch(() => {})
@@ -989,6 +1011,7 @@ export const PlayerController = {
   buildHlsConfig(requestHeaders = {}) {
     const forwardedHeaders = this.normalizePlaybackHeaders(requestHeaders);
     return {
+      ...hlsMediaLoadPolicies(hlsJsEngine.getConstructor()?.DefaultConfig),
       autoStartLoad: false,
       enableWorker: true,
       lowLatencyMode: false,
@@ -1179,9 +1202,15 @@ export const PlayerController = {
       transientLevelNotFoundRetries = 0;
     });
     if (Hls.Events.FRAG_BUFFERED) {
+      let recoverySeek = this.mediaSeekGeneration;
       hls.on(Hls.Events.FRAG_BUFFERED, (_, data) => {
         if (this.hlsInstance !== hls || data?.frag?.type !== "main" || this.video?.seeking) return;
         const position = Number(this.video?.currentTime) || 0;
+        if (recoverySeek !== this.mediaSeekGeneration) {
+          recoverySeek = this.mediaSeekGeneration;
+          if (networkRecoveryAt !== null) networkRecoveryAt = position;
+          if (mediaRecoveryAt !== null) mediaRecoveryAt = position;
+        }
         if (networkRecoveryAt !== null && position - networkRecoveryAt >= 10)
           networkRecoveryAt = null;
         if (mediaRecoveryAt !== null && position - mediaRecoveryAt >= 10) mediaRecoveryAt = null;
@@ -1298,12 +1327,17 @@ export const PlayerController = {
           return;
         }
         const dashCode = Number(event?.error?.code);
-        // dash.js can continue after a text, clock, or media-fragment error.
-        const mediaErrorCode = [11, 25].includes(dashCode)
-          ? 2
-          : [10, 23, 24, 31, 32].includes(dashCode)
-            ? 4
-            : 0;
+        const request = event?.error?.data?.request;
+        const mediaType = request?.mediaType || request?.mediaInfo?.type;
+        const mandatoryTrack = mediaType === "video" || mediaType === "audio";
+        // Media fragment retries and rendition changes remain owned by dash.js.
+        // Its buffer watchdog handles stalls if it cannot replace a fragment.
+        const mediaErrorCode =
+          [11, 25].includes(dashCode) || (mandatoryTrack && [26, 28].includes(dashCode))
+            ? 2
+            : [10, 23, 24, 31, 32].includes(dashCode) || (mandatoryTrack && dashCode === 20)
+              ? 4
+              : 0;
         if (!mediaErrorCode) {
           console.warn("[DASH] recoverable library event", { code: dashCode });
           return;
@@ -1313,6 +1347,7 @@ export const PlayerController = {
           playbackEngine: "dash.js",
           mediaErrorCode,
           dashCode,
+          httpStatus: Number(event?.error?.data?.response?.status) || null,
           dashError: String(event?.error?.message || event?.message || "")
         });
       };
@@ -1365,6 +1400,12 @@ export const PlayerController = {
       index,
       label: String(track?.labels?.[0]?.text || track?.lang || `Track ${index + 1}`),
       language: String(track?.lang || ""),
+      codec: track.codec,
+      channels: track.audioChannelConfigurationsWithSchemeIdUri?.find(
+        ({ schemeIdUri, value }) =>
+          schemeIdUri === "urn:mpeg:dash:23003:3:audio_channel_configuration:2011" &&
+          /^\d+$/.test(String(value))
+      )?.value,
       raw: track
     }));
   },
@@ -1685,6 +1726,9 @@ export const PlayerController = {
     listen("pause", () => {
       if (!this.isClientRemuxRestoring()) this.isPlaying = false;
     });
+    listen("seeking", () => {
+      this.mediaSeekGeneration = (this.mediaSeekGeneration || 0) + 1;
+    });
     listen("ended", () => {
       if (this.isClientRemuxRestoring()) return;
       this.isPlaying = false;
@@ -1879,12 +1923,20 @@ export const PlayerController = {
         },
         onError: (error) => {
           if (active()) {
-            this.lastPlaybackErrorCode = 4;
+            const message = String(error?.message || "");
+            const transport =
+              error?.name === "TimeoutError" ||
+              Number(error?.httpStatus) > 0 ||
+              /^(?:Load failed|Failed to fetch|NetworkError|range-(?:body-truncated|(?:headers|body)-timeout))\b/i.test(
+                message
+              );
+            const mediaErrorCode = transport ? 2 : 4;
+            this.lastPlaybackErrorCode = mediaErrorCode;
             this.emitVideoEvent("playbackcontrollererror", {
               playbackEngine: "mediabunny-decode",
-              mediaErrorCode: 4,
-              reason: "mediabunny-decode-failed",
-              decodeError: String(error?.message || ""),
+              mediaErrorCode,
+              reason: transport ? "decode-source-read-failed" : "mediabunny-decode-failed",
+              decodeError: message,
               httpStatus: Number(error?.httpStatus) || null
             });
           }

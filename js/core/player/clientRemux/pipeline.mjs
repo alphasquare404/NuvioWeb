@@ -176,6 +176,7 @@ export async function remux({
           label: String(track.name || track.languageCode || "Audio " + (index + 1)).slice(0, 256),
           language: track.languageCode,
           codec: track.codec,
+          disposition: await track.getDisposition().catch(() => null),
           channels: config?.numberOfChannels || 0,
           sampleRate: config?.sampleRate || 0,
           mime: mimes[0] || "",

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
+import { mergeNativeAudioFacts } from "../../../core/player/audioTrackRoles.js";
 const source = readFileSync(new URL("./playerScreen.js", import.meta.url), "utf8");
 function method(start, end, globals = {}) {
   const from = source.indexOf(start);
@@ -385,6 +386,7 @@ test("Direct audio menu marks the browser default without inventing the selected
   let tracks = [];
   const list = method("  getAudioEntries() {", "  ensureSupportedAudioTrackSelected() {", {
     PlayerController: { getBrowserAudioTracks: () => tracks },
+    mergeNativeAudioFacts,
     formatAudioTrackDisplay: (track) => ({ label: track.id, secondary: "" }),
     getAudioTrackSupportState: () => ({ supported: true }),
     t: (_, __, fallback) => fallback

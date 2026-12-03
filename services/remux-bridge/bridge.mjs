@@ -5,7 +5,11 @@ import { mkdir, readdir, rm, stat, utimes } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { createEgressBudget } from "../shared/egressBudget.mjs";
-import { resolveFFmpegPath, publicFFmpegCapabilities } from "../shared/ffmpegRuntime.mjs";
+import {
+  ffmpegMediaInputArgs,
+  resolveFFmpegPath,
+  publicFFmpegCapabilities
+} from "../shared/ffmpegRuntime.mjs";
 import path from "node:path";
 
 // Remux bridge.
@@ -259,8 +263,7 @@ export function createRemuxBridgeHandler({
       "-loglevel",
       "error",
       "-y",
-      "-i",
-      source,
+      ...ffmpegMediaInputArgs(source, ffmpegRuntime),
       "-map",
       "0:v:0",
       "-map",

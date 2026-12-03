@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <title>Uji Stream | Nuvio Web</title>
+    <link rel="stylesheet" href="./page-__PAGE_VERSION__.css" />
+    <script type="module" src="./page-__PAGE_VERSION__.js"></script>
+  </head>
+  <body data-runtime-version="__RUNTIME_VERSION__">
+    <main>
+      <header>
+        <p class="brand">NUVIO WEB</p>
+        <h1>Uji stream A/B/C</h1>
+        <p>
+          Putar file yang sama dengan mode Remux. A mengambil cadangan per 1 MiB. B mengambil sampai
+          4 MiB dalam satu permintaan. C menyesuaikan ukuran permintaan berdasarkan kebutuhan video
+          dan kondisi buffer.
+        </p>
+      </header>
+
+      <form id="test-form" class="card">
+        <fieldset id="test-options">
+          <label for="source">URL stream langsung</label>
+          <input
+            id="source"
+            type="password"
+            inputmode="url"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="https://…"
+            required
+          />
+          <p class="hint">URL hanya digunakan di tab ini dan tidak disertakan dalam log.</p>
+          <div class="options">
+            <label for="variant"
+              >Percobaan
+              <select id="variant">
+                <option value="A">A · Cadangan 1 MiB</option>
+                <option value="B">B · Cadangan hingga 4 MiB</option>
+                <option value="C" selected>C · Adaptif</option>
+              </select>
+            </label>
+            <label for="start"
+              >Posisi mulai (detik)
+              <input id="start" type="number" min="0" step="any" value="0" required />
+            </label>
+          </div>
+        </fieldset>
+        <div class="actions">
+          <button id="run-test" type="submit">Mulai uji</button>
+          <button id="stop-test" type="button" class="secondary" disabled>Hentikan</button>
+        </div>
+      </form>
+
+      <section class="card playback" aria-label="Pemutaran dan pengukuran">
+        <video id="video" controls playsinline preload="none" aria-label="Video uji"></video>
+        <p id="status" class="status" role="status">Masukkan URL untuk memulai.</p>
+        <dl class="metrics">
+          <div>
+            <dt>Permintaan / 60 dtk</dt>
+            <dd id="requests">—</dd>
+          </div>
+          <div>
+            <dt>Puncak / 60 dtk</dt>
+            <dd id="peak">—</dd>
+          </div>
+          <div>
+            <dt>Buffer di depan</dt>
+            <dd id="ahead">—</dd>
+          </div>
+          <div>
+            <dt>Data diterima</dt>
+            <dd id="received">—</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="card logs" aria-labelledby="log-title">
+        <div class="log-heading">
+          <h2 id="log-title">Log percobaan</h2>
+          <button id="copy-log" type="button" class="secondary" disabled>Salin log</button>
+        </div>
+        <textarea id="log" aria-label="Log percobaan" readonly rows="7"></textarea>
+        <p id="copy-result" class="hint" role="status"></p>
+      </section>
+    </main>
+  </body>
+</html>

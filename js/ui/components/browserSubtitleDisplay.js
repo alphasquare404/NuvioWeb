@@ -15,6 +15,15 @@ function languageLabel(value) {
   }
 }
 
+export function isForcedAddonSubtitle(subtitle = {}) {
+  const explicit = [subtitle.forced, subtitle.isForced, subtitle.disposition?.forced];
+  if (explicit.some((value) => /^(?:true|1|yes)$/i.test(String(value ?? "")))) return true;
+  if (explicit.some((value) => /^(?:false|0|no)$/i.test(String(value ?? "")))) return false;
+  return [subtitle.id, subtitle.name, subtitle.title, subtitleReleaseName(subtitle)].some(
+    (value) => /\bforced\b/i.test(text(value).replace(/_/g, " "))
+  );
+}
+
 export function normalizeSubtitleForDisplay(subtitle = {}) {
   const release = subtitleReleaseName(subtitle);
   const scoreValue = Number(subtitle.match || subtitle.score || subtitle.matchScore);
@@ -24,7 +33,7 @@ export function normalizeSubtitleForDisplay(subtitle = {}) {
     : scoreMatch
       ? `${scoreMatch[1]}%`
       : "";
-  const flags = [subtitle.forced === true || subtitle.isForced === true ? "Forced" : "", subtitle.sdh === true || subtitle.hearingImpaired === true ? "SDH" : ""].filter(Boolean);
+  const flags = [isForcedAddonSubtitle(subtitle) ? "Forced" : "", subtitle.sdh === true || subtitle.hearingImpaired === true ? "SDH" : ""].filter(Boolean);
   return {
     language: languageLabel(subtitle.lang || subtitle.language),
     provider: text(subtitle.addonName || subtitle.provider) || "Subtitle addon",

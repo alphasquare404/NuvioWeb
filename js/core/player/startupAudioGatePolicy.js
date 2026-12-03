@@ -1,3 +1,5 @@
+import { audioTrackRoles } from "./audioTrackRoles.js";
+
 export function canReleasePlayingStartupAudioGate({
   allowPlayback = false,
   hasPresentedPlaybackFrame = false,
@@ -25,5 +27,10 @@ export function selectStartupAudioFallbackOption(options = []) {
   const supportedOptions = (Array.isArray(options) ? options : []).filter(
     (entry) => entry?.supported !== false
   );
-  return supportedOptions.find((entry) => entry?.selected) || supportedOptions[0] || null;
+  const normal = supportedOptions.filter((entry) => {
+    const roles = audioTrackRoles(entry?.entry?.track);
+    return !roles.commentary && !roles.description;
+  });
+  const choices = normal.length ? normal : supportedOptions;
+  return choices.find((entry) => entry?.selected) || choices[0] || null;
 }

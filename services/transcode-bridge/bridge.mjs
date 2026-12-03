@@ -5,7 +5,11 @@ import { createReadStream, createWriteStream, existsSync, statSync } from "node:
 import { mkdir, readdir, readFile, rm, rename, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createEgressBudget } from "../shared/egressBudget.mjs";
-import { resolveFFmpegPath, publicFFmpegCapabilities } from "../shared/ffmpegRuntime.mjs";
+import {
+  ffmpegMediaInputArgs,
+  resolveFFmpegPath,
+  publicFFmpegCapabilities
+} from "../shared/ffmpegRuntime.mjs";
 import path from "node:path";
 import {
   parseAudioIndices,
@@ -285,10 +289,16 @@ function codecArgs(chosen, { bitrate, videoTag = "" }) {
 export function transcodeArgs(
   source,
   file,
-  { bitrate = "192k", videoTag = "", streaming = false, plan = null } = {}
+  { bitrate = "192k", videoTag = "", streaming = false, plan = null, ffmpegRuntime = null } = {}
 ) {
   const chosen = plan || { video: "copy", audio: "aac", height: 0, channels: 2 };
-  const args = ["-hide_banner", "-loglevel", "error", "-y", "-i", source];
+  const args = [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    ...ffmpegMediaInputArgs(source, ffmpegRuntime)
+  ];
   args.push(...codecArgs(chosen, { bitrate, videoTag }));
   if (streaming) {
     // Written to a pipe, so there is no going back to move the movie atom to the
@@ -316,10 +326,21 @@ export const HLS_MEDIA_ROUTE = /^\/api\/transcode\/hls\/([a-f0-9]{32})\/([A-Za-z
  * playlist, so the player can start on segment one and keep going while ffmpeg is
  * still working on the rest of the film.
  */
-export function hlsArgs(source, dir, { bitrate = "192k", videoTag = "", plan = null } = {}) {
-  if (plan?.audioIndices) return multiAudioHlsArgs(source, plan.audioIndices, { videoTag });
+export function hlsArgs(
+  source,
+  dir,
+  { bitrate = "192k", videoTag = "", plan = null, ffmpegRuntime = null } = {}
+) {
+  if (plan?.audioIndices)
+    return multiAudioHlsArgs(source, plan.audioIndices, { videoTag, ffmpegRuntime });
   const chosen = plan || { video: "copy", audio: "aac", height: 0, channels: 2 };
-  const args = ["-hide_banner", "-loglevel", "error", "-y", "-i", source];
+  const args = [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    ...ffmpegMediaInputArgs(source, ffmpegRuntime)
+  ];
   args.push(...codecArgs(chosen, { bitrate, videoTag }));
   if (chosen.video === "h264") {
     args.push(
@@ -710,9 +731,12 @@ export function createTranscodeBridgeHandler({
       // nothing when the picture is not HEVC: ffmpeg refuses the tag at header
       // time, before the first byte of the source has been read.
       for (const videoTag of ["hvc1", ""]) {
-        const ok = await runFfmpeg(transcodeArgs(source, file, { bitrate, videoTag, plan }), {
-          key
-        });
+        const ok = await runFfmpeg(
+          transcodeArgs(source, file, { bitrate, videoTag, plan, ffmpegRuntime }),
+          {
+            key
+          }
+        );
         if (ok && existsSync(file) && statSync(file).size > 0) return file;
         await rm(file, { force: true }).catch(() => {});
       }
@@ -764,10 +788,13 @@ export function createTranscodeBridgeHandler({
       .then(async () => {
         const playlistPath = path.join(dir, "index.m3u8");
         for (const videoTag of plan.video === "h264" ? [""] : ["hvc1", ""]) {
-          const ok = await runFfmpeg(hlsArgs(source, dir, { bitrate, plan, videoTag }), {
-            cwd: dir,
-            key
-          });
+          const ok = await runFfmpeg(
+            hlsArgs(source, dir, { bitrate, plan, videoTag, ffmpegRuntime }),
+            {
+              cwd: dir,
+              key
+            }
+          );
           if (ok) {
             job.done = true;
             return true;
@@ -876,7 +903,13 @@ export function createTranscodeBridgeHandler({
    */
   function streamOnce(source, { videoTag, response, partFile, plan }) {
     return new Promise((resolve) => {
-      const args = transcodeArgs(source, "pipe:1", { bitrate, videoTag, streaming: true, plan });
+      const args = transcodeArgs(source, "pipe:1", {
+        bitrate,
+        videoTag,
+        streaming: true,
+        plan,
+        ffmpegRuntime
+      });
       const child = spawnImpl(ffmpegPath, args, { stdio: ["ignore", "pipe", "ignore"] });
       const sink = createWriteStream(partFile);
       let committed = false;

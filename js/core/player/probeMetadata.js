@@ -58,6 +58,9 @@ export function normalizeProbe(probeJson) {
 
   return {
     container,
+    ...(Number(probeJson?.format?.size) > 0
+      ? { sourceSizeBytes: Number(probeJson.format.size) }
+      : {}),
     videoCodec: String(video?.codec_name || "unknown").toLowerCase(),
     // The MP4 tag on the video track, which is the difference between an HEVC file
     // Safari plays (`hvc1`, parameter sets in the sample description) and one it
@@ -82,9 +85,27 @@ export function normalizeProbe(probeJson) {
         codec: String(entry.stream?.codec_name || "unknown").toLowerCase(),
         channels: Number(entry.stream?.channels) || 0,
         sampleRate: Number(entry.stream?.sample_rate) || 0,
+        ...(Number(entry.stream?.bit_rate) > 0 ? { bitrate: Number(entry.stream.bit_rate) } : {}),
         profile: String(entry.stream?.profile || ""),
         language: String(entry.stream?.tags?.language || ""),
-        default: entry.stream?.disposition?.default === 1
+        ...(entry.stream?.channel_layout
+          ? { channelLayout: String(entry.stream.channel_layout) }
+          : {}),
+        default: entry.stream?.disposition?.default === 1,
+        ...(entry.stream?.tags?.title
+          ? { title: String(entry.stream.tags.title).slice(0, 256) }
+          : {}),
+        ...(["original", "comment", "visual_impaired", "dub"].some(
+          (key) => entry.stream?.disposition?.[key] === 1
+        )
+          ? {
+              disposition: Object.fromEntries(
+                ["original", "comment", "visual_impaired", "dub"]
+                  .filter((key) => entry.stream.disposition[key] === 1)
+                  .map((key) => [key, true])
+              )
+            }
+          : {})
       })),
     codecString: probeCodecString(video || {}),
     videoProfile: String(video?.profile || ""),

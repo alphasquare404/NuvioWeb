@@ -2,6 +2,7 @@ import { renderFilterPicker } from "../../components/filterPicker.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { playbackFileName } from "./browserPlayerPresentationScreen.js";
 import {
   browserPlayerChrome,
   browserPlayerControls,
@@ -206,6 +207,35 @@ test("large tablets use desktop transport with Rotate while desktop has no Rotat
     browserPlayerLayout({ touch: true, width: 390, height: 844, preference: "portrait" }),
     { desktop: false, portrait: true, rotate: true }
   );
+});
+
+test("portrait tablet has its own presentation and keeps transport in the toolbar", () => {
+  const mixin = readFileSync(
+    new URL("./browserPlayerPresentationScreen.js", import.meta.url),
+    "utf8"
+  );
+  const { configureProposalPresentation } = method("configureProposalPresentation()", {}, mixin);
+  const classes = new Set(["player-presentation"]);
+  const root = {
+    dataset: {},
+    querySelector: () => null,
+    classList: {
+      contains: (name) => classes.has(name),
+      add: (name) => classes.add(name),
+      toggle: (name, force) => (force ? classes.add(name) : classes.delete(name))
+    }
+  };
+  const ctx = {
+    uiRefs: { root },
+    getProposalLayout: () => ({ desktop: true, portrait: true })
+  };
+  configureProposalPresentation.call(ctx);
+  assert.equal(classes.has("nv-tablet-portrait"), true);
+  assert.equal(root.dataset.transport, "bottom");
+  ctx.getProposalLayout = () => ({ desktop: true, portrait: false });
+  configureProposalPresentation.call(ctx);
+  assert.equal(classes.has("nv-tablet-portrait"), false);
+  assert.equal(classes.has("nv-desktop"), true);
 });
 
 test("flat subtitle panel keeps a single selected Off choice and separates built-in from addon tracks", () => {
@@ -503,11 +533,23 @@ test("episode seasons use an in-player menu and retain the real season values", 
   assert.equal(ctx.episodeSeasonPickerOpen, false);
 });
 
-test("playback information uses runtime and probed metadata and omits unavailable facts", () => {
+function playbackInfoRows(controller) {
   const mixin = readFileSync(
     new URL("./browserPlayerPresentationScreen.js", import.meta.url),
     "utf8"
   );
+  return method(
+    "getProposalPlaybackInfoRows()",
+    {
+      t: (_key, fallback) => fallback,
+      playbackFileName,
+      PlayerController: controller
+    },
+    mixin
+  ).getProposalPlaybackInfoRows;
+}
+
+test("playback information has six ordered rows and keeps secrets out of the filename", () => {
   const controller = {
     playbackEngine: "client-remux",
     clientRemux: {
@@ -515,83 +557,90 @@ test("playback information uses runtime and probed metadata and omits unavailabl
         processing: "remux",
         outputContainer: "fmp4",
         video: "hevc",
-        sourceContainer: "Matroska",
-        sourceSizeBytes: 1610612736
+        sourceSizeBytes: 1610612736,
+        audio: "eac3",
+        channels: 6,
+        sampleRate: 48000
       })
     }
   };
-  const rows = method(
-    "getProposalPlaybackInfoRows()",
-    {
-      t: (_key, fallback) => fallback,
-      PlayerController: controller
-    },
-    mixin
-  ).getProposalPlaybackInfoRows;
+  const rows = playbackInfoRows(controller);
   const ctx = {
     getDesktopPlaybackVideo: () => ({ videoWidth: 1920, videoHeight: 960 }),
-    getCurrentStreamCandidate: () => ({ addonName: "Addon", name: "Title WEB-DL H264" }),
+    getCurrentStreamCandidate: () => ({
+      addonName: "Addon One",
+      url: "https://cdn.test/dld/private?token=secret",
+      behaviorHints: { filename: "Season 2/Episode 3.mkv", videoSize: 1048576 }
+    }),
     getPlayerStreamProbe: () => null,
-    getAudioEntries: () => [{ selected: true, label: "English (EAC3 5.1)", secondary: "48 kHz" }]
+    getAudioEntries: () => []
   };
-  assert.deepEqual(Object.fromEntries(rows.call(ctx)), {
-    Source: "Addon",
-    "Source file": "Matroska · 1.50 GiB",
-    "Playback container": "Fragmented MP4 (fMP4)",
-    "Buffered ahead": "Unavailable",
-    Video: "1920 × 960 · HEVC",
-    Audio: "English (EAC3 5.1) · 48 kHz",
-    Playback: "Remux · Client"
-  });
+  assert.deepEqual(rows.call(ctx), [
+    ["Addon", "Addon One"],
+    ["Source File", "Episode 3.mkv"],
+    ["Size", "1.50 GiB"],
+    ["Playback Container", "Fragmented MP4 (fMP4)"],
+    ["Codec Information", "Video · HEVC · 1920 × 960\nAudio · EAC3 · 6 ch · 48 kHz"],
+    ["Playback Mode", "Remux · Client"]
+  ]);
   controller.clientRemux = null;
   controller.playbackEngine = "native-file";
-  assert.equal(Object.fromEntries(rows.call(ctx)).Video, "1920 × 960");
-  assert.equal(Object.fromEntries(rows.call(ctx))["Source file"], undefined);
+  ctx.getCurrentStreamCandidate = () => ({
+    behaviorHints: { filename: "https://cdn.test/private.mkv?token=secret" }
+  });
   ctx.directTrackProbe = {
     container: "mp4",
+    sourceSizeBytes: 1048576,
     videoCodec: "h264",
+    codecString: "avc1.640028",
+    videoProfile: "High",
+    bitDepth: 8,
+    pixelFormat: "yuv420p",
     frameRate: 23.976,
     videoBitrate: 4700000
   };
-  assert.equal(
-    Object.fromEntries(rows.call(ctx)).Video,
-    "1920 × 960 · H264 · 23.98 fps · 4.70 Mbps"
+  const direct = Object.fromEntries(rows.call(ctx));
+  assert.equal(direct["Source File"], "");
+  assert.equal(direct.Size, "1.0 MiB");
+  assert.equal(direct["Playback Container"], "mp4");
+  assert.match(
+    direct["Codec Information"],
+    /H264 · avc1.640028 · 1920 × 960 · High · 8 bit · yuv420p · 23.98 fps · 4.70 Mbps/
   );
-  ctx.offlineDownloadId = "saved";
-  assert.equal(Object.fromEntries(rows.call(ctx)).Video, "1920 × 960");
-  ctx.getPlaybackCurrentSeconds = () => 10;
-  controller.getPlaybackBufferedRanges = () => [[10, 10.3]];
-  assert.equal(Object.fromEntries(rows.call(ctx))["Buffered ahead"], "0.3 s");
+  assert.equal(direct["Playback Mode"], "Direct");
+
   controller.playbackEngine = "mediabunny-decode";
-  controller.getPlaybackDownloadedRanges = () => [[10, 40]];
-  const decodeRows = Object.fromEntries(rows.call(ctx));
-  assert.equal(decodeRows["Buffered ahead"], "30.0 s");
-  assert.equal(decodeRows["Ready to play"], undefined);
-  controller.getPlaybackDownloadedRanges = () => [];
-  assert.equal(Object.fromEntries(rows.call(ctx))["Buffered ahead"], "0.0 s");
+  controller.clientRemux = {
+    snapshot: () => ({
+      video: "av1",
+      videoCodecString: "av01.0.08M.10",
+      sourceContainer: "Matroska"
+    })
+  };
+  ctx.directTrackProbe = null;
+  const decode = Object.fromEntries(rows.call(ctx));
+  assert.equal(decode["Playback Mode"], "Decode Only");
+  assert.equal(decode["Playback Container"], "Matroska");
+  assert.match(decode["Codec Information"], /AV1 · av01.0.08M.10/);
 });
-test("playback information shows converted output independently of source metadata", () => {
-  const mixin = readFileSync(
-    new URL("./browserPlayerPresentationScreen.js", import.meta.url),
-    "utf8"
-  );
+
+test("playback information describes the output codecs for client and server transcode", () => {
   let output;
   const controller = { playbackEngine: "client-remux", clientRemux: { snapshot: () => output } };
-  const rows = method(
-    "getProposalPlaybackInfoRows()",
-    {
-      t: (_key, fallback) => fallback,
-      PlayerController: controller
-    },
-    mixin
-  ).getProposalPlaybackInfoRows;
+  const rows = playbackInfoRows(controller);
   const ctx = {
     getDesktopPlaybackVideo: () => ({ videoWidth: 1280, videoHeight: 720 }),
     getCurrentStreamCandidate: () => ({ addonName: "Addon" }),
-    getAudioEntries: () => [{ selected: true, label: "English (EAC3 5.1)" }],
+    getAudioEntries: () => [
+      {
+        selected: true,
+        track: { index: 0, codec: "eac3", channels: 6, sampleRate: 48000 }
+      }
+    ],
     getPlayerStreamProbe: () => ({
       container: "mkv",
       videoCodec: "hevc",
+      videoProfile: "Main 10",
       audioCodec: "eac3",
       frameRate: 24,
       videoBitrate: 6000000
@@ -599,34 +648,38 @@ test("playback information shows converted output independently of source metada
   };
   output = { processing: "transcode" };
   const pending = Object.fromEntries(rows.call(ctx));
-  assert.equal(pending.Video, "1280 × 720");
-  assert.equal(pending.Audio, "");
-  assert.equal(pending["Playback container"], undefined);
+  assert.equal(pending["Playback Container"], "");
+  assert.equal(pending["Codec Information"], "Video · 1280 × 720");
   output = {
     ...output,
-    outputContainer: "fmp4",
+    outputContainer: "webm",
     video: "vp9",
     audio: "opus",
     channels: 2,
+    sampleRate: 48000,
+    mime: 'video/webm; codecs="vp09.00.41.08, opus"'
+  };
+  const full = Object.fromEntries(rows.call(ctx));
+  assert.equal(
+    full["Codec Information"],
+    "Video · VP9 · vp09.00.41.08 · 1280 × 720\nAudio · OPUS · 2 ch · 48 kHz"
+  );
+  assert.equal(full["Playback Mode"], "Full Transcode · Client");
+  output = { ...output, audio: "eac3", audioEncoded: false };
+  assert.equal(Object.fromEntries(rows.call(ctx))["Playback Mode"], "Video Transcode · Client");
+  output = {
+    processing: "audio-transcode",
+    video: "hevc",
+    audio: "aac",
+    channels: 2,
     sampleRate: 48000
   };
-  assert.deepEqual(Object.fromEntries(rows.call(ctx)), {
-    Source: "Addon",
-    "Source file": "mkv",
-    "Playback container": "Fragmented MP4 (fMP4)",
-    "Buffered ahead": "Unavailable",
-    Video: "1280 × 720 · VP9",
-    Audio: "OPUS · 2 ch · 48 kHz",
-    Playback: "Full Transcode · Client"
-  });
-  output = { ...output, audio: "eac3", audioEncoded: false };
-  assert.equal(Object.fromEntries(rows.call(ctx)).Playback, "Video Transcode · Client");
-  delete output.audioEncoded;
-  output = { ...output, processing: "audio-transcode", video: "hevc", audio: "aac" };
   const audioOnly = Object.fromEntries(rows.call(ctx));
-  assert.equal(audioOnly.Video, "1280 × 720 · HEVC · 24 fps · 6.00 Mbps");
-  assert.equal(audioOnly.Audio, "AAC · 2 ch · 48 kHz");
-  assert.equal(audioOnly.Playback, "Audio Transcode · Client");
+  assert.equal(
+    audioOnly["Codec Information"],
+    "Video · HEVC · 1280 × 720 · Main 10 · 24 fps · 6.00 Mbps\nAudio · AAC · 2 ch · 48 kHz"
+  );
+  assert.equal(audioOnly["Playback Mode"], "Audio Transcode · Client");
 
   controller.clientRemux = null;
   controller.playbackEngine = "hls.js";
@@ -644,12 +697,11 @@ test("playback information shows converted output independently of source metada
     }
   };
   const server = Object.fromEntries(rows.call(ctx));
-  assert.equal(server.Video, "1280 × 720 · H264");
-  assert.equal(server.Audio, "AAC · 2 ch");
-  assert.equal(server["Playback container"], "HLS · fMP4");
-  assert.equal(server.Playback, "Full Transcode · Server");
+  assert.equal(server["Codec Information"], "Video · H264 · 1280 × 720\nAudio · AAC · 2 ch");
+  assert.equal(server["Playback Container"], "HLS · fMP4");
+  assert.equal(server["Playback Mode"], "Full Transcode · Server");
   ctx.activePlaybackUrl = "https://media.test/replaced";
-  assert.equal(Object.fromEntries(rows.call(ctx)).Playback, "hls.js");
+  assert.equal(Object.fromEntries(rows.call(ctx))["Playback Mode"], "HLS · hls.js");
 });
 
 test("AirPlay accepts Safari original network sources alongside remux, excluding local-only sources", () => {

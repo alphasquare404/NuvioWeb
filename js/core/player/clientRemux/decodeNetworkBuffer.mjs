@@ -1,10 +1,13 @@
 import { ALL_FORMATS, CustomSource, EncodedPacketSink, Input } from "mediabunny";
 import { removeOwned } from "./opfsCache.mjs";
-import { MAX_READ, readRange } from "./range.mjs";
+import { MAX_READ, readRange, readRangePages } from "./range.mjs";
 import { cleanOrphanStaging, holdStaging } from "./stagingLease.mjs";
+import {
+  adaptivePrefetchPages,
+  SOURCE_CACHE_PAGE_BYTES as PAGE_BYTES
+} from "./sourcePrefetchPolicy.mjs";
 
 const MIB = 1024 * 1024;
-const PAGE_BYTES = MIB;
 const HOT_PAGES = 8;
 const DISK_LIMIT = 2 * 1024 * MIB;
 const WINDOW_SECONDS = 6;
@@ -48,9 +51,13 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
   let diskBytes = 0;
   let ramBytes = 0;
   let scan;
+  let scanner;
   let windows = [];
   let retryAt = 0;
   let retryDelay = 1000;
+  let rangeBatch;
+  let transferBytesPerSecond;
+  let playbackWindow;
   let pageId = 0;
   let closed = false;
 
@@ -77,7 +84,15 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
 
   function cancelScan() {
     scan?.abort();
+    if (!scan) scanner?.input.dispose();
+    scanner = null;
+    rangeBatch?.controller.abort();
+    for (const page of pages.values()) {
+      if (!page.neededForPlayback && page.transfer) page.speculation?.abort();
+    }
     scan = null;
+    playbackWindow = undefined;
+    stats.decodeScanState = "idle";
     retryAt = 0;
     retryDelay = 1000;
   }
@@ -104,7 +119,85 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
     });
   }
 
-  function startPage(offset, capture) {
+  function findBatch(offset, capture) {
+    if (rangeBatch && !rangeBatch.signal.aborted) {
+      return offset >= rangeBatch.next && offset < rangeBatch.end ? rangeBatch : null;
+    }
+    if (!capture && !(playbackWindow?.bufferedAheadS > 2)) return null;
+    const batchPages = adaptivePrefetchPages({
+      fileBytes: stats.size,
+      duration: stats.sourceDurationS,
+      transferBytesPerSecond,
+      ...playbackWindow
+    });
+    const requestedEnd = Math.min(stats.size, offset + batchPages * PAGE_BYTES);
+    let end = offset + PAGE_BYTES;
+    while (end < requestedEnd && !pages.has(end)) end += PAGE_BYTES;
+    end = Math.min(end, stats.size);
+    if (end - offset <= PAGE_BYTES) return null;
+
+    const controller = new AbortController();
+    const signal = AbortSignal.any([sourceSignal, controller.signal]);
+    const batch = { next: offset, end, controller, signal, pages: new Map() };
+    rangeBatch = batch;
+    stats.sourcePrefetchInFlight = true;
+    stats.sourcePrefetchRequestBytes = end - offset;
+    const began = performance.now();
+    const task = Promise.resolve().then(async () => {
+      let failure;
+      try {
+        await readRangePages(url, offset, end, signal, stats, fetcher, {
+          pageBytes: PAGE_BYTES,
+          async onPage(at, bytes) {
+            signal.throwIfAborted();
+            batch.next = at + bytes.length;
+            if (!batch.pages.has(at)) {
+              if (pages.has(at)) return;
+              try {
+                startPage(at, true, batch);
+              } catch (error) {
+                controller.abort(error);
+                throw error;
+              }
+            }
+            const pending = batch.pages.get(at);
+            batch.pages.delete(at);
+            pending.resolve(bytes);
+            try {
+              await pending.page.load;
+            } catch (error) {
+              controller.abort(error);
+              throw error;
+            }
+            stats.sourcePrefetchBytes = (stats.sourcePrefetchBytes || 0) + bytes.length;
+          }
+        });
+        const observed = (1000 * (end - offset)) / Math.max(1, performance.now() - began);
+        transferBytesPerSecond =
+          transferBytesPerSecond == null ? observed : (transferBytesPerSecond + observed) / 2;
+        stats.sourcePrefetchBytesPerSecond = transferBytesPerSecond;
+      } catch (error) {
+        failure = error;
+        if (!signal.aborted && rangeBatch === batch) {
+          transferBytesPerSecond = undefined;
+          stats.sourcePrefetchBytesPerSecond = undefined;
+        }
+      } finally {
+        for (const page of batch.pages.values())
+          page.reject(failure ?? Error("range-body-truncated"));
+        batch.pages.clear();
+        if (rangeBatch === batch) {
+          rangeBatch = null;
+          stats.sourcePrefetchInFlight = false;
+        }
+      }
+    });
+    tasks.add(task);
+    void task.then(() => tasks.delete(task));
+    return batch;
+  }
+
+  function startPage(offset, capture, batch = null) {
     const size = Math.min(PAGE_BYTES, stats.size - offset);
     const onDisk = diskWritable;
     const used = () => (onDisk ? diskBytes : ramBytes);
@@ -133,14 +226,26 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
       pins: 0,
       readers: 0,
       pending: true,
-      disk: onDisk
+      neededForPlayback: !capture,
+      disk: onDisk,
+      batch
     };
     if (retain) {
       pages.set(offset, page);
       if (onDisk) diskBytes += size;
       else ramBytes += size;
     }
-    page.transfer = readRange(url, offset, offset + size, sourceSignal, stats, fetcher);
+    if (batch) {
+      page.transfer = new Promise((resolve, reject) => {
+        batch.pages.set(offset, { page, resolve, reject });
+      });
+    } else {
+      if (capture) page.speculation = new AbortController();
+      const transferSignal = page.speculation
+        ? AbortSignal.any([sourceSignal, page.speculation.signal])
+        : sourceSignal;
+      page.transfer = readRange(url, offset, offset + size, transferSignal, stats, fetcher);
+    }
     page.load = (async () => {
       try {
         const bytes = await page.transfer;
@@ -169,7 +274,7 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
         return retain && page.file ? null : bytes;
       } catch (error) {
         if (retain) {
-          await discard(page).catch(() => {});
+          await Promise.resolve(discard(page)).catch(() => {});
         }
         throw error;
       } finally {
@@ -186,14 +291,25 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
   }
 
   async function readPage(offset, start, end, capture) {
-    let page = pages.get(offset);
+    let page = pages.get(offset) ?? rangeBatch?.pages.get(offset)?.page;
     if (page) {
-      pages.delete(offset);
-      pages.set(offset, page);
+      if (pages.has(offset)) {
+        pages.delete(offset);
+        pages.set(offset, page);
+      } else if (capture) {
+        throw Error("decode-cache-full");
+      }
     } else {
-      page = startPage(offset, capture);
+      const batch = findBatch(offset, capture);
+      try {
+        page = startPage(offset, capture, batch);
+      } catch (error) {
+        if (batch?.next === offset && !batch.pages.size) batch.controller.abort(error);
+        throw error;
+      }
     }
     page.readers++;
+    if (!capture) page.neededForPlayback = true;
     if (capture && !capture.has(page)) {
       page.pins++;
       capture.add(page);
@@ -219,11 +335,16 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
         return keepHot(page, bytes).subarray(start, end);
       } catch (error) {
         page.storageFailure = true;
-        if (pages.get(offset) === page) await discard(page).catch(() => {});
+        if (pages.get(offset) === page) await Promise.resolve(discard(page)).catch(() => {});
         throw error;
       }
     } catch (error) {
-      if (capture || sourceSignal.aborted || !page.storageFailure) throw error;
+      if (
+        capture ||
+        sourceSignal.aborted ||
+        (!page.storageFailure && !page.speculation?.signal.aborted && !page.batch?.signal.aborted)
+      )
+        throw error;
       // A cache/quota failure never prevents a foreground read.
       return readRange(url, offset + start, offset + end, sourceSignal, stats, fetcher);
     } finally {
@@ -286,8 +407,10 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
     return cached;
   }
 
-  function update(time, origin, duration, videoId, audioId) {
+  function update(time, origin, duration, videoId, audioId, window) {
     if (closed || time >= duration) return;
+    playbackWindow = window;
+    stats.sourceDurationS = duration;
     enable();
     keepWindows((window) => window.end >= time - WINDOW_SECONDS);
     const buffered = ranges(time).find(
@@ -304,20 +427,29 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
     const task = (async () => {
       const capture = new Set();
       const scanSignal = AbortSignal.any([sourceSignal, job.signal]);
-      let input;
+      let context;
       let retained = false;
+      stats.decodeScanState = "scanning";
       try {
         await diskPromise;
         scanSignal.throwIfAborted();
-        input = new Input({
-          formats: ALL_FORMATS,
-          source: new CustomSource({
-            getSize: () => stats.size,
-            maxCacheSize: 0,
-            read: (from, to) => read(from, to, capture, scanSignal)
-          })
-        });
-        const tracks = await input.getTracks();
+        if (!scanner) {
+          const next = {};
+          next.input = new Input({
+            formats: ALL_FORMATS,
+            source: new CustomSource({
+              getSize: () => stats.size,
+              maxCacheSize: 0,
+              read: (from, to) => read(from, to, next.capture, next.signal)
+            })
+          });
+          scanner = next;
+        }
+        context = scanner;
+        context.capture = capture;
+        context.signal = scanSignal;
+        context.tracks ||= await context.input.getTracks();
+        const tracks = context.tracks;
         const video = tracks.find(({ id }) => id === videoId);
         const audio = tracks.find(({ id }) => id === audioId);
         if (!video || (audioId != null && !audio)) return;
@@ -332,16 +464,26 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
           windows.sort((a, b) => a.start - b.start);
           retained = true;
         }
-      } catch (_) {
-        // Downloading ahead is optional. Playback fetches its own missing data.
+      } catch (error) {
+        if (scan === job) {
+          stats.decodeScanState = "backoff";
+          stats.decodeScanError = /^[a-z0-9-]{1,64}$/.test(error?.message || "")
+            ? error.message
+            : "decode-scan-read-failed";
+        }
+        if (scanner === context) scanner = null;
       } finally {
-        input?.dispose();
+        if (context && scanner !== context) context.input.dispose();
         if (!retained) release(capture);
         if (scan === job) {
           scan = null;
           if (retained) {
             retryDelay = 1000;
+            stats.decodeScanState = "ready";
+            stats.decodeScanError = null;
           } else {
+            stats.decodeScanState = "backoff";
+            stats.decodeScanError ||= "no-contiguous-media";
             retryAt = performance.now() + retryDelay;
             retryDelay = Math.min(12000, retryDelay * 2);
           }

@@ -158,17 +158,33 @@ export async function createDecodePlayback({
   if (await video.isLive()) throw Error("Live streams require the browser player");
   const tracks = await input.getAudioTracks();
   if (tracks.length > 32) throw Error("Too many audio tracks");
-  const [first, duration, format, audioTracks] = await Promise.all([
+  const [first, duration, format, videoCodec, videoCodecString, audioTracks] = await Promise.all([
     input.getFirstTimestamp([video]),
     input.getDurationFromMetadata([video]),
     input.getFormat(),
+    video.getCodec().catch(() => null),
+    video.getCodecParameterString().catch(() => null),
     Promise.all(
-      tracks.map(async (track, index) => ({
-        index,
-        language: await track.getLanguageCode(),
-        name: await track.getName(),
-        default: (await track.getDisposition()).default
-      }))
+      tracks.map(async (track, index) => {
+        const [language, name, codec, channels, sampleRate, disposition] = await Promise.all([
+          track.getLanguageCode(),
+          track.getName(),
+          track.getCodec(),
+          track.getNumberOfChannels().catch(() => 0),
+          track.getSampleRate().catch(() => 0),
+          track.getDisposition()
+        ]);
+        return {
+          index,
+          language,
+          name,
+          codec,
+          channels,
+          sampleRate,
+          disposition,
+          default: disposition.default
+        };
+      })
     )
   ]);
   const length = (duration ?? (await video.computeDuration())) - first;
@@ -201,8 +217,14 @@ export async function createDecodePlayback({
   const networkBuffer = sourceInfo?.networkBuffer;
   const downloadedRanges = (time) =>
     sourceInfo?.local ? [[0, length]] : (networkBuffer?.ranges(time) ?? []);
-  const fillNetworkBuffer = (time) =>
-    networkBuffer?.update(time, first, length, video.id, tracks[audioIndex]?.id);
+  const fillNetworkBuffer = (time) => {
+    if (!networkBuffer) return;
+    const range = playableRange(run);
+    networkBuffer.update(time, first, length, video.id, tracks[audioIndex]?.id, {
+      bufferedAheadS: rangeAhead(range ? [range] : [], time),
+      playbackRate: rate
+    });
+  };
   const playableRange = (job) => {
     if (!job) return null;
     const picture = job.lastDrawn || job.pictures[0]?.sample;
@@ -276,6 +298,7 @@ export async function createDecodePlayback({
         ...source,
         sourceHttp: sourceInfo?.sourceHttp?.snapshot(),
         sourceCacheBytes: storage?.diskBytes,
+        sourceCacheRamBytes: storage?.ramBytes,
         cachedAheadS:
           networkBuffer || sourceInfo?.local ? rangeAhead(state.downloadedRanges, state.time) : null
       },
@@ -292,6 +315,8 @@ export async function createDecodePlayback({
         pictureLimitMiB: metricMiB(pictureLimit),
         audioLimitMiB: metricMiB(soundLimit),
         sourceRamMiB: metricMiB(storage?.ramBytes),
+        scanState: source?.decodeScanState ?? null,
+        scanError: source?.decodeScanError ?? null,
         pictureReadMs:
           run?.videoPending == null
             ? (run?.lastVideoReadMs ?? null)
@@ -548,6 +573,7 @@ export async function createDecodePlayback({
       );
     if (
       job.anchor === null &&
+      job.starvedPosition == null &&
       !waitForRecovery &&
       (job.pictures.length || job.videoDone) &&
       (job.sounds.length || job.audioDone)
@@ -557,14 +583,26 @@ export async function createDecodePlayback({
       pumpSound(job, job.start);
       report();
     }
+    if (job.starvedPosition != null) {
+      const at = job.starvedPosition;
+      if (
+        hasDecodedTarget(job, at) &&
+        playableRange(job)[1] >= Math.min(length, at + 0.2) - 0.005
+      ) {
+        rebase(job, at, true);
+        job.anchor += START_LEAD;
+      } else if (now - job.starvedSince >= 1200) {
+        stalls++;
+        if (stalls > 3) fail(job, Error("Decode Only cannot keep up with this stream"));
+        else restart(at, true);
+        return;
+      }
+    }
     if (job.anchor !== null) {
       const time = Math.min(
         length,
         job.start + Math.max(0, (audioContext.currentTime - job.anchor) * rate)
       );
-      drawThrough(job, time);
-      if (run !== job || !requestedPlaying) return;
-      pumpSound(job, time);
       const pictureReachedEnd =
         (job.videoDone && !job.pictures.length) || job.lastPictureTime >= length - 0.65;
       const audioReachedEnd =
@@ -578,65 +616,60 @@ export async function createDecodePlayback({
         report();
         return;
       }
-      const audioStarved = job.audioPending != null && job.audioUntil < time + first - 0.75;
-      const videoStarved =
-        job.videoPending != null && !job.pictures.length && job.lastPictureTime < time - 0.65;
+      const availableEnd = playableRange(job)[1];
+      const audioStarved =
+        !audioReachedEnd &&
+        Boolean(tracks[audioIndex]) &&
+        job.audioPending != null &&
+        !job.sounds.length &&
+        Math.max(job.decodedAudioUntil, job.audioUntil) < time + first - 0.04;
+      const videoStarved = !pictureReachedEnd && !job.pictures.length && availableEnd < time - 0.08;
       if (audioStarved || videoStarved) {
-        // A shallow dip usually refills on the next audio pump. Restarting on
-        // the first sample below the line is what turns a small hiccup into a
-        // visible one, so the run only restarts after the miss persists.
-        job.starvedSince ||= now;
-        job.starvedPosition ??= Math.min(time, playableRange(job)[1]);
-        if (now - job.starvedSince < 1200) {
-          // Keep decoding and let pumpSound catch up on the next frame.
-        } else {
-          job.starvedSince = 0;
-          stalls += 1;
-          if (stalls === 1) {
-            reportMetrics("waiting");
-            // One warning per run is enough to tell a slow network range apart
-            // from a decoder that cannot keep up.
-            console.warn("[Decode] stalled", {
-              reason: audioStarved ? "audio" : "video",
-              time: Math.round(time * 100) / 100,
-              audioUntil: Math.round(Number(job.audioUntil || 0) * 100) / 100,
-              lastPictureTime: Math.round(Number(job.lastPictureTime || 0) * 100) / 100,
-              queuedPictures: job.pictures.length,
-              peakPictureBytes: job.peakPictureBytes,
-              decodedAudioUntil: Math.round(job.decodedAudioUntil * 100) / 100,
-              decodedAudioBytes: job.soundBytes,
-              audioReadMs:
-                job.audioPending == null
-                  ? job.lastAudioReadMs
-                  : Math.round(performance.now() - job.audioPending),
-              videoReadMs:
-                job.videoPending == null
-                  ? job.lastVideoReadMs
-                  : Math.round(performance.now() - job.videoPending),
-              lastRangeMs: sourceInfo?.stats?.lastRangeMs,
-              downloadedAhead:
-                downloadedRanges(job.starvedPosition).find(
-                  ([from, to]) => from <= job.starvedPosition + 0.02 && to >= job.starvedPosition
-                )?.[1] - job.starvedPosition || 0
-            });
-          }
-          if (stalls > 3) fail(job, Error("Decode Only cannot keep up with this stream"));
-          else restart(job.starvedPosition, true);
-          return;
+        const at = Math.max(job.start, Math.min(time, availableEnd));
+        if (stalls === 0) {
+          reportMetrics("waiting");
+          // One warning per run is enough to tell a slow network range apart
+          // from a decoder that cannot keep up.
+          console.warn("[Decode] stalled", {
+            reason: audioStarved ? "audio" : "video",
+            time: Math.round(time * 100) / 100,
+            audioUntil: Math.round(Number(job.audioUntil || 0) * 100) / 100,
+            lastPictureTime: Math.round(Number(job.lastPictureTime || 0) * 100) / 100,
+            queuedPictures: job.pictures.length,
+            peakPictureBytes: job.peakPictureBytes,
+            decodedAudioUntil: Math.round(job.decodedAudioUntil * 100) / 100,
+            decodedAudioBytes: job.soundBytes,
+            audioReadMs:
+              job.audioPending == null
+                ? job.lastAudioReadMs
+                : Math.round(performance.now() - job.audioPending),
+            videoReadMs:
+              job.videoPending == null
+                ? job.lastVideoReadMs
+                : Math.round(performance.now() - job.videoPending),
+            lastRangeMs: sourceInfo?.stats?.lastRangeMs,
+            downloadedAhead:
+              downloadedRanges(at).find(([from, to]) => from <= at + 0.02 && to >= at)?.[1] - at ||
+              0
+          });
         }
+        rebase(job, at, false);
+        job.starvedPosition = at;
+        job.starvedSince = now;
+        report();
       } else {
-        job.starvedSince = 0;
-        job.starvedPosition = null;
-      }
-      // Playback got through a few seconds without starving: earlier hiccups
-      // are history and must not accumulate into a hard failure hours later.
-      if (time - Number(job.stallResetAt || 0) >= 3) {
-        stalls = 0;
-        job.stallResetAt = time;
+        drawThrough(job, time);
+        if (run !== job || !requestedPlaying) return;
+        pumpSound(job, time);
+        if (time - Number(job.stallResetAt || 0) >= 3) {
+          stalls = 0;
+          job.stallResetAt = time;
+        }
       }
     }
-    if (job.anchor !== null || !job.pictures.length) readPicture(job);
-    if (job.anchor !== null || !job.sounds.length) readSound(job);
+    if (job.anchor !== null || job.starvedPosition != null || !job.pictures.length)
+      readPicture(job);
+    if (job.anchor !== null || job.starvedPosition != null || !job.sounds.length) readSound(job);
     if (now - lastReport >= 150) {
       lastReport = now;
       if (job.lastDrawn) fillNetworkBuffer(playbackTime());
@@ -724,6 +757,9 @@ export async function createDecodePlayback({
   return {
     audioTracks,
     format: format.name,
+    videoCodec,
+    videoCodecString,
+    sourceSizeBytes: sourceStats.get(input)?.stats?.size,
     sourceStart: first,
     snapshot,
     seek(time) {

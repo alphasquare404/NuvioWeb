@@ -1,8 +1,12 @@
 import { cacheBudget } from "./cacheIndex.mjs";
 import { holdStaging } from "./stagingLease.mjs";
 import { removeOwned } from "./opfsCache.mjs";
+import {
+  adaptivePrefetchPages,
+  DEFAULT_SOURCE_PREFETCH_PAGES as DEFAULT_BATCH_PAGES,
+  SOURCE_CACHE_PAGE_BYTES as PAGE_BYTES
+} from "./sourcePrefetchPolicy.mjs";
 
-const PAGE_BYTES = 1024 * 1024;
 const READ_AHEAD_BYTES = 16 * PAGE_BYTES;
 
 export async function openRemuxSourceCache(maxBytes) {
@@ -37,7 +41,14 @@ export async function openRemuxSourceCache(maxBytes) {
 
 // One producer owns the directory at a time. A new producer can reuse source
 // pages after a seek, regardless of which packets the previous muxer output.
-export async function openSourcePageReader(root, id, limit, expectedSize, stats) {
+export async function openSourcePageReader(
+  root,
+  id,
+  limit,
+  expectedSize,
+  stats,
+  prefetchPages = 1
+) {
   let dir;
   const pages = new Map();
   try {
@@ -49,16 +60,18 @@ export async function openSourcePageReader(root, id, limit, expectedSize, stats)
   } catch {
     return undefined;
   }
-  return createPageReader({ dir, pages, limit, expectedSize, stats });
+  return createPageReader({ dir, pages, limit, expectedSize, stats, prefetchPages });
 }
 
 // Transcode keeps its output on disk. Input read-ahead uses a short RAM window
 // so the same media does not need a second persistent cache.
-export function createMemorySourcePageReader(stats) {
-  return createPageReader({ pages: new Map(), limit: READ_AHEAD_BYTES, stats });
+export function createMemorySourcePageReader(stats, prefetchPages = 1) {
+  return createPageReader({ pages: new Map(), limit: READ_AHEAD_BYTES, stats, prefetchPages });
 }
 
-function createPageReader({ dir, pages, limit, expectedSize, stats }) {
+function createPageReader({ dir, pages, limit, expectedSize, stats, prefetchPages }) {
+  const adaptive = prefetchPages === "adaptive";
+  const fixedBatchPages = prefetchPages === DEFAULT_BATCH_PAGES ? DEFAULT_BATCH_PAGES : 1;
   const maxPages = Math.floor(limit / PAGE_BYTES);
   const aheadBytes = Math.min(READ_AHEAD_BYTES, Math.floor(limit / 2));
   const name = (offset) => `page-${offset}.bin`;
@@ -70,6 +83,8 @@ function createPageReader({ dir, pages, limit, expectedSize, stats }) {
   let reads = Promise.resolve();
   let storage = Promise.resolve();
   let retryAfter = 0;
+  let playbackWindow;
+  let transferBytesPerSecond;
 
   const updateUsage = () => {
     if (dir) stats.sourceCacheBytes = pages.size * PAGE_BYTES;
@@ -145,6 +160,42 @@ function createPageReader({ dir, pages, limit, expectedSize, stats }) {
     });
   }
 
+  function notifyPrefetch(job) {
+    for (const wake of job.waiters) wake();
+    job.waiters.clear();
+  }
+
+  function waitForPrefetch(job) {
+    return new Promise((resolve) => job.waiters.add(resolve));
+  }
+
+  async function saveStreamedPage(job, offset, bytes) {
+    const { signal } = job.controller;
+    // Pause consumption when the ahead cache is full instead of buffering
+    // the whole response or evicting data that playback has yet to read.
+    while (
+      offset + bytes.length > foreground.end + Math.max(PAGE_BYTES, aheadBytes) &&
+      !signal.aborted
+    ) {
+      stats.sourcePrefetchCacheWait = true;
+      await waitForPrefetch(job);
+    }
+    stats.sourcePrefetchCacheWait = false;
+    signal.throwIfAborted();
+    await savePage(offset, bytes, job);
+    signal.throwIfAborted();
+    job.receivedThrough = offset + bytes.length;
+    stats.sourcePrefetchBytes = (stats.sourcePrefetchBytes || 0) + bytes.length;
+    notifyPrefetch(job);
+  }
+
+  async function readStreamedPage(job, offset, from, to) {
+    while (job.receivedThrough <= offset && !job.done && !job.controller.signal.aborted)
+      await waitForPrefetch(job);
+    if (job.receivedThrough <= offset && job.error) throw job.error;
+    return readStored(offset, from, to);
+  }
+
   function warmAhead(extend = false) {
     if (!enabled || stopped || aheadJob || !foreground || performance.now() < retryAfter) return;
     if (!activeReadAhead && !extend) return;
@@ -154,44 +205,97 @@ function createPageReader({ dir, pages, limit, expectedSize, stats }) {
     let offset = first;
     while (offset < end && pages.has(offset)) offset += PAGE_BYTES;
     if (offset >= end) return;
+    const began = performance.now();
+    const playbackRate = playbackWindow?.playbackRate ?? 1;
+    const elapsed =
+      playbackWindow && !playbackWindow.paused ? (began - playbackWindow.at) / 1000 : 0;
+    const batchPages = adaptive
+      ? adaptivePrefetchPages({
+          fileBytes: stats.size,
+          duration: stats.sourceDurationS,
+          transferBytesPerSecond,
+          bufferedAheadS: (playbackWindow?.bufferedAheadS ?? 0) - elapsed * playbackRate,
+          playbackRate
+        })
+      : fixedBatchPages;
+    const requestEnd = Math.min(adaptive ? stats.size : end, offset + batchPages * PAGE_BYTES);
+    let batchEnd = offset + PAGE_BYTES;
+    while (batchEnd < requestEnd && !pages.has(batchEnd)) {
+      batchEnd += PAGE_BYTES;
+    }
+    batchEnd = Math.min(batchEnd, stats.size);
 
     const { network } = foreground;
     const controller = new AbortController();
-    const data = Promise.resolve().then(() =>
-      network(offset, Math.min(offset + PAGE_BYTES, stats.size), controller.signal)
+    const job = (aheadJob = {
+      offset,
+      end: batchEnd,
+      receivedThrough: offset,
+      controller,
+      waiters: new Set()
+    });
+    controller.signal.addEventListener("abort", () => notifyPrefetch(job), { once: true });
+    job.data = Promise.resolve().then(() =>
+      adaptive
+        ? network.streamPages(offset, batchEnd, controller.signal, {
+            pageBytes: PAGE_BYTES,
+            onPage: (at, bytes) => saveStreamedPage(job, at, bytes)
+          })
+        : network(offset, batchEnd, controller.signal)
     );
-    const job = (aheadJob = { offset, controller, data });
     stats.sourcePrefetchInFlight = true;
-    void data
-      .then((bytes) => {
-        if (!controller.signal.aborted) {
-          stats.sourcePrefetchBytes = (stats.sourcePrefetchBytes || 0) + bytes.length;
-          return savePage(offset, bytes, job);
+    stats.sourcePrefetchRequestBytes = batchEnd - offset;
+    void job.data
+      .then(async (bytes) => {
+        if (controller.signal.aborted) return;
+        if (adaptive) {
+          const sample = (1000 * (batchEnd - offset)) / Math.max(1, performance.now() - began);
+          transferBytesPerSecond =
+            transferBytesPerSecond == null ? sample : (transferBytesPerSecond + sample) / 2;
+          stats.sourcePrefetchBytesPerSecond = transferBytesPerSecond;
+          return;
+        }
+        stats.sourcePrefetchBytes = (stats.sourcePrefetchBytes || 0) + bytes.length;
+        for (let at = 0; at < bytes.length; at += PAGE_BYTES) {
+          const page = bytes.length <= PAGE_BYTES ? bytes : bytes.slice(at, at + PAGE_BYTES);
+          await savePage(offset + at, page, job);
         }
       })
       .catch((error) => {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted) {
+          job.error = error;
+          transferBytesPerSecond = undefined;
+          stats.sourcePrefetchBytesPerSecond = undefined;
           retryAfter = performance.now() + Math.max(5000, error?.retryAfterMs || 0);
+        }
       })
       .finally(() => {
+        job.done = true;
         aheadJob = null;
         stats.sourcePrefetchInFlight = false;
+        notifyPrefetch(job);
         warmAhead();
       });
   }
 
   async function cachedRead(start, end, network) {
     foreground = { end, network };
+    const demandRead = async (from, to) => {
+      const bytes = await network(from, to);
+      stats.sourceDemandNetworkBytes = (stats.sourceDemandNetworkBytes || 0) + bytes.length;
+      return bytes;
+    };
     if (
       !enabled ||
       (expectedSize != null && stats.size !== expectedSize) ||
       (!dir && !activeReadAhead)
     )
-      return network(start, end);
-    if (aheadJob && (aheadJob.offset + PAGE_BYTES <= start || aheadJob.offset > end + aheadBytes)) {
+      return demandRead(start, end);
+    if (aheadJob && (aheadJob.end <= start || aheadJob.offset > end + aheadBytes)) {
       retryAfter = performance.now() + 1000;
       aheadJob.controller.abort();
     }
+    if (adaptive && aheadJob) notifyPrefetch(aheadJob);
     const result = new Uint8Array(end - start);
     for (let at = start; at < end;) {
       const offset = Math.floor(at / PAGE_BYTES) * PAGE_BYTES;
@@ -200,19 +304,26 @@ function createPageReader({ dir, pages, limit, expectedSize, stats }) {
       let bytes = await readStored(offset, at - offset, stop - offset);
       if (!bytes) {
         if (!enabled) {
-          result.set(await network(at, end), at - start);
+          result.set(await demandRead(at, end), at - start);
           return result;
         }
-        const prefetched = aheadJob?.offset === offset && !aheadJob.controller.signal.aborted;
-        const loading = prefetched ? aheadJob.data : network(offset, pageEnd);
-        // Start the next fetch only after the needed fetch has been queued.
-        // A different look-ahead page never sits ahead of the urgent read.
-        warmAhead();
-        const page = await loading;
-        bytes = page.subarray(at - offset, stop - offset);
-        if (prefetched)
-          stats.sourcePrefetchHitBytes = (stats.sourcePrefetchHitBytes || 0) + bytes.length;
-        else await savePage(offset, page);
+        const batch = aheadJob;
+        const prefetched =
+          batch && offset >= batch.offset && offset < batch.end && !batch.controller.signal.aborted;
+        if (adaptive && prefetched)
+          bytes = await readStreamedPage(batch, offset, at - offset, stop - offset);
+        if (!bytes) {
+          const joinFixedBatch = prefetched && !adaptive;
+          const loading = joinFixedBatch ? batch.data : demandRead(offset, pageEnd);
+          // Queue the needed fetch before starting any other background read.
+          warmAhead();
+          const page = await loading;
+          const pageStart = joinFixedBatch ? batch.offset : offset;
+          bytes = page.subarray(at - pageStart, stop - pageStart);
+          if (joinFixedBatch)
+            stats.sourcePrefetchHitBytes = (stats.sourcePrefetchHitBytes || 0) + bytes.length;
+          else await savePage(offset, page);
+        }
       }
       result.set(bytes, at - start);
       at = stop;
@@ -231,6 +342,9 @@ function createPageReader({ dir, pages, limit, expectedSize, stats }) {
     warmAhead();
   };
   read.warmAhead = () => warmAhead(true);
+  read.updatePlaybackWindow = ({ bufferedAheadS, playbackRate, paused }) => {
+    if (adaptive) playbackWindow = { bufferedAheadS, playbackRate, paused, at: performance.now() };
+  };
   read.stopReadAhead = () => {
     stopped = true;
     aheadJob?.controller.abort();

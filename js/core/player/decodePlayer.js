@@ -5,6 +5,7 @@ import { clientRemuxAssets } from "./remuxClient.js";
 import { createEmbeddedSubtitles } from "./clientRemux/embeddedSubtitles.mjs";
 import { clientMediaUrlResolver } from "../streams/clientMediaUrlResolver.js";
 import { normalizeTrackLanguageCode } from "./trackLanguage.js";
+import { rankPreferredAudioOptions } from "./audioTrackRoles.js";
 
 export function createDecodePlayer({ video, requestHeaders, languages, emit, onError, onCues }) {
   const audioContext = takeDecodeAudioContext();
@@ -98,17 +99,27 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
   }
 
   function chooseAudio(tracks) {
-    for (const language of languages) {
-      const code = normalizeTrackLanguageCode(language);
-      if (!code) continue;
-      const exact = tracks.find((track) => normalizeTrackLanguageCode(track.language) === code);
-      const base = code.split("-")[0];
-      const match =
-        exact ||
-        tracks.find((track) => normalizeTrackLanguageCode(track.language).split("-")[0] === base);
-      if (match) return match.index;
-    }
-    return tracks.find((track) => track.default)?.index ?? tracks[0]?.index ?? -1;
+    const options = tracks.map((track) => ({
+      entry: { track },
+      languageKey: normalizeTrackLanguageCode(track.language),
+      supported: track.supported !== false
+    }));
+    const targets = languages
+      .map((language) =>
+        language === "original" ? language : normalizeTrackLanguageCode(language)
+      )
+      .filter(Boolean);
+    const choice = rankPreferredAudioOptions(
+      options,
+      targets,
+      (option, code) => option.languageKey.split("-")[0] === code.split("-")[0]
+    );
+    return (
+      choice?.entry.track.index ??
+      tracks.find((track) => track.default)?.index ??
+      tracks[0]?.index ??
+      -1
+    );
   }
 
   async function seek(value) {
@@ -239,6 +250,10 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
         state: failed ? "error" : ready >= 2 ? "ready" : "opening",
         position: time(),
         duration: duration(),
+        sourceContainer: playback?.format,
+        sourceSizeBytes: playback?.sourceSizeBytes,
+        video: playback?.videoCodec,
+        videoCodecString: playback?.videoCodecString,
         bufferedRanges: current?.bufferedRanges ?? null,
         downloadedRanges: current?.downloadedRanges ?? null,
         seekPath: current?.seekPath ?? null,
@@ -259,6 +274,14 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
       };
     },
     resume,
+    async recover(position, { paused = false } = {}) {
+      if (!playback || ready < 2 || signal.aborted) return false;
+      failed = false;
+      await seek(position);
+      if (paused) video.pause();
+      else await resume();
+      return !signal.aborted;
+    },
     pause: () => video.pause(),
     seek,
     async selectAudio(index) {

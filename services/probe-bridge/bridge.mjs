@@ -263,7 +263,7 @@ export function createProbeBridgeHandler({
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
         "-show_data",
         "-show_entries",
-        "stream=extradata,codec_type,codec_name,codec_tag_string,profile,level,pix_fmt,bits_per_raw_sample,width,height,avg_frame_rate,r_frame_rate,bit_rate,color_transfer,color_primaries,channels,sample_rate:stream_tags=language:stream_disposition=default,attached_pic",
+        "stream=extradata,codec_type,codec_name,codec_tag_string,profile,level,pix_fmt,bits_per_raw_sample,width,height,avg_frame_rate,r_frame_rate,bit_rate,color_transfer,color_primaries,channels,channel_layout,sample_rate:stream_tags=language,title:stream_disposition=default,attached_pic,original,comment,visual_impaired,dub",
         "-show_entries",
         "format=format_name,duration",
         "-of",

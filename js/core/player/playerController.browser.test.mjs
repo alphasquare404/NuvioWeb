@@ -389,6 +389,38 @@ test("client controller seeks through adapter, preserves logical timeline and su
     Object.assign(PlayerController, old);
   }
 });
+
+test("seek readiness follows the latest async engine request and ignores an older failure", async () => {
+  const old = {
+    video: PlayerController.video,
+    clientRemux: PlayerController.clientRemux,
+    pendingRuntimeSeek: PlayerController.pendingRuntimeSeek,
+    reportClientRemuxError: PlayerController.reportClientRemuxError
+  };
+  const pending = new Map();
+  const errors = [];
+  try {
+    PlayerController.video = { seeking: false };
+    PlayerController.clientRemux = {
+      snapshot: () => ({ restoring: false }),
+      seek: (target) => new Promise((resolve, reject) => pending.set(target, { resolve, reject }))
+    };
+    PlayerController.reportClientRemuxError = (reason) => errors.push(reason);
+    assert.equal(PlayerController.seekToSeconds(120), true);
+    assert.equal(PlayerController.seekToSeconds(15), true);
+    pending.get(120).reject(Error("superseded"));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(PlayerController.isPlaybackSeeking(), true);
+    assert.deepEqual(errors, []);
+
+    pending.get(15).resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(PlayerController.isPlaybackSeeking(), false);
+  } finally {
+    Object.assign(PlayerController, old);
+  }
+});
+
 test("controller disposal awaits worker/cache cleanup without retaining the adapter", async () => {
   const old = PlayerController.clientRemux;
   let release,
@@ -582,6 +614,37 @@ test("relative HLS with a nested MKV source loads the HLS engine libraries", () 
   );
 });
 
+test("HLS loaders retry a TorBox CDN 400 three times and keep the library's other limits", () => {
+  const originalHls = globalThis.Hls;
+  const names = ["manifestLoadPolicy", "playlistLoadPolicy", "fragLoadPolicy", "keyLoadPolicy"];
+  const errorRetry = { maxNumRetry: 1, retryDelayMs: 1000 };
+  const basePolicy = { default: { errorRetry, timeoutRetry: { maxNumRetry: 3 } } };
+  globalThis.Hls = { DefaultConfig: Object.fromEntries(names.map((name) => [name, basePolicy])) };
+  try {
+    const config = PlayerController.buildHlsConfig();
+    const torBox = { code: 400, url: "https://nexus.tb-cdn.pw/dld/fixture" };
+    for (const name of names) {
+      const { errorRetry: retry, timeoutRetry } = config[name].default;
+      assert.equal(retry.maxNumRetry, 3);
+      for (const count of [0, 1, 2]) {
+        assert.equal(retry.shouldRetry(retry, count, false, torBox, false), true);
+      }
+      assert.equal(retry.shouldRetry(retry, 3, false, torBox, false), false);
+      assert.equal(retry.shouldRetry(retry, 0, false, { ...torBox, code: 429 }, false), false);
+      assert.equal(
+        retry.shouldRetry(retry, 0, false, { ...torBox, url: "https://other.test/x" }, false),
+        false
+      );
+      assert.equal(retry.shouldRetry(retry, 0, false, { ...torBox, code: 503 }, true), true);
+      assert.equal(retry.shouldRetry(retry, 1, false, { ...torBox, code: 503 }, true), false);
+      assert.equal(timeoutRetry, basePolicy.default.timeoutRetry);
+    }
+    assert.equal(errorRetry.shouldRetry, undefined);
+  } finally {
+    globalThis.Hls = originalHls;
+  }
+});
+
 test("a fatal initial HLS manifest error is handed to the player immediately", () => {
   const originalHls = globalThis.Hls;
   const handlers = new Map();
@@ -640,6 +703,14 @@ test("a fatal initial HLS manifest error is handed to the player immediately", (
     handlers.get("buffered")(null, { frag: { type: "main" } });
     handlers.get("error")(null, fragmentError);
     assert.equal(startLoads, 2);
+    assert.equal(errors.length, 1);
+    controller.mediaSeekGeneration = 1;
+    controller.video.currentTime = 2;
+    handlers.get("buffered")(null, { frag: { type: "main" } });
+    controller.video.currentTime = 13;
+    handlers.get("buffered")(null, { frag: { type: "main" } });
+    handlers.get("error")(null, fragmentError);
+    assert.equal(startLoads, 3);
     assert.equal(errors.length, 1);
     handlers.get("error")(null, fragmentError);
     assert.equal(errors.length, 2);

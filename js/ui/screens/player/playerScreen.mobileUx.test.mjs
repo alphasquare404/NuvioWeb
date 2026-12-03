@@ -13,6 +13,114 @@ function method(signature, deps = {}) {
   );
 }
 
+test("audio can advance from a secondary language to a primary track that appears later", () => {
+  const { applyStartupAudioPreference } = method("applyStartupAudioPreference()");
+  const english = { id: "en", entry: {}, entryIndex: 0, selected: true };
+  const french = { id: "fr", entry: {}, entryIndex: 1, selected: false };
+  let found = english;
+  const ctx = {
+    getStartupPreferredAudioLanguageTargets: () => ["fr", "en"],
+    isAudioPreferenceDiscoveryPending: () => false,
+    findRememberedAudioOption: () => null,
+    findStartupPreferredAudioOption: () => found,
+    matchesStartupAudioTarget: (option, target) => option.id === target,
+    clearStartupAudioPreferenceRetry() {},
+    applyAudioTrack(index) {
+      assert.equal(index, 1);
+      french.selected = true;
+      english.selected = false;
+    },
+    collectAudioOptionItems: () => [english, french]
+  };
+  assert.equal(applyStartupAudioPreference.call(ctx), true);
+  assert.equal(ctx.startupAudioFallbackApplied, true);
+  found = french;
+  assert.equal(applyStartupAudioPreference.call(ctx), true);
+  assert.equal(french.selected, true);
+  assert.equal(ctx.startupAudioFallbackApplied, false);
+});
+
+test("a late original TMDB language refreshes the same mount only", async () => {
+  let answer;
+  const { loadPlaybackOriginalLanguage } = method("async loadPlaybackOriginalLanguage(", {
+    AbortController,
+    normalizeTrackLanguageCode: String,
+    TmdbService: {
+      getOriginalLanguage: () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        })
+    }
+  });
+  let current = 1;
+  let refreshes = 0;
+  const ctx = {
+    buildPlaybackIdentityContext: () => ({ tmdbId: 32, itemType: "movie" }),
+    isActiveMountToken: (token) => token === current,
+    startupTrackPreferenceReady: true,
+    refreshTrackDialogs: () => refreshes++
+  };
+  const settings = { preferredAudioLanguage: "original" };
+  const stale = loadPlaybackOriginalLanguage.call(ctx, 1, settings);
+  current = 2;
+  answer("fr");
+  await stale;
+  assert.equal(ctx.contentLanguage, undefined);
+  ctx.originalAudioLookupPending = false;
+  const active = loadPlaybackOriginalLanguage.call(ctx, 2, settings);
+  answer("ja");
+  await active;
+  assert.equal(ctx.contentLanguage, "ja");
+  assert.equal(refreshes, 1);
+});
+
+test("interrupted Decode starts one recovery and carries the paused position into fallback", async () => {
+  let failRecovery;
+  const runtime = {
+    recover(position, options) {
+      assert.equal(position, 49);
+      assert.equal(options.paused, true);
+      return new Promise((_, reject) => {
+        failRecovery = reject;
+      });
+    }
+  };
+  const recovery = { url: "https://media.test/clip", position: 49, paused: true };
+  const { retryInterruptedPlayback } = method(
+    'retryInterruptedPlayback(sourceCandidate, cause = "stall", httpStatus = 0)',
+    {
+      PlayerSettingsStore: { get: () => ({}) },
+      PlayerController: {
+        clientRemux: runtime,
+        chooseRuntimeRecovery: ({ retried }) => ({ engine: retried ? "decode-fallback" : null })
+      },
+      console: { warn() {} }
+    }
+  );
+  let fallback = 0;
+  const ctx = {
+    retryInterruptedPlayback,
+    notePlaybackInterruption: () => recovery,
+    playbackRecovery: recovery,
+    isActiveMountToken: () => true,
+    updateLoadingVisibility() {},
+    schedulePlaybackStallGuard() {},
+    async fallbackFromDecodePlayback(_source, _token, options) {
+      assert.equal(options.recovery, recovery);
+      fallback++;
+      return true;
+    }
+  };
+  assert.equal(ctx.retryInterruptedPlayback({}, "network"), true);
+  const first = failRecovery;
+  assert.equal(ctx.retryInterruptedPlayback({}, "media"), true);
+  assert.equal(failRecovery, first);
+  assert.equal(fallback, 0);
+  failRecovery(Error("network"));
+  await new Promise(setImmediate);
+  assert.equal(fallback, 1);
+});
+
 test("seek maps the live window to absolute media time and uses the verified duration for films", () => {
   const video = { duration: Infinity, seekable: { length: 1, start: () => 40, end: () => 100 } };
   const getPlaybackTimeline = method("getPlaybackTimeline()", {
@@ -21,7 +129,13 @@ test("seek maps the live window to absolute media time and uses the verified dur
   const getPointer = method("getProgressPointerPosition(event, shell)", {
     clamp: (value, min, max) => Math.max(min, Math.min(max, value))
   }).getProgressPointerPosition;
-  const ctx = { getPlaybackTimeline, getPlaybackDurationSeconds: () => 0 };
+  const ctx = {
+    getPlaybackTimeline,
+    getPlaybackSeekableWindow: method("getPlaybackSeekableWindow()", {
+      PlayerController: { video }
+    }).getPlaybackSeekableWindow,
+    getPlaybackDurationSeconds: () => 0
+  };
   const shell = { getBoundingClientRect: () => ({ left: 10, width: 200 }) };
   assert.equal(getPointer.call(ctx, { clientX: 110 }, shell).seconds, 70);
   ctx.getPlaybackDurationSeconds = () => 160;
@@ -930,6 +1044,32 @@ test("addon selection suppresses a stale selected adaptive builtin track", () =>
   );
 });
 
+test("in-band captions remain available beside an HLS subtitle rendition", () => {
+  const captions = { kind: "captions", language: "en", mode: "showing" };
+  const hls = { lang: "en", name: "English subtitles" };
+  const run = method("getSubtitleEntries(tab = this.subtitleDialogTab)", {
+    PlayerController: {
+      getHlsSubtitleTracks: () => [hls],
+      getSelectedHlsSubtitleTrackIndex: () => 0
+    },
+    t: (_key, _options, fallback) => fallback,
+    formatSubtitleTrackDisplay: () => ({ label: "English", languageKey: "en" }),
+    isForcedSubtitleTrack: () => false
+  }).getSubtitleEntries;
+  const entries = run.call(
+    {
+      getTextTracks: () => [captions],
+      resolveBuiltInSubtitleBoundary: () => 1,
+      externalTrackNodes: [],
+      isCurrentSourceAdaptiveManifest: () => true,
+      isSubtitleOffEntrySelected: () => false
+    },
+    "builtIn"
+  );
+  assert.equal(entries.find((entry) => entry.track === captions)?.selected, true);
+  assert.equal(entries.find((entry) => entry.track === hls)?.selected, false);
+});
+
 test("a delayed volume rejection hides an unsupported slider; an accepted write keeps it", () => {
   const frames = [];
   const run = method("confirmDesktopVolumeWrite(video, volume)", {
@@ -1297,7 +1437,7 @@ test("rotated native subtitle overlay follows current cues, settings and local v
   }
 });
 
-test("manual subtitle menu separates native forced-only choices from full tracks without changing raw selection options", () => {
+test("manual subtitle menu keeps native forced and full tracks selectable", () => {
   const run = method("getSubtitleMenuOptionItems()", {
     Environment: { isBrowser: () => true },
     normalizeTrackLanguageCode: (value) => (value === "eng" ? "en" : value || "")
@@ -1320,11 +1460,11 @@ test("manual subtitle menu separates native forced-only choices from full tracks
     f2 = forced("f2", "eng");
   const raw = Object.freeze([full, f1, sdh, f2]);
   const ctx = { collectSubtitleOptionItems: () => raw };
-  assert.deepEqual(run.call(ctx), [full, sdh]);
+  assert.deepEqual(run.call(ctx), [full, f1, sdh, f2]);
   assert.equal(ctx.collectSubtitleOptionItems(), raw);
   assert.equal(raw.length, 4);
   f1.selected = true;
-  assert.deepEqual(run.call(ctx), [full, f1, sdh]);
+  assert.deepEqual(run.call(ctx), [full, f1, sdh, f2]);
   f1.selected = false;
   const standalone = forced("only-forced", "ja"),
     unknown = forced("unknown", "");
@@ -1346,7 +1486,7 @@ test("manual subtitle menu separates native forced-only choices from full tracks
     addon,
     hls
   ];
-  assert.deepEqual(run.call(ctx), [full, standalone, unknown, explicitForced, addon, hls]);
+  assert.deepEqual(run.call(ctx), [full, f1, standalone, unknown, explicitForced, addon, hls]);
   const tvRun = method("getSubtitleMenuOptionItems()", {
     Environment: { isBrowser: () => false }
   }).getSubtitleMenuOptionItems;
@@ -1380,7 +1520,7 @@ test("subtitle cards use the manual list while startup still receives all native
   ).getSubtitleOptionsForLanguage.call(ctx, "en");
   assert.deepEqual(
     cards.map((x) => x.entry.trackIndex),
-    [0, 2]
+    [0, 1, 2, 3]
   );
   assert.equal(ctx.collectSubtitleOptionItems().filter((x) => x.isForced).length, 2);
 });
@@ -1797,7 +1937,7 @@ test("audio transitions and seeks show a light indicator instead of the startup 
   error = false;
   ctx.playbackTransitionLightweight = false;
   ctx.hasPresentedPlaybackFrame = true;
-  ctx.seekLoading = true;
+  ctx.pendingUserSeek = { target: 90 };
   assert.equal(startup.call(ctx), false);
   assert.equal(buffering.call(ctx), true);
 });
@@ -1868,33 +2008,98 @@ test("header Back, Next and center buttons never enter video gesture handling", 
   assert.equal(run.call(ctx, { closest: () => null }, { clientY: 150 }), true);
 });
 
-test("seekbar retains the latest requested target until the real frame reaches it", () => {
+test("seekbar and timestamp return to playback after a paused seek without a seeked event", () => {
   const display = method(
     "getDisplayedPlaybackSeconds(current = this.getPlaybackCurrentSeconds())"
   ).getDisplayedPlaybackSeconds;
-  const ctx = { seekLoading: true, seekLoadingTargetSeconds: 90 };
+  const ctx = { pendingUserSeek: { target: 90 } };
   assert.equal(display.call(ctx, 15), 90);
-  ctx.seekLoadingTargetSeconds = 0;
+  ctx.pendingUserSeek.target = 0;
   assert.equal(display.call(ctx, 15), 0);
-  ctx.seekLoadingTargetSeconds = 120;
+  ctx.pendingUserSeek = { target: 120, baseline: 15, startedAt: 1000, playbackRate: 1 };
   assert.equal(display.call(ctx, 15), 120);
   let clears = 0;
-  const ready = method("completeSeekLoadingIfReady()", {
-    PlayerController: { isClientRemuxRestoring: () => false }
+  const ready = method("completeSeekLoadingIfReady(current = this.getPlaybackCurrentSeconds())", {
+    Date: { now: () => 2000 }
   }).completeSeekLoadingIfReady;
   Object.assign(ctx, {
     isStartupLoadingVisible: () => false,
     isPlaybackFrameReady: () => true,
+    isPlaybackSeekInProgress: () => false,
     getPlaybackCurrentSeconds: () => 15,
-    clearSeekLoading: () => ++clears
+    clearSeekLoading() {
+      this.pendingUserSeek = null;
+      return ++clears;
+    }
   });
   assert.equal(ready.call(ctx), false);
   assert.equal(clears, 0);
   ctx.getPlaybackCurrentSeconds = () => 120;
   ready.call(ctx);
   assert.equal(clears, 1);
-  ctx.seekLoading = false;
   assert.equal(display.call(ctx, 121), 121);
+});
+
+test("the latest seek ignores a stale frame and finishes when playback is already past the target", () => {
+  const ready = method("completeSeekLoadingIfReady(current = this.getPlaybackCurrentSeconds())", {
+    Date: { now: () => 4000 }
+  }).completeSeekLoadingIfReady;
+  let seeking = true;
+  const ctx = {
+    pendingUserSeek: { target: 45, baseline: 10, startedAt: 1000, playbackRate: 1 },
+    isStartupLoadingVisible: () => false,
+    isPlaybackFrameReady: () => true,
+    isPlaybackSeekInProgress: () => seeking,
+    clearSeekLoading({ hideBuffering }) {
+      assert.equal(hideBuffering, true);
+      this.pendingUserSeek = null;
+      return true;
+    }
+  };
+  assert.equal(ready.call(ctx, 45), false);
+  seeking = false;
+  assert.equal(ready.call(ctx, 180), false);
+  assert.equal(ready.call(ctx, 13), false);
+  assert.equal(ready.call(ctx, 46.25), true);
+  assert.equal(ctx.pendingUserSeek, null);
+});
+
+test("the playback stall guard observes a seek even without a waiting event", async () => {
+  let fire;
+  const schedule = method(
+    "schedulePlaybackStallGuard({ timeoutMs: timeoutOverrideMs = null } = {})",
+    {
+      setTimeout(callback) {
+        fire = callback;
+        return 1;
+      },
+      PlayerController: { getPlaybackReadyState: () => 2 }
+    }
+  ).schedulePlaybackStallGuard;
+  const seek = { target: 155 };
+  let ticks = 0;
+  const ctx = {
+    activePlaybackUrl: "fixture",
+    hasPresentedPlaybackFrame: true,
+    loadingVisible: false,
+    pendingUserSeek: seek,
+    isExternalFrameMode: () => false,
+    getPlaybackCurrentSeconds: () => 12,
+    isPlaybackSeekInProgress: () => false,
+    clearPlaybackStallGuard() {},
+    completeSeekLoadingIfReady: () => false,
+    updateUiTick() {
+      ticks++;
+    },
+    clearSeekLoading({ hideBuffering }) {
+      assert.equal(hideBuffering, true);
+      this.pendingUserSeek = null;
+    }
+  };
+  schedule.call(ctx, { timeoutMs: 1 });
+  await fire();
+  assert.equal(ctx.pendingUserSeek, null);
+  assert.equal(ticks, 1);
 });
 test("a playback error prevents a delayed pause screen from reopening", () => {
   const canShow = method("canShowPauseOverlay()", {

@@ -70,6 +70,11 @@ export function createPlaybackMetrics(mode, read, { now = Date.now, log = consol
         sourceRamMiB: metricMiB(network.sourceCacheRamBytes),
         sourceAheadMiB: metricMiB(network.sourceCacheAheadBytes),
         sourcePrefetchMiB: metricMiB(network.sourcePrefetchBytes),
+        sourcePrefetchRequestMiB: metricMiB(network.sourcePrefetchRequestBytes),
+        sourcePrefetchWaitingForCache: network.sourcePrefetchCacheWait ?? null,
+        sourcePrefetchMiBPerS: metricMiB(network.sourcePrefetchBytesPerSecond),
+        estimatedSourceMiBPerS:
+          network.sourceDurationS > 0 ? metricMiB(network.size / network.sourceDurationS) : null,
         sourcePrefetchUsedMiB: metricMiB(network.sourcePrefetchHitBytes),
         sourcePrefetchInFlight: network.sourcePrefetchInFlight ?? null,
         cachedAheadS: metricSeconds(network.cachedAheadS),
@@ -77,12 +82,16 @@ export function createPlaybackMetrics(mode, read, { now = Date.now, log = consol
           ? [metricMiB(network.lastCompletedRangeStart), metricMiB(network.lastCompletedRangeEnd)]
           : null,
         pending: network.rangeRequestsInFlight ?? null,
+        rangeAttempts: network.rangeAttempts ?? null,
+        maxRangeMiB: metricMiB(network.maxNetworkRangeBytes),
         pendingRangeMs: network.rangeBusySinceMs == null ? null : at - network.rangeBusySinceMs,
         step: network.rangeStep ?? null,
+        lastFailure: network.rangeLastFailure ?? null,
         lastHttp: network.lastRangeStatus || null,
         lastHeadersMs: network.lastRangeHeadersMs ?? null,
         lastBodyMs: network.lastRangeBodyMs ?? null,
         retries: network.rangeNetworkRetries ?? null,
+        http400Retries: network.rangeHttp400Retries ?? 0,
         ...network.sourceHttp
       },
       processing: {

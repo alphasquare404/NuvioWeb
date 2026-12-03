@@ -376,6 +376,7 @@ async function transcodeToContainer({
           ),
           language,
           codec,
+          disposition: await track.getDisposition().catch(() => null),
           channels: await track.getNumberOfChannels(),
           sampleRate: await track.getSampleRate(),
           supported: Boolean(

@@ -16,7 +16,9 @@ import { assetBuildId, versionAssetUrls } from "./assetVersions.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
-const distDir = path.join(rootDir, "dist");
+const distDir = process.argv.includes("--preview-stage")
+  ? path.join(rootDir, ".cache", "preview-stage")
+  : path.join(rootDir, "dist");
 let remuxAssetId = "dev";
 let pluginWorkerPath = "";
 const requireConfiguredRuntimeEnv = /^(1|true|yes|on)$/i.test(
@@ -552,6 +554,133 @@ async function buildBrowserServiceWorker() {
   console.log(`service worker cache: nuvio-app-shell-${cacheId}`);
 }
 
+async function buildRemuxRuntime(outputDir) {
+  // Immutable directory binds the lazy runtime and both workers to one build.
+  const remuxSourceDir = path.join(rootDir, "js/core/player/clientRemux");
+  const remuxSources = (await readdir(remuxSourceDir))
+    .filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"))
+    .sort();
+  const softwareVideoDir = path.join(rootDir, "vendor/browser-video-decoder");
+  const softwareVideoAssets = ["software-video.js", "software-video.wasm"];
+  const remuxContents = await Promise.all(
+    remuxSources.map((name) => readFile(path.join(remuxSourceDir, name)))
+  );
+  const remuxAssetId = assetBuildId(
+    Buffer.concat([
+      ...remuxContents,
+      ...(await Promise.all(
+        softwareVideoAssets.map((name) => readFile(path.join(softwareVideoDir, name)))
+      )),
+      await readFile(path.join(rootDir, "scripts/remuxLibraryPolicy.mjs")),
+      await readFile(path.join(rootDir, "package-lock.json"))
+    ])
+  );
+  const remuxDir = path.join(outputDir, remuxAssetId);
+  await mkdir(remuxDir, { recursive: true });
+  for (const [entry, outfile, format] of [
+    ["clientRuntime.mjs", "client-runtime.js", "esm"],
+    ["cacheWorker.mjs", "cache-worker.js", "esm"],
+    ["decodeRuntime.mjs", "decode-runtime.js", "esm"],
+    ["subtitleWorker.mjs", "subtitle-worker.js", "iife"]
+  ]) {
+    await build({
+      entryPoints: [path.join(remuxSourceDir, entry)],
+      entryNames: outfile.replace(/\.js$/, ""),
+      outdir: remuxDir,
+      bundle: true,
+      minify: true,
+      format,
+      splitting: entry === "cacheWorker.mjs" || entry === "decodeRuntime.mjs",
+      target: ["safari15", "chrome80"],
+      define: { __NUVIO_REMUX_ASSET_ID__: JSON.stringify(remuxAssetId) },
+      plugins: [
+        remuxLibraryPolicy({
+          onModifiedSource: (contents) =>
+            writeFile(path.join(remuxDir, "mediabunny-matroska-demuxer.source.js"), contents)
+        })
+      ]
+    });
+  }
+  await cp(
+    path.join(rootDir, "node_modules/mediabunny/LICENSE"),
+    path.join(remuxDir, "mediabunny.LICENSE")
+  );
+
+  for (const extension of ["ac3", "dts", "truehd", "aac-encoder", "prores"]) {
+    for (const [file, suffix] of [
+      ["LICENSE", "LICENSE"],
+      ["README.md", "NOTICE.md"]
+    ]) {
+      await cp(
+        path.join(rootDir, "node_modules/@mediabunny", extension, file),
+        path.join(remuxDir, "mediabunny-" + extension + "." + suffix)
+      );
+    }
+  }
+
+  for (const name of [...softwareVideoAssets, "FFmpeg.LICENSE", "dav1d.LICENSE", "README.md"]) {
+    await cp(
+      path.join(softwareVideoDir, name),
+      path.join(remuxDir, name === "README.md" ? "software-video.NOTICE.md" : name)
+    );
+  }
+  const softwareVideoSources = path.join(remuxDir, "software-video-source");
+  await mkdir(softwareVideoSources, { recursive: true });
+  for (const name of ["decoder.c", "build.sh", "emscripten.ini"]) {
+    await cp(path.join(softwareVideoDir, name), path.join(softwareVideoSources, name));
+  }
+  const libavAudio = path.join(rootDir, "node_modules/@libav.js/variant-obsolete/dist");
+  await Promise.all([
+    cp(
+      path.join(rootDir, "docs/browser-audio-wasm-NOTICE.txt"),
+      path.join(remuxDir, "browser-audio-wasm-NOTICE.txt")
+    ),
+    cp(
+      path.join(rootDir, "docs/browser-audio-wasm-LGPL-2.1.txt"),
+      path.join(remuxDir, "browser-audio-wasm-LGPL-2.1.txt")
+    ),
+    cp(
+      path.join(rootDir, "docs/ffprobe-wasm-COPYING.txt"),
+      path.join(remuxDir, "browser-audio-wasm-GPL-2.0.txt")
+    ),
+    cp(
+      path.join(libavAudio, "libav-6.10.9.0-obsolete.wasm.mjs"),
+      path.join(remuxDir, "libav-audio-factory.js")
+    ),
+    cp(
+      path.join(libavAudio, "libav-6.10.9.0-obsolete.wasm.wasm"),
+      path.join(remuxDir, "libav-audio.wasm")
+    ),
+    cp(
+      path.join(rootDir, "node_modules/@wasm-audio-decoders/aac/README.md"),
+      path.join(remuxDir, "aac-decoder.README.md")
+    )
+  ]);
+  return remuxAssetId;
+}
+
+async function buildStreamTest() {
+  const sourceDir = path.join(rootDir, "tools", "stream-test");
+  const outputDir = path.join(rootDir, ".cache", "stream-test");
+  const runtimeVersion = await buildRemuxRuntime(path.join(outputDir, "runtime"));
+  const [html, script, css] = await Promise.all(
+    ["index.html", "page.js", "page.css"].map((name) => readFile(path.join(sourceDir, name)))
+  );
+  const pageVersion = assetBuildId(Buffer.concat([script, css]));
+  await Promise.all([
+    writeFile(path.join(outputDir, "page-" + pageVersion + ".js"), script),
+    writeFile(path.join(outputDir, "page-" + pageVersion + ".css"), css)
+  ]);
+  await writeFile(
+    path.join(outputDir, "index.html"),
+    html
+      .toString()
+      .replaceAll("__RUNTIME_VERSION__", runtimeVersion)
+      .replaceAll("__PAGE_VERSION__", pageVersion)
+  );
+  console.log("Stream test built. Run npm run serve:stream-test to open it.");
+}
+
 async function runBuild() {
   try {
     console.log("cleaning dist directory...");
@@ -635,107 +764,7 @@ async function runBuild() {
       })
     ]);
 
-    // Immutable directory binds the lazy runtime and both workers to one build.
-    const remuxSourceDir = path.join(rootDir, "js/core/player/clientRemux");
-    const remuxSources = (await readdir(remuxSourceDir))
-      .filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"))
-      .sort();
-    const softwareVideoDir = path.join(rootDir, "vendor/browser-video-decoder");
-    const softwareVideoAssets = ["software-video.js", "software-video.wasm"];
-    const remuxContents = await Promise.all(
-      remuxSources.map((name) => readFile(path.join(remuxSourceDir, name)))
-    );
-    remuxAssetId = assetBuildId(
-      Buffer.concat([
-        ...remuxContents,
-        ...(await Promise.all(
-          softwareVideoAssets.map((name) => readFile(path.join(softwareVideoDir, name)))
-        )),
-        await readFile(path.join(rootDir, "scripts/remuxLibraryPolicy.mjs")),
-        await readFile(path.join(rootDir, "package-lock.json"))
-      ])
-    );
-    const remuxDir = path.join(distDir, "assets/libs/remux", remuxAssetId);
-    await mkdir(remuxDir, { recursive: true });
-    for (const [entry, outfile, format] of [
-      ["clientRuntime.mjs", "client-runtime.js", "esm"],
-      ["cacheWorker.mjs", "cache-worker.js", "esm"],
-      ["decodeRuntime.mjs", "decode-runtime.js", "esm"],
-      ["subtitleWorker.mjs", "subtitle-worker.js", "iife"]
-    ]) {
-      await build({
-        entryPoints: [path.join(remuxSourceDir, entry)],
-        entryNames: outfile.replace(/\.js$/, ""),
-        outdir: remuxDir,
-        bundle: true,
-        minify: true,
-        format,
-        splitting: entry === "cacheWorker.mjs" || entry === "decodeRuntime.mjs",
-        target: ["safari15", "chrome80"],
-        define: { __NUVIO_REMUX_ASSET_ID__: JSON.stringify(remuxAssetId) },
-        plugins: [
-          remuxLibraryPolicy({
-            onModifiedSource: (contents) =>
-              writeFile(path.join(remuxDir, "mediabunny-matroska-demuxer.source.js"), contents)
-          })
-        ]
-      });
-    }
-    await cp(
-      path.join(rootDir, "node_modules/mediabunny/LICENSE"),
-      path.join(remuxDir, "mediabunny.LICENSE")
-    );
-
-    for (const extension of ["ac3", "dts", "truehd", "aac-encoder", "prores"]) {
-      for (const [file, suffix] of [
-        ["LICENSE", "LICENSE"],
-        ["README.md", "NOTICE.md"]
-      ]) {
-        await cp(
-          path.join(rootDir, "node_modules/@mediabunny", extension, file),
-          path.join(remuxDir, "mediabunny-" + extension + "." + suffix)
-        );
-      }
-    }
-
-    for (const name of [...softwareVideoAssets, "FFmpeg.LICENSE", "dav1d.LICENSE", "README.md"]) {
-      await cp(
-        path.join(softwareVideoDir, name),
-        path.join(remuxDir, name === "README.md" ? "software-video.NOTICE.md" : name)
-      );
-    }
-    const softwareVideoSources = path.join(remuxDir, "software-video-source");
-    await mkdir(softwareVideoSources);
-    for (const name of ["decoder.c", "build.sh", "emscripten.ini"]) {
-      await cp(path.join(softwareVideoDir, name), path.join(softwareVideoSources, name));
-    }
-    const libavAudio = path.join(rootDir, "node_modules/@libav.js/variant-obsolete/dist");
-    await Promise.all([
-      cp(
-        path.join(rootDir, "docs/browser-audio-wasm-NOTICE.txt"),
-        path.join(remuxDir, "browser-audio-wasm-NOTICE.txt")
-      ),
-      cp(
-        path.join(rootDir, "docs/browser-audio-wasm-LGPL-2.1.txt"),
-        path.join(remuxDir, "browser-audio-wasm-LGPL-2.1.txt")
-      ),
-      cp(
-        path.join(rootDir, "docs/ffprobe-wasm-COPYING.txt"),
-        path.join(remuxDir, "browser-audio-wasm-GPL-2.0.txt")
-      ),
-      cp(
-        path.join(libavAudio, "libav-6.10.9.0-obsolete.wasm.mjs"),
-        path.join(remuxDir, "libav-audio-factory.js")
-      ),
-      cp(
-        path.join(libavAudio, "libav-6.10.9.0-obsolete.wasm.wasm"),
-        path.join(remuxDir, "libav-audio.wasm")
-      ),
-      cp(
-        path.join(rootDir, "node_modules/@wasm-audio-decoders/aac/README.md"),
-        path.join(remuxDir, "aac-decoder.README.md")
-      )
-    ]);
+    remuxAssetId = await buildRemuxRuntime(path.join(distDir, "assets/libs/remux"));
 
     // js bundle processing (final step to ensure all transformations are applied correctly and we end up with a single, minified bundle file)
     await buildPluginWorker();
@@ -778,4 +807,5 @@ async function runBuild() {
   }
 }
 
-runBuild();
+if (process.argv.includes("--stream-test")) await buildStreamTest();
+else await runBuild();

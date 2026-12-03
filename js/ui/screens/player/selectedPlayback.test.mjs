@@ -456,6 +456,23 @@ test("autoplay skips disallowed addons, tries identities once, then opens the pi
   assert.equal(h.navigations[0][1].manualSelection, true);
   assert.match(h.navigations[0][1].playbackFailureMessage, /permitted streams/);
 });
+test("interrupted autoplay retries allowed sources at the same position and stays in player on exhaustion", async () => {
+  const { ctx, navigations, plays } = retry();
+  const errors = [];
+  ctx.activePlaybackUrl = "https://example.test/current";
+  ctx.showStartupError = (message, failure) => errors.push([message, failure]);
+  ctx.interruptedPlaybackRestore = { timeSeconds: 1450, paused: false };
+  await ctx.advanceAfterSelectedSourceFailure("stalled");
+  assert.deepEqual(plays, ["second"]);
+  assert.equal(ctx.pendingPlaybackRestore.timeSeconds, 1450);
+  await ctx.advanceAfterSelectedSourceFailure("could not open", {
+    playbackUrl: "https://example.test/replacement"
+  });
+  assert.deepEqual(plays, ["second"]);
+  assert.equal(navigations.length, 0);
+  assert.equal(errors[0][1].sourceAlternativesExhausted, true);
+  assert.equal(ctx.activePlaybackUrl, "https://example.test/replacement");
+});
 test("manual failure returns to the list with a notice and never tries another stream", async () => {
   const h = retry({ automatic: false });
   await h.ctx.advanceAfterSelectedSourceFailure("Audio conversion unavailable");
