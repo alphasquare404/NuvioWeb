@@ -30,7 +30,6 @@ export function createClientRemux({
   version,
   cacheMaxMiB = MAX_CACHE_BYTES / 1024 ** 2,
   sourcePrefetchPages = "adaptive",
-  preferClassicMediaSource = false,
   memoryStaging = false,
   transcode = false,
   adaptiveKind = null,
@@ -48,10 +47,7 @@ export function createClientRemux({
 }) {
   const DefaultSource = globalThis.ManagedMediaSource || globalThis.MediaSource;
   const useMemoryStaging = memoryStaging && !transcode;
-  const ClassicSource = classicRemuxMediaSource({
-    transcode,
-    allowOnOtherHosts: preferClassicMediaSource
-  });
+  const ClassicSource = classicRemuxMediaSource({ transcode });
   const sourceHttp = createSourceHttpMetrics();
   let useClassic = Boolean(ClassicSource);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
