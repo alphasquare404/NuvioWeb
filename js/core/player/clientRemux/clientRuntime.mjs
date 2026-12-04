@@ -1252,16 +1252,27 @@ export function createClientRemux({
       isTimeBuffered(video, target)
     ) {
       const controller = new AbortController();
-      const seek = { controller, done: waitForBufferedSeek(video, target, controller.signal) };
+      const applySeek = (time) => {
+        subtitles.seek(time);
+        current.seekRecovery.noteInternalSeek(time);
+        video.currentTime = time;
+      };
+      const seek = {
+        controller,
+        done: waitForBufferedSeek(
+          video,
+          target,
+          controller.signal,
+          current.classic ? applySeek : undefined
+        )
+      };
       current.bufferedSeek = seek;
       try {
-        subtitles.seek(target);
-        current.seekRecovery.noteInternalSeek(target);
         latest.seekPath = "buffer";
         latest.requested = target;
         latest.cacheMissReason = null;
         if (desiredPaused && !video.paused) video.pause();
-        video.currentTime = target;
+        applySeek(target);
         video.playbackRate = playbackRate;
         current.reportMetrics("seek", target);
         const ready = await seek.done;
@@ -1270,6 +1281,8 @@ export function createClientRemux({
           if (globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true) {
             console.warn("[ClientRemux] buffered seek reopening", {
               target,
+              currentTime: video.currentTime,
+              seeking: video.seeking,
               readyState: video.readyState,
               bufferedAheadS: ahead(target)
             });

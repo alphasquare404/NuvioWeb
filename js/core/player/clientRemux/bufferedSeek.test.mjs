@@ -187,6 +187,42 @@ test("a buffered seek can settle while the next fragment is waiting for space", 
   }
 });
 
+test("a stalled third seek retries inside the existing Safari buffer", async (t) => {
+  const { player, video, starts, errors, fillBuffer } = createRemuxFixture(t);
+  try {
+    await fillBuffer();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+
+    for (const target of [10, 20]) {
+      const seek = player.seek(target);
+      video.finishSeek();
+      await seek;
+      assert.equal(video.currentTime, target);
+    }
+
+    const seek = player.seek(30);
+    // Safari can show the target frame and report enough data while its seek is still pending.
+    video.readyState = 4;
+    assert.equal(video.seeking, true);
+    await Promise.resolve();
+    // The seek flag can clear without a completion event or playback advancing.
+    video.seeking = false;
+    t.mock.timers.tick(750);
+
+    assert.ok(video.currentTime > 30 && video.currentTime < 30.1);
+    video.finishSeek();
+    await seek;
+    t.mock.timers.tick(3000);
+
+    assert.equal(player.snapshot().seekPath, "buffer");
+    assert.equal(starts.length, 1);
+    assert.equal(video.paused, false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await player.dispose();
+  }
+});
+
 test("a buffered seek that cannot settle reopens the same source at the requested position", async (t) => {
   const { player, video, url, starts, errors, fillBuffer } = createRemuxFixture(t);
   try {
@@ -205,6 +241,31 @@ test("a buffered seek that cannot settle reopens the same source at the requeste
     assert.equal(player.snapshot().sourceRestartReason, "buffered-seek-timeout");
     assert.equal(video.paused, true);
     assert.deepEqual(errors, []);
+  } finally {
+    await player.dispose();
+  }
+});
+
+test("the Safari retry stays on the original side of a buffer gap", async (t) => {
+  const { player, video, starts, fillBuffer } = createRemuxFixture(t);
+  try {
+    await fillBuffer();
+    player.pause();
+    video.buffered = {
+      length: 2,
+      start: (i) => [0, 20.04][i],
+      end: (i) => [20.02, 140][i]
+    };
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+
+    const seek = player.seek(19.99);
+    t.mock.timers.tick(750);
+    assert.ok(video.currentTime >= 19.9 && video.currentTime < 19.99);
+    video.finishSeek(2);
+    await seek;
+
+    assert.equal(starts.length, 1);
+    assert.equal(video.paused, true);
   } finally {
     await player.dispose();
   }
