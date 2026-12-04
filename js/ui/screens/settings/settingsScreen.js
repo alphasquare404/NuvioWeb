@@ -8213,6 +8213,11 @@ export const SettingsScreen = {
         subtitleStyle: { ...current.subtitleStyle, ...partial }
       });
     };
+    this.actionMap.set("playback:subtitleAutoSync", () =>
+      updateSubtitleStyle({
+        autoSyncEnabled: PlayerSettingsStore.get().subtitleStyle?.autoSyncEnabled !== true
+      })
+    );
     this.actionMap.set("playback:subtitleSize", () => {
       this.openOptionDialog({
         title: t("settings.playback.subtitleSize.title", {}, "Subtitle size"),
@@ -9071,6 +9076,16 @@ export const SettingsScreen = {
           checked: Boolean(model.player.subtitleStyle?.showOnlyPreferredLanguages)
         })}
         ${this.renderActionRow({ focusKey: "playback:subtitleStartupMode", title: t("sub_startup_mode_title", {}, "Subtitle startup mode"), subtitle: t("sub_startup_mode_all_desc", {}, "Choose how addon subtitles are loaded at startup"), value: t(model.player.addonSubtitleStartupMode === "FAST_STARTUP" ? "sub_startup_mode_fast" : model.player.addonSubtitleStartupMode === "PREFERRED_ONLY" ? "sub_startup_mode_preferred" : "sub_startup_mode_all") })}
+        ${this.renderToggleRow({
+          focusKey: "playback:subtitleAutoSync",
+          title: t("subtitle_auto_sync_title", {}, "Subtitle AutoSync"),
+          subtitle: t(
+            "subtitle_auto_sync_description",
+            {},
+            "Align add-on subtitles with embedded text subtitles when available."
+          ),
+          checked: model.player.subtitleStyle?.autoSyncEnabled === true
+        })}
         ${this.renderActionRow({
           focusKey: "playback:subtitleSize",
           title: t("settings.playback.subtitleSize.title", {}, "Subtitle size"),

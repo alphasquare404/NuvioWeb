@@ -434,6 +434,11 @@ export class MkvTextSubtitles {
     }
     return cached;
   }
+  async timeline(trackId, signal) {
+    if (!this.initialized) throw Error("subtitle-not-open");
+    this.readStart = this.stats.bytes || 0;
+    return this.cueIndex.timeline(trackId, signal);
+  }
   async window(trackId, time, { ahead = 25, behind = 2, signal } = {}) {
     signal?.throwIfAborted();
     if (!this.initialized) throw Error("subtitle-not-open");

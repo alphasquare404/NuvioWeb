@@ -35,7 +35,8 @@ export function createEmbeddedSubtitles({
     stats = {},
     revision = 0,
     preparation = null,
-    prepared = null;
+    prepared = null,
+    timelineRequest = null;
   const track = () => node?.track;
   function notify() {
     onStatus({ subtitle: snapshot() });
@@ -49,6 +50,7 @@ export function createEmbeddedSubtitles({
     clearSubtitleCues(track());
   }
   function dispose() {
+    finishTimeline(null);
     cancelPreparation();
     prepared = null;
     sourceAbort?.abort();
@@ -85,6 +87,7 @@ export function createEmbeddedSubtitles({
     if (!worker || !candidate?.supported || selected !== null) return Promise.resolve(false);
     if (preparedAtCurrentTime(candidate.id)) return Promise.resolve(true);
     if (preparation?.id === candidate.id) return preparation.promise;
+    finishTimeline(null);
     cancelPreparation();
     prepared = null;
     request++;
@@ -101,6 +104,43 @@ export function createEmbeddedSubtitles({
       time: Math.max(0, getTime() - delay)
     });
     return promise;
+  }
+  function finishTimeline(value, { cancel = false } = {}) {
+    const current = timelineRequest;
+    if (!current) return;
+    timelineRequest = null;
+    current.signal?.removeEventListener("abort", current.abort);
+    if (cancel && current.sent) {
+      request++;
+      worker?.postMessage({ type: "cancel", sourceId, requestId: request });
+    }
+    current.resolve(value);
+  }
+  function beginTimeline() {
+    const current = timelineRequest;
+    if (!current || current.sent || state === "opening") return;
+    const trackId = current.chooseTrack(list.filter((track) => track.supported));
+    if (!list.some((track) => track.supported && track.id === trackId)) {
+      finishTimeline(null);
+      return;
+    }
+    current.trackId = trackId;
+    current.sent = true;
+    worker.postMessage({ type: "timeline", sourceId, requestId: ++request, trackId });
+  }
+  // A reference is read while an add-on is active. Built-in playback and
+  // preparation always take priority on this serial subtitle transport.
+  function readTimeline(chooseTrack, signal) {
+    if (!worker || selected !== null || preparation || state === "error" || signal?.aborted) {
+      return Promise.resolve(null);
+    }
+    finishTimeline(null, { cancel: true });
+    return new Promise((resolve) => {
+      const abort = () => finishTimeline(null, { cancel: true });
+      timelineRequest = { chooseTrack, signal, resolve, abort, sent: false, trackId: null };
+      signal?.addEventListener("abort", abort, { once: true });
+      beginTimeline();
+    });
   }
   function showWindow(result) {
     if (selected === null) return;
@@ -152,6 +192,7 @@ export function createEmbeddedSubtitles({
   }
   function select(id) {
     const candidate = list.find((t) => String(t.id) === String(id));
+    finishTimeline(null, { cancel: true });
     cancelPreparation();
     if (!candidate && selected === null && (id === null || id === -1 || id === "off")) return true;
     if (id !== null && id !== -1 && id !== "off" && !candidate?.supported) return false;
@@ -223,9 +264,19 @@ export function createEmbeddedSubtitles({
         state = "ready";
         onTracks();
         notify();
+        beginTimeline();
         return;
       }
       if (data.requestId !== undefined && data.requestId !== request) return;
+      if (timelineRequest?.sent && data.type === "timeline") {
+        finishTimeline({ trackId: timelineRequest.trackId, cues: data.result });
+        return;
+      }
+      if (timelineRequest && data.type === "error") {
+        const referenceFailed = timelineRequest.sent && data.requestId !== undefined;
+        finishTimeline(null);
+        if (referenceFailed) return;
+      }
       if (preparation && (data.type === "window" || data.type === "error")) {
         const current = preparation;
         preparation = null;
@@ -244,6 +295,7 @@ export function createEmbeddedSubtitles({
       }
     };
     worker.onerror = () => {
+      finishTimeline(null);
       cancelPreparation();
       pending = false;
       state = "error";
@@ -273,6 +325,7 @@ export function createEmbeddedSubtitles({
     },
     select,
     prepare,
+    readTimeline,
     tracks: () => list.map((t) => ({ ...t, selected: t.id === selected })),
     setDelay(value) {
       if (delay !== value) {

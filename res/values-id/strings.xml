@@ -1345,6 +1345,15 @@
     <string name="subtitle_timing_select_addon_first">Pilih trek subtitle addon terlebih dahulu.</string>
     <string name="subtitle_auto_sync_select_addon_track">Pilih trek subtitle addon untuk menggunakan Sinkronisasi Otomatis.</string>
     <string name="subtitle_auto_sync_applied">Sinkronisasi diterapkan: %1$s</string>
+    <string name="subtitle_auto_sync_title">Sinkronisasi Otomatis Subtitle</string>
+    <string name="subtitle_auto_sync_description">Selaraskan subtitle add-on dengan subtitle teks bawaan jika tersedia.</string>
+    <string name="subtitle_auto_sync_running">Menyinkronkan subtitle…</string>
+    <string name="subtitle_auto_sync_synced">Subtitle berhasil disinkronkan</string>
+    <string name="subtitle_auto_sync_not_needed">Subtitle sudah sinkron</string>
+    <string name="subtitle_auto_sync_not_applied">Subtitle tidak disinkronkan · {{reason}}</string>
+    <string name="subtitle_auto_sync_no_reference">Tidak ada subtitle bawaan sebagai acuan</string>
+    <string name="subtitle_auto_sync_no_match">Tidak menemukan kecocokan waktu</string>
+    <string name="subtitle_auto_sync_failed">Sinkronisasi otomatis tidak tersedia</string>
     <string name="subtitle_timing_loading">Memuat baris subtitle…</string>
     <string name="subtitle_timing_no_lines_found">Tidak ada baris subtitle ditemukan di sekitar momen ini.</string>
     <string name="subtitle_timing_press_back_cancel">Tekan Kembali untuk membatalkan</string>

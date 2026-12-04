@@ -781,7 +781,9 @@ test("track popover height stops below Back and above the toolbar", () => {
 });
 
 test("native cue delay follows demuxer timing updates without accumulating its own offset", () => {
-  const run = method("applySubtitleCueDelay(cue, snapshot, delayMs = 0)").applySubtitleCueDelay;
+  const run = method(
+    "applySubtitleCueDelay(cue, snapshot, delayMs = 0, alignment = null)"
+  ).applySubtitleCueDelay;
   const cue = { startTime: 2, endTime: 5 };
   const snapshot = { startTime: 2, endTime: 5, appliedStartTime: 2, appliedEndTime: 5 };
   run(cue, snapshot, 1000);
@@ -1044,11 +1046,9 @@ test("zero subtitle delay does not rewrite native cue timing on every cuechange"
     }
   };
   const snapshot = { startTime: 2, endTime: 5, appliedStartTime: 2, appliedEndTime: 5 };
-  method("applySubtitleCueDelay(cue, snapshot, delayMs = 0)").applySubtitleCueDelay(
-    cue,
-    snapshot,
-    0
-  );
+  method(
+    "applySubtitleCueDelay(cue, snapshot, delayMs = 0, alignment = null)"
+  ).applySubtitleCueDelay(cue, snapshot, 0);
   assert.equal(writes, 0);
 });
 
@@ -1738,7 +1738,7 @@ test("general native subtitle presentation preserves requested delay and restore
     subtitleDelayMs: 2000
   };
   ctx.applySubtitleCueDelay = method(
-    "applySubtitleCueDelay(cue, snapshot, delayMs = 0)"
+    "applySubtitleCueDelay(cue, snapshot, delayMs = 0, alignment = null)"
   ).applySubtitleCueDelay;
   const run = method("syncSubtitleCueStylesForTrack(track)", {
     normalizeSubtitleVerticalOffset: (x) => x || 0

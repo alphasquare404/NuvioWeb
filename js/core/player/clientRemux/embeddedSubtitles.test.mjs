@@ -86,6 +86,35 @@ test("a seek outside the prepared window prevents automatic handoff", async () =
   }
 });
 
+test("a timing reference never renders built-in cues and can be interrupted by track selection", async () => {
+  const f = preparationFixture();
+  try {
+    const timeline = f.reader.readTimeline((tracks) => tracks[0].id);
+    const request = f.messages.at(-1);
+    assert.equal(request.type, "timeline");
+    const referenceCues = [{ startMs: 1900, durationMs: 1000 }];
+    await f.receive({ type: "timeline", requestId: request.requestId, result: referenceCues });
+    assert.deepEqual(await timeline, { trackId: 3, cues: referenceCues });
+    assert.deepEqual(f.rendered, []);
+
+    const interrupted = f.reader.readTimeline((tracks) => tracks[0].id);
+    const interruptedRequest = f.messages.at(-1);
+    f.reader.select(3);
+    const windowRequest = f.messages.at(-1);
+    assert.equal(windowRequest.type, "window");
+    assert.equal(await interrupted, null);
+    await f.receive({
+      type: "timeline",
+      requestId: interruptedRequest.requestId,
+      result: referenceCues
+    });
+    await f.receive({ type: "window", requestId: windowRequest.requestId, result: f.window });
+    assert.equal(f.rendered.at(-1)[0].text, "Ready");
+  } finally {
+    f.reader.destroy();
+  }
+});
+
 test("subtitle worker can resolve a source and keeps stale cues cleared after None", async () => {
   const messages = [];
   const cues = [];

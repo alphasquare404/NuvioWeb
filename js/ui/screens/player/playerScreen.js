@@ -53,6 +53,12 @@ import {
   mergeRelayRenditionTracks
 } from "../../../core/player/relayTracks.js";
 import { createEmbeddedSubtitles } from "../../../core/player/clientRemux/embeddedSubtitles.mjs";
+import {
+  chooseSubtitleAutoSyncReference,
+  matchSubtitleAutoSync,
+  SUBTITLE_AUTO_SYNC_MIN_CUES,
+  SUBTITLE_AUTO_SYNC_TOLERANCE_MS
+} from "../../../core/player/subtitleAutoSync.js";
 import { secureMediaUrl } from "../../../core/streams/secureMediaUrl.js";
 
 import {
@@ -3743,7 +3749,7 @@ export const PlayerScreen = {
     const probeUrl = String(url || "")
       .trim()
       .toLowerCase();
-    if (probeUrl.includes(".mkv")) {
+    if (probeUrl.includes(".mkv") || probeUrl.includes(".webm")) {
       return true;
     }
     const sourceType = this.resolvePlaybackMediaSourceType(streamCandidate);
@@ -3754,7 +3760,7 @@ export const PlayerScreen = {
             .toLowerCase()
             .split(";")[0]
             .trim();
-    return normalizedSourceType === "video/x-matroska";
+    return normalizedSourceType === "video/x-matroska" || normalizedSourceType === "video/webm";
   },
 
   getUnavailableTrackMessage(kind = "audio") {
@@ -4170,7 +4176,7 @@ export const PlayerScreen = {
     return { audioTracks: [], subtitleTracks: [], variants: [] };
   },
 
-  loadDirectSubtitleData({ confirmedMkv = false } = {}) {
+  loadDirectSubtitleData({ confirmedMkv = false, referenceOnly = false } = {}) {
     const url = this.activePlaybackUrl;
     const video = PlayerController.video;
     const candidate = this.getCurrentStreamCandidate();
@@ -4194,9 +4200,9 @@ export const PlayerScreen = {
     const nativeSubtitles = this.getTextTracks().some(
       (track) => !addonTracks.has(track) && ["subtitles", "captions", "forced"].includes(track.kind)
     );
-    if (!nativeSubtitles && !this.relayTextSubtitles) {
+    if (referenceOnly || (!nativeSubtitles && !this.relayTextSubtitles)) {
       const { assetBase, version } = clientRemuxAssets();
-      this.relayTextSubtitles = createEmbeddedSubtitles({
+      const reader = createEmbeddedSubtitles({
         video,
         assetBase,
         version,
@@ -4216,17 +4222,21 @@ export const PlayerScreen = {
         },
         getTime: () => this.getPlaybackCurrentSeconds(),
         onTracks: () => {
-          if (active()) this.refreshTrackDialogs();
+          if (!referenceOnly && active()) this.refreshTrackDialogs();
         },
         onStatus: () => {
-          if (active()) this.refreshTrackDialogs();
+          if (!referenceOnly && active()) this.refreshTrackDialogs();
         },
         onCues: () => {
-          if (active()) this.refreshSubtitleCueStyles();
+          if (!referenceOnly && active()) this.refreshSubtitleCueStyles();
         }
       });
-      this.relayTextSubtitles.setDelay(Number(this.subtitleDelayMs || 0) / 1000);
-      this.relayTextSubtitles.setSource(url);
+      if (!referenceOnly) {
+        this.relayTextSubtitles = reader;
+        reader.setDelay(Number(this.subtitleDelayMs || 0) / 1000);
+      }
+      reader.setSource(url);
+      return reader;
     }
   },
 
@@ -9920,20 +9930,21 @@ export const PlayerScreen = {
     return snapshot;
   },
 
-  applySubtitleCueDelay(cue, snapshot, delayMs = 0) {
+  applySubtitleCueDelay(cue, snapshot, delayMs = 0, alignment = null) {
     if (!cue || !snapshot) {
       return;
     }
     if (cue.startTime !== snapshot.appliedStartTime) snapshot.startTime = cue.startTime;
     if (cue.endTime !== snapshot.appliedEndTime) snapshot.endTime = cue.endTime;
-    const offsetSeconds = Number(delayMs || 0) / 1000;
+    const offsetSeconds = Number(delayMs || 0) / 1000 + (alignment?.offsetSeconds ?? 0);
+    const scale = alignment?.scale ?? 1;
     const startTime = Number(snapshot.startTime);
     const endTime = Number(snapshot.endTime);
     if (!Number.isFinite(startTime) || !Number.isFinite(endTime)) {
       return;
     }
-    const nextStart = Math.max(0, startTime + offsetSeconds);
-    const nextEnd = Math.max(nextStart + 0.001, endTime + offsetSeconds);
+    const nextStart = Math.max(0, startTime * scale + offsetSeconds);
+    const nextEnd = Math.max(nextStart + 0.001, endTime * scale + offsetSeconds);
     try {
       if (cue.startTime !== nextStart) cue.startTime = nextStart;
       if (cue.endTime !== nextEnd) cue.endTime = nextEnd;
@@ -10365,6 +10376,8 @@ export const PlayerScreen = {
     const verticalOffset = normalizeSubtitleVerticalOffset(style.verticalOffset);
     const allCues = this.getSubtitleCueArray(track.cues);
     const activeCues = this.getSubtitleCueArray(track.activeCues);
+    const alignment =
+      this.subtitleAutoSyncAlignment?.track === track ? this.subtitleAutoSyncAlignment : null;
     const seen = new Set();
     [...allCues, ...activeCues].forEach((cue) => {
       if (!cue || seen.has(cue)) {
@@ -10374,11 +10387,12 @@ export const PlayerScreen = {
       const snapshot = this.getSubtitleCueSnapshot(cue);
       if (
         !nativePresentation ||
+        alignment ||
         Number(this.subtitleDelayMs || 0) !== 0 ||
         cue.startTime !== snapshot.startTime ||
         cue.endTime !== snapshot.endTime
       ) {
-        this.applySubtitleCueDelay(cue, snapshot, this.subtitleDelayMs);
+        this.applySubtitleCueDelay(cue, snapshot, this.subtitleDelayMs, alignment);
       }
       this.applySubtitleCueVerticalOffset(cue, snapshot, verticalOffset);
     });
@@ -14660,6 +14674,7 @@ export const PlayerScreen = {
   },
 
   clearMountedExternalSubtitleTracks() {
+    this.cancelAddonSubtitleAutoSync?.();
     this.externalTrackNodes.forEach((node) => node.remove());
     this.externalTrackNodes = [];
     this.revokeExternalSubtitleObjectUrls();
@@ -15071,7 +15086,11 @@ export const PlayerScreen = {
     }
     const currentTime = Number(this.getPlaybackCurrentSeconds() || 0);
     const delaySeconds = Number(this.subtitleDelayMs || 0) / 1000;
-    const subtitleTime = currentTime - delaySeconds;
+    const alignment = this.subtitleAutoSyncAlignment;
+    const overlayAlignment = alignment?.track === null ? alignment : null;
+    const subtitleTime =
+      (currentTime - delaySeconds - (overlayAlignment?.offsetSeconds ?? 0)) /
+      (overlayAlignment?.scale ?? 1);
     const activeCues = this.htmlSubtitleCues.filter(
       (cue) => subtitleTime >= cue.start && subtitleTime < cue.end
     );
@@ -15640,7 +15659,8 @@ export const PlayerScreen = {
       const track = entry.track || entry;
       const isForced = isForcedAddonSubtitle(track);
       const display = normalizeSubtitleForDisplay(track);
-      const meta = display.meta;
+      const autoSync = entry.selected ? this.getAddonSubtitleAutoSyncLabel?.() : "";
+      const meta = [display.meta, autoSync].filter(Boolean).join(" • ");
       options.push({
         id: entry.id,
         languageKey,
@@ -16752,6 +16772,7 @@ export const PlayerScreen = {
     }
     const style = { ...(this.subtitleStyleSettings || {}) };
     if (["delay", "resetDelay", "reset"].includes(controlId)) {
+      this.cancelAddonSubtitleAutoSync?.({ resetAlignment: false });
       this.startupSubtitleAutomaticAddonId = null;
       this.startupSubtitlePromotion = null;
     }
@@ -16914,6 +16935,7 @@ export const PlayerScreen = {
     }
     const selectionToken = Number(this.subtitleSelectionToken || 0) + 1;
     this.subtitleSelectionToken = selectionToken;
+    this.cancelAddonSubtitleAutoSync?.();
     const pointerScrollTransaction = this.subtitlePointerScrollTransaction;
     if (pointerScrollTransaction) {
       pointerScrollTransaction.selectionToken = selectionToken;
@@ -17102,6 +17124,134 @@ export const PlayerScreen = {
     this.settleSubtitlePointerScrollTransaction(selectionToken);
   },
 
+  getAddonSubtitleAutoSyncLabel() {
+    switch (this.subtitleAutoSyncStatus) {
+      case "checking":
+        return t("subtitle_auto_sync_running", {}, "Syncing subtitles…");
+      case "synced":
+        return t("subtitle_auto_sync_synced", {}, "Subtitle synced");
+      case "already-synced":
+        return t("subtitle_auto_sync_not_needed", {}, "Subtitle already in sync");
+      case "unavailable":
+        return t("subtitle_auto_sync_no_reference", {}, "No embedded reference");
+      case "unmatched":
+        return t("subtitle_auto_sync_no_match", {}, "No reliable sync match");
+      case "failed":
+        return t("subtitle_auto_sync_failed", {}, "AutoSync unavailable");
+      default:
+        return "";
+    }
+  },
+
+  setAddonSubtitleAutoSyncStatus(status) {
+    this.subtitleAutoSyncStatus = status;
+    this.invalidateTrackDialogCaches();
+    if (this.subtitleDialogVisible) this.renderSubtitleDialog();
+    const label = this.getAddonSubtitleAutoSyncLabel();
+    if (!label) return;
+    const message = ["unavailable", "unmatched", "failed"].includes(status)
+      ? t("subtitle_auto_sync_not_applied", { reason: label }, "Subtitle not synced · {{reason}}")
+      : label;
+    this.showAspectToast?.(message, { durationMs: 3000 });
+  },
+
+  cancelAddonSubtitleAutoSync({ resetAlignment = true } = {}) {
+    this.subtitleAutoSyncJob?.abort();
+    this.subtitleAutoSyncJob = null;
+    if (resetAlignment) {
+      this.subtitleAutoSyncAlignment = null;
+      this.subtitleAutoSyncStatus = null;
+    } else if (this.subtitleAutoSyncStatus === "checking") {
+      this.setAddonSubtitleAutoSyncStatus(null);
+    }
+  },
+
+  async syncSelectedAddonSubtitle(subtitle, targetCues, { selectionToken, track = null }) {
+    if (
+      !PlayerSettingsStore.get().subtitleStyle?.autoSyncEnabled ||
+      targetCues.length < SUBTITLE_AUTO_SYNC_MIN_CUES ||
+      Number(this.subtitleDelayMs || 0) !== 0 ||
+      this.subtitleAutoSyncJob
+    )
+      return;
+    const subtitleId = addonSubtitleSelectionId(subtitle);
+    const playbackUrl = this.activePlaybackUrl;
+    const isSelected = () =>
+      selectionToken === this.subtitleSelectionToken &&
+      this.selectedAddonSubtitleId === subtitleId &&
+      this.activePlaybackUrl === playbackUrl;
+    if (!isSelected()) return;
+
+    const job = new AbortController();
+    this.subtitleAutoSyncJob = job;
+    const { signal } = job;
+    const current = () => this.subtitleAutoSyncJob === job && isSelected();
+    const timeout = setTimeout(() => job.abort(), 20000);
+    let temporaryReader;
+    try {
+      const adapter = PlayerController.clientRemux;
+      const reader =
+        this.relayTextSubtitles ||
+        (!adapter?.readSubtitleTimeline
+          ? (temporaryReader = this.loadDirectSubtitleData({
+              referenceOnly: true,
+              confirmedMkv: ["mkv", "webm"].includes(this.directTrackProbe?.container)
+            }))
+          : null);
+      const readTimeline =
+        reader?.readTimeline?.bind(reader) || adapter?.readSubtitleTimeline?.bind(adapter);
+      if (!readTimeline) {
+        this.setAddonSubtitleAutoSyncStatus("unavailable");
+        return;
+      }
+      this.setAddonSubtitleAutoSyncStatus("checking");
+      const tried = new Set();
+      const language = normalizeSubtitleLanguageKey(subtitle.lang || subtitle.language);
+      const { assetBase } = clientRemuxAssets();
+      const workerUrl = new URL("subtitle-autosync-worker.js", assetBase);
+      let hadReference = false;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const reference = await readTimeline(
+          (tracks) =>
+            chooseSubtitleAutoSyncReference(tracks, language, tried, normalizeSubtitleLanguageKey),
+          signal
+        );
+        if (!current() || signal.aborted || !reference) break;
+        tried.add(reference.trackId);
+        if (reference.cues.length < SUBTITLE_AUTO_SYNC_MIN_CUES) continue;
+        hadReference = true;
+        const alignment = await matchSubtitleAutoSync({
+          workerUrl,
+          reference: reference.cues,
+          target: targetCues,
+          signal
+        });
+        if (!current() || signal.aborted) break;
+        if (!alignment) continue;
+        if (alignment.maxShiftMs <= SUBTITLE_AUTO_SYNC_TOLERANCE_MS) {
+          this.setAddonSubtitleAutoSyncStatus("already-synced");
+          return;
+        }
+        this.subtitleAutoSyncAlignment = { ...alignment, track };
+        this.applySubtitlePresentationSettings({ refreshTrackRendering: true });
+        if (!track) this.renderHtmlSubtitleOverlayAtCurrentTime();
+        this.setAddonSubtitleAutoSyncStatus("synced");
+        return;
+      }
+      if (current()) {
+        this.setAddonSubtitleAutoSyncStatus(
+          signal.aborted ? "failed" : hadReference ? "unmatched" : "unavailable"
+        );
+      }
+    } catch {
+      if (current()) this.setAddonSubtitleAutoSyncStatus("failed");
+    } finally {
+      clearTimeout(timeout);
+      temporaryReader?.destroy();
+      if (this.subtitleAutoSyncJob === job) this.subtitleAutoSyncJob = null;
+    }
+  },
+
   async applyFallbackAddonSubtitle(subtitleIndex, selectionToken = this.subtitleSelectionToken) {
     const subtitle = this.subtitles[subtitleIndex];
     if (!subtitle?.url) {
@@ -17144,6 +17294,7 @@ export const PlayerScreen = {
         const cues = this.parseSubtitleCues(await response.text());
         if (isCurrentSelection() && this.usesPlaybackSubtitleOverlay()) {
           this.showPlaybackSubtitleCues(cues);
+          void this.syncSelectedAddonSubtitle?.(subtitle, cues, { selectionToken });
         }
       } catch {
         if (isCurrentSelection()) this.clearHtmlSubtitleOverlay();
@@ -17203,6 +17354,16 @@ export const PlayerScreen = {
         const activated = activateTrack();
         if (activated) {
           this.settleSubtitlePointerScrollTransaction(selectionToken);
+          if (PlayerSettingsStore.get().subtitleStyle?.autoSyncEnabled) {
+            const targetCues = this.getSubtitleCueArray(track.track?.cues).map((cue) => {
+              const snapshot = this.getSubtitleCueSnapshot(cue);
+              return { start: snapshot.startTime, end: snapshot.endTime };
+            });
+            void this.syncSelectedAddonSubtitle?.(subtitle, targetCues, {
+              selectionToken,
+              track: track.track
+            });
+          }
         }
       },
       { once: true }

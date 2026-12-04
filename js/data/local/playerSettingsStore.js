@@ -62,6 +62,7 @@ const DEFAULTS = {
     preferredLanguage: "en",
     secondaryPreferredLanguage: "off",
     useForcedSubtitles: false,
+    autoSyncEnabled: false,
     showOnlyPreferredLanguages: false
   },
   audioAmplificationDb: 0,
@@ -493,6 +494,7 @@ export function normalizePlayerSettings(settings = {}) {
       preferredLanguage,
       secondaryPreferredLanguage,
       useForcedSubtitles,
+      autoSyncEnabled: subtitleStyle.autoSyncEnabled === true,
       showOnlyPreferredLanguages: Boolean(subtitleStyle.showOnlyPreferredLanguages)
     }
   };

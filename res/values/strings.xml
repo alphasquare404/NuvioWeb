@@ -1600,6 +1600,15 @@
     <string name="subtitle_timing_select_addon_first">Select an addon subtitle track first.</string>
     <string name="subtitle_auto_sync_select_addon_track">Select an addon subtitle track to use Auto Sync.</string>
     <string name="subtitle_auto_sync_applied">Sync applied: %1$s</string>
+    <string name="subtitle_auto_sync_title">Subtitle AutoSync</string>
+    <string name="subtitle_auto_sync_description">Align add-on subtitles with embedded text subtitles when available.</string>
+    <string name="subtitle_auto_sync_running">Syncing subtitles…</string>
+    <string name="subtitle_auto_sync_synced">Subtitle synced</string>
+    <string name="subtitle_auto_sync_not_needed">Subtitle already in sync</string>
+    <string name="subtitle_auto_sync_not_applied">Subtitle not synced · {{reason}}</string>
+    <string name="subtitle_auto_sync_no_reference">No embedded reference</string>
+    <string name="subtitle_auto_sync_no_match">No reliable sync match</string>
+    <string name="subtitle_auto_sync_failed">AutoSync unavailable</string>
     <string name="subtitle_timing_loading">Loading subtitle lines…</string>
     <string name="subtitle_timing_no_lines_found">No subtitle lines were found around this moment.</string>
     <string name="subtitle_timing_press_back_cancel">Press Back to cancel</string>

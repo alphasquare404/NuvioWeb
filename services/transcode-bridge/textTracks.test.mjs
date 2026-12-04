@@ -14,6 +14,10 @@ test("text sidecar reuses a bounded reader and preserves source cue timing acros
           opens++;
           return [{ id: 3, language: "eng", supported: true }];
         },
+        timeline: async (id) => {
+          assert.equal(id, 3);
+          return [{ startMs: 10000, durationMs: 90000 }];
+        },
         window: async (id, time) => ({
           from: time - 2,
           to: time + 25,
@@ -25,6 +29,11 @@ test("text sidecar reuses a bounded reader and preserves source cue timing acros
   });
   const tracks = await read("https://source.test/a", new URLSearchParams({ text: "tracks" }));
   assert.equal(tracks.tracks[0].id, 3);
+  const timeline = await read(
+    "https://source.test/a",
+    new URLSearchParams({ text: "timeline", track: "3" })
+  );
+  assert.deepEqual(timeline.result, [{ startMs: 10000, durationMs: 90000 }]);
   for (const time of [90, 15]) {
     const { result } = await read(
       "https://source.test/a",
@@ -54,6 +63,7 @@ test("text sidecar rejects invalid requests and concurrent unbounded queues", as
     read("x", new URLSearchParams({ text: "cues", track: "3", time: "NaN" })),
     /request-invalid/
   );
+  await assert.rejects(read("x", new URLSearchParams({ text: "timeline" })), /request-invalid/);
   const pending = read("x", new URLSearchParams({ text: "tracks" }));
   await assert.rejects(read("x", new URLSearchParams({ text: "tracks" })), /reader-busy/);
   await assert.rejects(read("y", new URLSearchParams({ text: "tracks" })), /reader-busy/);

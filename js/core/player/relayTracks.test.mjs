@@ -42,7 +42,10 @@ test("server subtitles use the existing authenticated relay rather than browser 
         json: async () => ({
           ok: true,
           tracks: [{ id: 7 }],
-          result: { from: 10, to: 30, cues: [] }
+          result:
+            new URL(url).searchParams.get("text") === "timeline"
+              ? [{ startMs: 10000, durationMs: 1800 }]
+              : { from: 10, to: 30, cues: [] }
         })
       };
     }
@@ -63,12 +66,24 @@ test("server subtitles use the existing authenticated relay rather than browser 
   });
   assert.equal(window.requestId, 2);
   assert.equal(window.result.from, 10);
+  const timeline = await receive({
+    type: "timeline",
+    sourceId: "s",
+    requestId: 3,
+    trackId: 7
+  });
+  assert.equal(timeline.type, "timeline");
+  assert.equal(timeline.requestId, 3);
+  assert.deepEqual(timeline.result, [{ startMs: 10000, durationMs: 1800 }]);
   for (const url of calls) {
     assert.equal(url.origin, "https://app.test");
     assert.equal(url.pathname, "/api/transcode");
     assert.equal(url.searchParams.get("token"), "secret");
   }
   assert.equal(calls[1].searchParams.get("time"), "15");
+  assert.equal(calls[2].searchParams.get("text"), "timeline");
+  assert.equal(calls[2].searchParams.get("track"), "7");
+  assert.equal(calls[2].searchParams.has("time"), false);
   port.terminate();
 });
 
