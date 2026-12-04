@@ -307,7 +307,9 @@ export function createClientRemux({
   }
   function useDefaultMediaSource(reason) {
     useClassic = false;
-    console.warn("[ClientRemux] media source fallback", { from: "classic-mse", reason });
+    if (globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true) {
+      console.warn("[ClientRemux] media source fallback", { from: "classic-mse", reason });
+    }
   }
   async function renderer(target, options) {
     if (!useClassic) return openRenderer(target, options, DefaultSource);
@@ -387,7 +389,7 @@ export function createClientRemux({
     session = s;
     const mode = transcode === "audio" ? "audio-transcode" : transcode ? "transcode" : "remux";
     s.reportMetrics = createPlaybackMetrics(mode, () => measurePlayback(s), {
-      log: onMetrics ? (_label, data) => onMetrics(data) : console.warn
+      log: onMetrics ? (_label, data) => onMetrics(data) : undefined
     });
     s.metricsTimer = setInterval(() => {
       if (
@@ -406,7 +408,7 @@ export function createClientRemux({
       }
       s.reportMetrics();
     }, 2000);
-    sampleNativeFrame(s);
+    if (onMetrics || globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true) sampleNativeFrame(s);
     s.seekRecovery = createNativeSeekRecovery({
       video,
       autoplay,
@@ -1265,11 +1267,13 @@ export function createClientRemux({
         const ready = await seek.done;
         if (!active(current) || current.bufferedSeek !== seek) return;
         if (!ready) {
-          console.warn("[ClientRemux] buffered seek reopening", {
-            target,
-            readyState: video.readyState,
-            bufferedAheadS: ahead(target)
-          });
+          if (globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true) {
+            console.warn("[ClientRemux] buffered seek reopening", {
+              target,
+              readyState: video.readyState,
+              bufferedAheadS: ahead(target)
+            });
+          }
           return seekTo(target, {
             ...opts,
             autoplay: !desiredPaused,

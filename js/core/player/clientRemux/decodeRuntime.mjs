@@ -691,7 +691,10 @@ export async function createDecodePlayback({
       const starved = decodeStarvedTrack(time, window);
       if (starved) {
         const at = Math.max(job.start, Math.min(time, window.end));
-        if (now - (job.lastStallReportAt ?? -Infinity) >= STALL_REPORT_INTERVAL_MS) {
+        if (
+          globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true &&
+          now - (job.lastStallReportAt ?? -Infinity) >= STALL_REPORT_INTERVAL_MS
+        ) {
           job.lastStallReportAt = now;
           reportMetrics("waiting");
           console.warn("[Decode] stalled", {
