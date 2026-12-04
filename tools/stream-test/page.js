@@ -146,7 +146,6 @@ async function startRun(event) {
       assetBase,
       version,
       sourcePrefetchPages,
-      preferClassicMediaSource: true,
       memoryStaging,
       onMetrics: (data) => updateMetrics(run, data),
       onStatus: (state) => {
