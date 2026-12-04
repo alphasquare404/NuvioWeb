@@ -10,6 +10,7 @@ import {
   EncodedAudioPacketSource
 } from "mediabunny";
 import { readRange } from "./range.mjs";
+import { openAdaptiveInput } from "./adaptiveInput.mjs";
 import { transcodeInput } from "./transcodePipeline.mjs";
 import { createSourceReader, LIBRARY_CACHE_BYTES } from "./sourceReader.mjs";
 import { MAX_COMPRESSED_BYTES } from "./bufferBudget.mjs";
@@ -67,7 +68,11 @@ export async function remux({
   supportsOutput = async () => true,
   beforeEncode,
   metadata,
-  fetcher = fetch
+  fetcher = fetch,
+  adaptiveKind,
+  requestHeaders,
+  onAdaptiveRequest,
+  cacheRead
 }) {
   const started = performance.now(),
     stamp = (name) => {
@@ -76,18 +81,30 @@ export async function remux({
   stats.packetBudgetBytes = MAX_PENDING_PACKET_BYTES;
   stats.outputWriteBudgetBytes = MAX_COMPRESSED_BYTES;
   stats.pipelinePhase = "source-open";
-  await readRange(url, 0, 1, signal, stats, fetcher);
-  const input = new Input({
-    formats: ALL_FORMATS,
-    source: new CustomSource({
-      getSize: () => stats.size,
-      read: createSourceReader({ url, signal, stats, fetcher }),
-      maxCacheSize: LIBRARY_CACHE_BYTES,
-      prefetchProfile: "none"
-    })
-  });
+  if (!adaptiveKind && !stats.size) await readRange(url, 0, 1, signal, stats, fetcher);
+  const input = adaptiveKind
+    ? await openAdaptiveInput({
+        url,
+        kind: adaptiveKind,
+        headers: requestHeaders,
+        signal,
+        stats,
+        fetcher,
+        onHttpEvent: onAdaptiveRequest
+      })
+    : new Input({
+        formats: ALL_FORMATS,
+        source: new CustomSource({
+          getSize: () => stats.size,
+          read: createSourceReader({ url, signal, stats, fetcher, cacheRead }),
+          maxCacheSize: LIBRARY_CACHE_BYTES,
+          prefetchProfile: "none"
+        })
+      });
   let output;
   try {
+    if (adaptiveKind && (await (await input.getPrimaryVideoTrack())?.isLive()))
+      throw Error("adaptive-hls-live-unsupported");
     if (transcode)
       return await transcodeInput({
         input,
@@ -97,6 +114,7 @@ export async function remux({
         stats,
         metadata,
         write,
+        writeOutput,
         supportsOutput,
         beforeEncode,
         audioOnly: transcode === "audio"
@@ -114,37 +132,38 @@ export async function remux({
       throw Error("audio-track-unavailable");
     const audio = audioTracks[audioIndex];
     stats.pipelinePhase = "codec-check";
-    stats.video = video?.codec || null;
-    stats.audio = audio?.codec || null;
+    const [videoCodec, audioCodec] = await Promise.all([video?.getCodec(), audio?.getCodec()]);
+    stats.video = videoCodec || null;
+    stats.audio = audioCodec || null;
     const format = new Mp4OutputFormat({ fastStart: "fragmented" });
     if (
-      !video?.codec ||
+      !videoCodec ||
       !(
-        format.getSupportedVideoCodecs().includes(video.codec) ||
-        webmVideoCodecs.includes(video.codec)
+        format.getSupportedVideoCodecs().includes(videoCodec) ||
+        webmVideoCodecs.includes(videoCodec)
       )
     )
       throw Error("client-output-video-codec-unsupported");
     if (
       audio &&
-      !(
-        format.getSupportedAudioCodecs().includes(audio.codec) ||
-        webmAudioCodecs.includes(audio.codec)
-      )
+      (!audioCodec ||
+        !(
+          format.getSupportedAudioCodecs().includes(audioCodec) ||
+          webmAudioCodecs.includes(audioCodec)
+        ))
     )
       throw Error("client-output-audio-codec-unsupported");
     const vc = await video.getDecoderConfig(),
       ac = audio ? await audio.getDecoderConfig() : null;
     const videoParameter = await video.getCodecParameterString();
-    const copyMimeTypes = (track, codecString) => {
-      if (!videoParameter || (track && !codecString)) return [];
+    const copyMimeTypes = (codec, codecString) => {
+      if (!videoParameter || (codec && !codecString)) return [];
       return [
-        ...(format.getSupportedVideoCodecs().includes(video.codec) &&
-        (!track || format.getSupportedAudioCodecs().includes(track.codec))
+        ...(format.getSupportedVideoCodecs().includes(videoCodec) &&
+        (!codec || format.getSupportedAudioCodecs().includes(codec))
           ? [outputMime("fmp4", "video", videoParameter, codecString)]
           : []),
-        ...(webmVideoCodecs.includes(video.codec) &&
-        (!track || webmAudioCodecs.includes(track.codec))
+        ...(webmVideoCodecs.includes(videoCodec) && (!codec || webmAudioCodecs.includes(codec))
           ? [outputMime("webm", "video", videoParameter, codecString)]
           : [])
       ];
@@ -152,28 +171,39 @@ export async function remux({
     if (
       expectedAudio?.index === audioIndex &&
       (expectedAudio.count !== audioTracks.length ||
-        (expectedAudio.codec && expectedAudio.codec !== audio?.codec) ||
+        (expectedAudio.codec && expectedAudio.codec !== audioCodec) ||
         (expectedAudio.channels && expectedAudio.channels !== ac?.numberOfChannels) ||
         (expectedAudio.sampleRate && expectedAudio.sampleRate !== ac?.sampleRate))
     )
       throw Error("audio-probe-mismatch");
     const availableAudio = await Promise.all(
       audioTracks.map(async (track, index) => {
-        let config = null,
+        let codec = null,
+          config = null,
           codecString = "";
         try {
-          config = await track.getDecoderConfig();
+          codec = track === audio ? audioCodec : await track.getCodec();
+          config = track === audio ? ac : await track.getDecoderConfig();
           codecString = await track.getCodecParameterString();
         } catch {
           /* An unreadable alternative must not block the selected track. */
         }
-        const mimes = config ? copyMimeTypes(track, codecString) : [];
+        const mimes = codec && config ? copyMimeTypes(codec, codecString) : [];
+        const [name, language, disposition] = await Promise.all([
+          track.getName().catch(() => null),
+          track.getLanguageCode().catch(() => "und"),
+          track.getDisposition().catch(() => null)
+        ]);
         return {
           id: String(track.id),
           index,
-          label: String(track.name || track.languageCode || "Audio " + (index + 1)).slice(0, 256),
-          language: track.languageCode,
-          codec: track.codec,
+          label: String(name || (language !== "und" && language) || "Audio " + (index + 1)).slice(
+            0,
+            256
+          ),
+          language,
+          codec,
+          disposition,
           channels: config?.numberOfChannels || 0,
           sampleRate: config?.sampleRate || 0,
           mime: mimes[0] || "",
@@ -220,15 +250,15 @@ export async function remux({
       start: vp.timestamp,
       requested: start,
       mime,
-      video: video.codec,
-      audio: audio?.codec || null,
+      video: videoCodec,
+      audio: audioCodec || null,
       channels: ac?.numberOfChannels,
       sampleRate: ac?.sampleRate,
       firstAudioTimestamp: ap?.timestamp
     });
     stamp("metadataAckMs");
-    const vout = new EncodedVideoPacketSource(video.codec),
-      aout = audio ? new EncodedAudioPacketSource(audio.codec) : null;
+    const vout = new EncodedVideoPacketSource(videoCodec),
+      aout = audio ? new EncodedAudioPacketSource(audioCodec) : null;
     let pendingBytes = 0,
       outputPosition = 0,
       outputDrained = Promise.resolve(),
@@ -275,6 +305,7 @@ export async function remux({
             if (chunk.position !== outputPosition) throw Error("non-sequential-output");
             if (chunk.data.length > MAX_COMPRESSED_BYTES)
               throw Error("output-write-exceeds-buffer-budget");
+            stats.muxedBytes = chunk.position + chunk.data.length;
             pendingBytes -= webm ? pendingClusterPayload : mediaPayloadBytes(chunk.data);
             pendingClusterPayload = 0;
             if (pendingBytes < 0) throw Error("packet-accounting-invalid");
@@ -339,6 +370,7 @@ export async function remux({
       stats.maxPendingPackets = Math.max(stats.maxPendingPackets || 0, pendingBytes);
       if (pendingBytes > MAX_PENDING_PACKET_BYTES) throw Error("fragment-packet-budget");
       stats.packets = (stats.packets || 0) + 1;
+      stats.inputPacketBytes = (stats.inputPacketBytes || 0) + packet.byteLength;
       if (isV) {
         await vout.add(packet, firstV ? { decoderConfig: vc } : undefined);
         firstV = false;

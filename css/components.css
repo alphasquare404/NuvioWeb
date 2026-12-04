@@ -12672,15 +12672,20 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
 
 .player-progress-buffered {
   z-index: 1;
-  background: var(--player-secondary);
-  opacity: 0;
-  transition:
-    width 250ms linear,
-    opacity 120ms ease;
+  width: 100%;
+  pointer-events: none;
 }
 
-.player-progress-buffered.is-visible {
-  opacity: 0.35;
+.player-progress-buffered > span {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: rgba(230, 237, 243, 0.72);
+}
+
+.player-progress-buffered > [data-buffer-layer="downloaded"] {
+  background: rgba(180, 203, 231, 0.38);
 }
 
 .player-progress-fill {

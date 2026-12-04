@@ -32,6 +32,7 @@ const I = {
   ietf: 0x22b59d,
   default: 0x88,
   forced: 0x55aa,
+  hearingImpaired: 0x55ab,
   enabled: 0xb9,
   encoding: 0x6d80,
   defaultDuration: 0x23e383,
@@ -230,7 +231,6 @@ export class MkvTextSubtitles {
         language: "und",
         name: "",
         default: true,
-        forced: false,
         enabled: true,
         defaultDuration: 0,
         delay: 0,
@@ -250,6 +250,7 @@ export class MkvTextSubtitles {
         } else if (e.id === I.lang && !t.ietf) t.language = await this.text(e, signal);
         else if (e.id === I.default) t.default = !!(await this.uint(e, signal));
         else if (e.id === I.forced) t.forced = !!(await this.uint(e, signal));
+        else if (e.id === I.hearingImpaired) t.hearingImpaired = !!(await this.uint(e, signal));
         else if (e.id === I.enabled) t.enabled = !!(await this.uint(e, signal));
         else if (e.id === I.defaultDuration) t.defaultDuration = (await this.uint(e, signal)) / 1e9;
         else if (e.id === I.delay) t.delay = (await this.uint(e, signal)) / 1e9;

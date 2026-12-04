@@ -389,6 +389,38 @@ test("client controller seeks through adapter, preserves logical timeline and su
     Object.assign(PlayerController, old);
   }
 });
+
+test("seek readiness follows the latest async engine request and ignores an older failure", async () => {
+  const old = {
+    video: PlayerController.video,
+    clientRemux: PlayerController.clientRemux,
+    pendingRuntimeSeek: PlayerController.pendingRuntimeSeek,
+    reportClientRemuxError: PlayerController.reportClientRemuxError
+  };
+  const pending = new Map();
+  const errors = [];
+  try {
+    PlayerController.video = { seeking: false };
+    PlayerController.clientRemux = {
+      snapshot: () => ({ restoring: false }),
+      seek: (target) => new Promise((resolve, reject) => pending.set(target, { resolve, reject }))
+    };
+    PlayerController.reportClientRemuxError = (reason) => errors.push(reason);
+    assert.equal(PlayerController.seekToSeconds(120), true);
+    assert.equal(PlayerController.seekToSeconds(15), true);
+    pending.get(120).reject(Error("superseded"));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(PlayerController.isPlaybackSeeking(), true);
+    assert.deepEqual(errors, []);
+
+    pending.get(15).resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(PlayerController.isPlaybackSeeking(), false);
+  } finally {
+    Object.assign(PlayerController, old);
+  }
+});
+
 test("controller disposal awaits worker/cache cleanup without retaining the adapter", async () => {
   const old = PlayerController.clientRemux;
   let release,
@@ -505,6 +537,74 @@ test("server HLS duration uses source facts before ENDLIST and cannot leak into 
   assert.equal(PlayerController.getDurationSeconds.call(controller), 0);
 });
 
+test("buffer ranges survive an EVENT duration and preserve gaps", () => {
+  const controller = Object.assign(Object.create(PlayerController), {
+    clientRemux: null,
+    playbackEngine: "hls.js",
+    video: {
+      duration: Infinity,
+      currentTime: 400,
+      buffered: {
+        length: 2,
+        start: (index) => [390, 450][index],
+        end: (index) => [428, 460][index]
+      }
+    }
+  });
+  assert.deepEqual(controller.getPlaybackBufferedRanges(), [
+    [390, 428],
+    [450, 460]
+  ]);
+  assert.equal(controller.getBufferedTimeSeconds(), 428);
+  assert.equal(controller.getPlaybackDownloadedRanges(), null);
+  controller.playbackEngine = "mediabunny-decode";
+  controller.clientRemux = {
+    snapshot: () => ({ position: 2, bufferedRanges: [[2, 3]], downloadedRanges: [[2, 32]] })
+  };
+  assert.deepEqual(controller.getPlaybackBufferedRanges(), [[2, 3]]);
+  assert.deepEqual(controller.getPlaybackDownloadedRanges(), [[2, 32]]);
+  assert.equal(controller.getBufferedTimeSeconds(), 3);
+});
+
+test("DASH caption and native callbacks do not re-enter the video error channel", () => {
+  const handlers = new Map();
+  const emitted = [];
+  let settings;
+  const dash = {
+    initialize() {},
+    updateSettings(value) {
+      settings = value;
+    },
+    on(name, handler) {
+      handlers.set(name, handler);
+    }
+  };
+  const controller = Object.assign(Object.create(PlayerController), {
+    video: {},
+    currentPlaybackUrl: "https://media.example/video.mpd",
+    dashInstance: null,
+    hlsInstance: null,
+    emitVideoEvent: (name, detail) => emitted.push([name, detail.mediaErrorCode])
+  });
+  globalThis.dashjs = {
+    MediaPlayer: Object.assign(() => ({ create: () => dash }), {
+      events: { ERROR: "dash-error", PLAYBACK_ERROR: "native-error" }
+    })
+  };
+  try {
+    assert.equal(controller.playWithDashJs(controller.currentPlaybackUrl), true);
+    assert.equal(settings.streaming.scheduling.scheduleWhilePaused, false);
+    assert.equal(settings.streaming.buffer.bufferToKeep, 20);
+    handlers.get("dash-error")({ error: { code: 33 } });
+    assert.equal(handlers.has("native-error"), false);
+    assert.deepEqual(emitted, []);
+    handlers.get("dash-error")({ error: { code: 11 } });
+    assert.deepEqual(emitted, [["playbackcontrollererror", 2]]);
+  } finally {
+    globalThis.dashjs = originalDashJs;
+  }
+});
+
 test("relative HLS with a nested MKV source loads the HLS engine libraries", () => {
   assert.equal(
     PlayerController.guessMediaMimeType(
@@ -512,6 +612,37 @@ test("relative HLS with a nested MKV source loads the HLS engine libraries", () 
     ),
     "application/vnd.apple.mpegurl"
   );
+});
+
+test("HLS loaders retry a TorBox CDN 400 three times and keep the library's other limits", () => {
+  const originalHls = globalThis.Hls;
+  const names = ["manifestLoadPolicy", "playlistLoadPolicy", "fragLoadPolicy", "keyLoadPolicy"];
+  const errorRetry = { maxNumRetry: 1, retryDelayMs: 1000 };
+  const basePolicy = { default: { errorRetry, timeoutRetry: { maxNumRetry: 3 } } };
+  globalThis.Hls = { DefaultConfig: Object.fromEntries(names.map((name) => [name, basePolicy])) };
+  try {
+    const config = PlayerController.buildHlsConfig();
+    const torBox = { code: 400, url: "https://nexus.tb-cdn.pw/dld/fixture" };
+    for (const name of names) {
+      const { errorRetry: retry, timeoutRetry } = config[name].default;
+      assert.equal(retry.maxNumRetry, 3);
+      for (const count of [0, 1, 2]) {
+        assert.equal(retry.shouldRetry(retry, count, false, torBox, false), true);
+      }
+      assert.equal(retry.shouldRetry(retry, 3, false, torBox, false), false);
+      assert.equal(retry.shouldRetry(retry, 0, false, { ...torBox, code: 429 }, false), false);
+      assert.equal(
+        retry.shouldRetry(retry, 0, false, { ...torBox, url: "https://other.test/x" }, false),
+        false
+      );
+      assert.equal(retry.shouldRetry(retry, 0, false, { ...torBox, code: 503 }, true), true);
+      assert.equal(retry.shouldRetry(retry, 1, false, { ...torBox, code: 503 }, true), false);
+      assert.equal(timeoutRetry, basePolicy.default.timeoutRetry);
+    }
+    assert.equal(errorRetry.shouldRetry, undefined);
+  } finally {
+    globalThis.Hls = originalHls;
+  }
 });
 
 test("a fatal initial HLS manifest error is handed to the player immediately", () => {
@@ -524,7 +655,8 @@ test("a fatal initial HLS manifest error is handed to the player immediately", (
       ERROR: "error",
       MEDIA_ATTACHED: "attach",
       MANIFEST_PARSED: "parsed",
-      LEVEL_LOADED: "level"
+      LEVEL_LOADED: "level",
+      FRAG_BUFFERED: "buffered"
     };
     static ErrorTypes = { NETWORK_ERROR: "networkError" };
     on(event, handler) {
@@ -556,8 +688,32 @@ test("a fatal initial HLS manifest error is handed to the player immediately", (
     });
     assert.equal(startLoads, 0);
     assert.equal(errors.length, 1);
-    assert.equal(errors[0].name, "error");
+    assert.equal(errors[0].name, "playbackcontrollererror");
     assert.equal(errors[0].detail.mediaErrorCode, 2);
+    assert.equal(controller.hlsInstance, null);
+    assert.equal(controller.playWithHlsJs(url), true);
+    const fragmentError = {
+      fatal: true,
+      type: "networkError",
+      details: "fragLoadError",
+      response: { code: 503 }
+    };
+    handlers.get("error")(null, fragmentError);
+    controller.video.currentTime = 11;
+    handlers.get("buffered")(null, { frag: { type: "main" } });
+    handlers.get("error")(null, fragmentError);
+    assert.equal(startLoads, 2);
+    assert.equal(errors.length, 1);
+    controller.mediaSeekGeneration = 1;
+    controller.video.currentTime = 2;
+    handlers.get("buffered")(null, { frag: { type: "main" } });
+    controller.video.currentTime = 13;
+    handlers.get("buffered")(null, { frag: { type: "main" } });
+    handlers.get("error")(null, fragmentError);
+    assert.equal(startLoads, 3);
+    assert.equal(errors.length, 1);
+    handlers.get("error")(null, fragmentError);
+    assert.equal(errors.length, 2);
     assert.equal(controller.hlsInstance, null);
   } finally {
     globalThis.Hls = originalHls;

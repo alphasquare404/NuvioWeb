@@ -187,7 +187,7 @@ test("remux normalization preserves legacy origin through build/runtime round tr
     REMUX_TOKEN: "never-public"
   });
   assert.equal(env.TRANSCODE_ENDPOINT, "/api/transcode");
-  assert.equal(env.REMUX_CLIENT_CACHE_MAX_MIB, "512");
+  assert.equal(env.REMUX_CLIENT_CACHE_MAX_MIB, "2048");
   assert.doesNotMatch(
     buildRuntimeEnvScript({ ...env, REMUX_TOKEN: "never-public" }),
     /never-public|REMUX_TOKEN/

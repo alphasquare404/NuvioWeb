@@ -30,6 +30,8 @@ export const PlayerStartupWatchdog = {
     if (!watch) return;
     tracePlayback(`startup-${event}`, {
       ...watch.trace,
+      playback: watch.mount,
+      attempt: this._playbackUrlGeneration || 0,
       selection: this.params?.automaticSourceSelection ? "autoplay" : "manual",
       elapsedMs: Math.round(now() - watch.startedAt),
       ...details
@@ -92,8 +94,16 @@ export const PlayerStartupWatchdog = {
     watch.budget.resume(at);
     const video = watch.mediaStarted ? PlayerController.video : null;
     if (video?.readyState >= 1) this.recordSourceProgress("metadata");
-    if (video?.buffered?.length) {
-      this.recordSourceProgress("buffer-end", video.buffered.end(video.buffered.length - 1));
+    if (video) {
+      const buffer = PlayerController.getPlaybackBufferedRanges?.();
+      if (buffer?.length) this.recordSourceProgress("buffer-end", buffer.at(-1)[1]);
+      else if (!buffer && video.buffered?.length)
+        this.recordSourceProgress("buffer-end", video.buffered.end(video.buffered.length - 1));
+      const runtime = PlayerController.clientRemux?.snapshot?.();
+      if (runtime?.targetSourceBytes > 0)
+        this.recordSourceProgress("media-bytes", runtime.targetSourceBytes);
+      if (runtime?.lastFragmentTimestamp > 0)
+        this.recordSourceProgress("processed-through", runtime.lastFragmentTimestamp);
     }
 
     const state = watch.budget.state(at);

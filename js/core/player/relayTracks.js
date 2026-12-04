@@ -167,7 +167,7 @@ export function mergeRelayRenditionTracks(context, metadata, actual) {
     return {
       ...facts,
       ...track,
-      label: facts?.language || track.label,
+      label: facts?.title || facts?.language || track.label,
       language: facts?.language || track.language
     };
   });

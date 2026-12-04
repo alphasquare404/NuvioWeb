@@ -1,4 +1,4 @@
-import { CacheIndex, cacheBudget } from "./cacheIndex.mjs";
+import { CacheIndex, cacheBudget, MAX_CACHE_BYTES, MIN_CACHE_BYTES } from "./cacheIndex.mjs";
 const namespace = "nuvio-remux-cache",
   lockName = "nuvio-remux-cache-v1";
 export async function removeOwned(parent, name) {
@@ -39,7 +39,7 @@ export class OpfsCache {
   static async open(
     storage = globalThis.navigator?.storage,
     locks = globalThis.navigator?.locks,
-    maxBytes = 512 * 1024 * 1024
+    maxBytes = MAX_CACHE_BYTES
   ) {
     const c = new OpfsCache();
     let lease;
@@ -55,7 +55,7 @@ export class OpfsCache {
       c.version = await owned.getDirectoryHandle("v1", { create: true });
       for await (const name of c.version.keys()) await removeOwned(c.version, name);
       const budget = Math.min(cacheBudget(await storage.estimate()), maxBytes);
-      if (budget < 128 * 1024 * 1024) {
+      if (budget < MIN_CACHE_BYTES) {
         c.reason = "quota-too-small";
         await c.release();
         return c;
@@ -176,8 +176,8 @@ export class OpfsCache {
       }
     });
   }
-  lookup(time) {
-    return this.closed ? null : this.index.lookup(time);
+  lookup(time, minimumAhead = 0) {
+    return this.closed ? null : this.index.lookup(time, minimumAhead);
   }
   async invalidateRun(runId) {
     await this.serial(async () => {

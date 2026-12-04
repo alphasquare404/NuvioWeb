@@ -2,6 +2,8 @@
 import { remux } from "./pipeline.mjs";
 import { OutputFragments, IO_BYTES } from "./mediaFragments.mjs";
 import { createRangeFetcher } from "./range.mjs";
+import { isTorBoxCdnHost } from "./sourceHttpMetrics.mjs";
+import { createMemorySourcePageReader, openSourcePageReader } from "./remuxSourceCache.mjs";
 let jobId = null,
   sequence = 0,
   stats,
@@ -9,7 +11,8 @@ let jobId = null,
   legacyDir,
   cacheDir,
   uncommitted = null,
-  cacheMode = false;
+  cacheMode = false,
+  sourceReader;
 const replies = new Map(),
   outstanding = new Map();
 let wake;
@@ -39,6 +42,18 @@ self.onmessage = ({ data }) => {
     return;
   }
   if (data.jobId !== jobId) return;
+  if (data.type === "start-source-read-ahead") {
+    sourceReader?.startReadAhead();
+    return;
+  }
+  if (data.type === "warm-source") {
+    sourceReader?.warmAhead();
+    return;
+  }
+  if (data.type === "source-playback-window") {
+    sourceReader?.updatePlaybackWindow(data);
+    return;
+  }
   if (data.type === "reply" || data.type === "ack") {
     const wait = replies.get(data.requestId);
     if (wait) {
@@ -54,7 +69,16 @@ self.onmessage = ({ data }) => {
   wake?.();
   wake = null;
 };
+async function deliverChunk(file, boundary) {
+  stats.workerWaitingFor = "append-ack";
+  try {
+    await request("chunk", { file, boundary });
+  } finally {
+    stats.workerWaitingFor = null;
+  }
+}
 async function legacy(bytes, boundary) {
+  const began = performance.now();
   const name = `chunk-${stats.chunks++}`;
   const handle = await legacyDir.getFileHandle(name, { create: true }),
     access = await handle.createSyncAccessHandle();
@@ -64,9 +88,10 @@ async function legacy(bytes, boundary) {
   } finally {
     access.close();
   }
+  stats.stagingWriteMs = (stats.stagingWriteMs || 0) + performance.now() - began;
   stats.opfsBytes = bytes.length;
   stats.peakOpfsBytes = Math.max(stats.peakOpfsBytes, bytes.length);
-  await request("chunk", { file: await handle.getFile(), boundary });
+  await deliverChunk(await handle.getFile(), boundary);
   await legacyDir.removeEntry(name);
   stats.opfsBytes = 0;
 }
@@ -74,6 +99,7 @@ async function store(unit) {
   const id = crypto.randomUUID(),
     entry = { id, runId: options.session, kind: unit.kind, bytes: unit.data.length };
   if (unit.kind === "media") {
+    await credit();
     entry.seq = unit.seq;
     entry.timing = unit.timing;
   }
@@ -81,6 +107,7 @@ async function store(unit) {
     if (!(await request("reserve", { entry }))) throw Error("cache-capacity-unavailable");
     uncommitted = id;
     let access;
+    const began = performance.now();
     try {
       const handle = await cacheDir.getFileHandle(`${id}.bin`, { create: true });
       access = await handle.createSyncAccessHandle();
@@ -92,6 +119,7 @@ async function store(unit) {
       access.close();
       access = null;
       uncommitted = null;
+      stats.stagingWriteMs = (stats.stagingWriteMs || 0) + performance.now() - began;
       stats.opfsBytes = unit.data.length;
       stats.peakOpfsBytes = Math.max(stats.peakOpfsBytes, unit.data.length);
       stats.chunks++;
@@ -108,39 +136,46 @@ async function store(unit) {
     }
   }
 }
+async function openStaging(data) {
+  const root = await navigator.storage.getDirectory();
+  legacyDir = await (
+    await root.getDirectoryHandle("nuvio-remux-staging", { create: true })
+  ).getDirectoryHandle(data.session, { create: true });
+  if (data.cacheSession) {
+    cacheDir = await (
+      await (
+        await (await root.getDirectoryHandle("nuvio-remux-cache")).getDirectoryHandle("v1")
+      ).getDirectoryHandle(data.cacheSession)
+    ).getDirectoryHandle(data.session);
+    cacheMode = true;
+  }
+  const probeHandle = await legacyDir.getFileHandle("probe.bin", { create: true });
+  const probeAccess = await probeHandle.createSyncAccessHandle();
+  try {
+    if (probeAccess.write(new Uint8Array([1]), { at: 0 }) !== 1)
+      throw Error("staging-write-failed");
+    probeAccess.flush();
+  } finally {
+    probeAccess.close();
+  }
+  await legacyDir.removeEntry("probe.bin");
+  return root;
+}
 async function start(data) {
   options = data;
   stats = { opfsBytes: 0, peakOpfsBytes: 0, chunks: 0, pipelinePhase: "worker-storage" };
-  const ticker = setInterval(() => send("stats"), 2000),
+  const ticker = setInterval(() => {
+      sourceReader?.measure();
+      send("stats");
+    }, 2000),
     splitter = new OutputFragments();
   try {
-    const root = await navigator.storage.getDirectory();
-    legacyDir = await (
-      await root.getDirectoryHandle("nuvio-remux-staging", { create: true })
-    ).getDirectoryHandle(data.session, { create: true });
-    if (data.cacheSession) {
-      cacheDir = await (
-        await (
-          await (await root.getDirectoryHandle("nuvio-remux-cache")).getDirectoryHandle("v1")
-        ).getDirectoryHandle(data.cacheSession)
-      ).getDirectoryHandle(data.session);
-      cacheMode = true;
-    }
-    // Staging must actually support bounded writes; no whole-file RAM fallback.
-    const probeHandle = await legacyDir.getFileHandle("probe.bin", { create: true });
-    const probeAccess = await probeHandle.createSyncAccessHandle();
-    try {
-      if (probeAccess.write(new Uint8Array([1]), { at: 0 }) !== 1)
-        throw Error("staging-write-failed");
-      probeAccess.flush();
-    } finally {
-      probeAccess.close();
-    }
-    await legacyDir.removeEntry("probe.bin");
+    const root = data.memoryStaging ? null : await openStaging(data);
     send("capabilities", {
       workerCapabilities: {
-        opfs: true,
+        opfs: Boolean(root),
         syncAccessHandle:
+          Boolean(root) &&
           typeof FileSystemFileHandle.prototype.createSyncAccessHandle === "function"
       }
     });
@@ -173,18 +208,48 @@ async function start(data) {
             stats.hostResolveSucceeded = Boolean(url);
             return url;
           }
-        : undefined
+        : undefined,
+      (event) => postMessage({ type: "source-http", jobId, event })
     );
+    sourceReader = data.sourceCacheId
+      ? await openSourcePageReader(
+          root,
+          data.sourceCacheId,
+          data.sourceCacheLimit,
+          data.expectedSourceSize,
+          stats,
+          data.sourcePrefetchPages
+        )
+      : undefined;
+    if (sourceReader && data.expectedSourceSize) stats.size = data.expectedSourceSize;
+    if (
+      !data.adaptiveKind &&
+      !sourceReader &&
+      (data.transcode || data.memoryStaging || data.sourcePrefetchPages === "adaptive")
+    )
+      sourceReader = createMemorySourcePageReader(stats, data.sourcePrefetchPages);
+    let timestampOffset = 0;
     await remux({
       url: data.url,
       start: data.start,
       audioIndex: data.audioIndex,
       expectedAudio: data.expectedAudio,
       transcode: data.transcode,
+      adaptiveKind: data.adaptiveKind,
+      requestHeaders: data.requestHeaders,
+      onAdaptiveRequest: (target) =>
+        postMessage({
+          type: "source-http",
+          jobId,
+          event: { type: "request", at: Date.now(), torBoxCdn: isTorBoxCdnHost(target.hostname) }
+        }),
       signal: new AbortController().signal,
       stats,
-      fetcher: fetchRange,
+      fetcher: data.adaptiveKind ? fetch : fetchRange,
+      cacheRead: sourceReader,
       metadata: (info) => {
+        stats.sourceDurationS = info.duration;
+        timestampOffset = info.timestampOffset || 0;
         if (info.mime.startsWith("video/webm;")) {
           if (options.prefetch) throw Error("cache-prefetch-unavailable");
           cacheMode = false;
@@ -192,11 +257,22 @@ async function start(data) {
         return request("metadata", { info });
       },
       supportsOutput: (output) => request("supports-output", { output }),
-      beforeEncode: () => request("transcode-credit"),
+      beforeEncode: async () => {
+        stats.workerWaitingFor = "conversion-credit";
+        try {
+          await request("transcode-credit");
+        } finally {
+          stats.workerWaitingFor = null;
+        }
+      },
       beforePacket: async () => {
         if (cacheMode) await credit();
       },
-      write: legacy,
+      // The test page may stage one muxed chunk in RAM and wait for the same
+      // acknowledgement used for disk, keeping outstanding output bounded.
+      write: data.memoryStaging
+        ? (bytes, boundary) => deliverChunk(new Blob([bytes]), boundary)
+        : legacy,
       ...(cacheMode
         ? {
             writeOutput: async (bytes, _timing) => {
@@ -204,6 +280,17 @@ async function start(data) {
               // this same muxer write may already have been appended. Replay only the
               // failed unit through staging, with its complete init (including ftyp).
               for (const unit of splitter.split(bytes)) {
+                if (timestampOffset && unit.kind === "media") {
+                  const timing = unit.timing;
+                  for (const track of ["video", "audio"])
+                    timing[track] = timing[track].map(([start, end]) => [
+                      start + timestampOffset,
+                      end + timestampOffset
+                    ]);
+                  timing.randomAccessPoints = timing.randomAccessPoints.map(
+                    (time) => time + timestampOffset
+                  );
+                }
                 if (cacheMode) {
                   try {
                     await store(unit);
@@ -241,6 +328,8 @@ async function start(data) {
     send("error", { reason: /^[a-z0-9-]+$/.test(error.message) ? error.message : error.name });
   } finally {
     clearInterval(ticker);
+    sourceReader?.stopReadAhead();
+    sourceReader = undefined;
     if (cacheDir && uncommitted) await cacheDir.removeEntry(`${uncommitted}.bin`).catch(() => {});
   }
 }

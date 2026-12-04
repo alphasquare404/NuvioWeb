@@ -1,6 +1,59 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { OpfsCache } from "./opfsCache.mjs";
+import { CacheIndex } from "./cacheIndex.mjs";
+
+test("seek tries an older cache run if the new run is too short", () => {
+  const cache = new CacheIndex();
+  for (const [runId, end] of [
+    ["older", 20],
+    ["newer", 7]
+  ]) {
+    for (const entry of [
+      { kind: "init", id: runId + "-init", runId, bytes: 16, info: { audio: "aac" } },
+      {
+        kind: "media",
+        id: runId + "-media",
+        runId,
+        bytes: 16,
+        seq: 0,
+        timing: {
+          video: [[0, end]],
+          audio: [[0, end]],
+          randomAccessPoints: [0],
+          reorderGuardSeconds: 0
+        }
+      }
+    ]) {
+      assert.ok(cache.reserve(cache.descriptor(entry)));
+      cache.commit(entry.id);
+    }
+  }
+  assert.equal(cache.lookup(5)?.runId, "newer");
+  assert.equal(cache.lookup(5, 4)?.runId, "older");
+  assert.equal(cache.lookup(5, 25), null);
+});
+
+test("seek reuses video-only cache but requires audio when the output has audio", () => {
+  for (const audio of [null, "opus"]) {
+    const cache = new CacheIndex();
+    for (const entry of [
+      { kind: "init", id: "init", runId: "run", bytes: 16, info: { audio } },
+      {
+        kind: "media",
+        id: "fragment",
+        runId: "run",
+        bytes: 16,
+        seq: 0,
+        timing: { video: [[0, 10]], audio: [], randomAccessPoints: [0], reorderGuardSeconds: 0 }
+      }
+    ]) {
+      assert.equal(cache.reserve(cache.descriptor(entry)), true);
+      cache.commit(entry.id);
+    }
+    assert.equal(cache.lookup(5)?.end, audio ? undefined : 10);
+  }
+});
 class Directory {
   constructor() {
     this.items = new Map();

@@ -41,12 +41,12 @@ else
 fi
 remux_cache=$(printf '%s' "${REMUX_CLIENT_CACHE_MAX_MIB:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 case "$remux_cache" in
-  '') remux_cache=512 ;;
+  '') remux_cache=2048 ;;
   *[!0-9]*) remux_cache=0 ;;
   *) remux_cache=$(printf '%s' "$remux_cache" | sed 's/^0*//'); remux_cache=${remux_cache:-0}
      if [ "${#remux_cache}" -gt 16 ] || { [ "${#remux_cache}" -eq 16 ] && [ "$remux_cache" -gt 9007199254740991 ]; }; then remux_cache=0
      elif [ "$remux_cache" -lt 128 ]; then remux_cache=0
-     elif [ "$remux_cache" -gt 512 ]; then remux_cache=512; fi ;;
+     elif [ "$remux_cache" -gt 2048 ]; then remux_cache=2048; fi ;;
 esac
 
 if [ -z "${NUVIO_SUPABASE_URL:-}" ] || [ -z "${NUVIO_SUPABASE_ANON_KEY:-}" ]; then

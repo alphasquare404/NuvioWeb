@@ -5,6 +5,7 @@ import { clientRemuxAssets } from "./remuxClient.js";
 import { createEmbeddedSubtitles } from "./clientRemux/embeddedSubtitles.mjs";
 import { clientMediaUrlResolver } from "../streams/clientMediaUrlResolver.js";
 import { normalizeTrackLanguageCode } from "./trackLanguage.js";
+import { rankPreferredAudioOptions } from "./audioTrackRoles.js";
 
 export function createDecodePlayer({ video, requestHeaders, languages, emit, onError, onCues }) {
   const audioContext = takeDecodeAudioContext();
@@ -23,6 +24,7 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
 
   const wakeLock = createWakeLock();
   let input;
+  let sourceKind;
   let playback;
   let subtitles;
   let ready = 0;
@@ -44,7 +46,7 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
     }
   });
   expose("duration", { get: duration });
-  expose("readyState", { get: () => ready });
+  expose("readyState", { get: () => (ready === 3 && state()?.buffering ? 2 : ready) });
   expose("ended", { get: () => Boolean(state()?.ended) });
   expose("seeking", { get: () => seekPending });
   expose("videoWidth", { get: () => (ready >= 2 ? canvas.width : 0) });
@@ -98,25 +100,36 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
   }
 
   function chooseAudio(tracks) {
-    for (const language of languages) {
-      const code = normalizeTrackLanguageCode(language);
-      if (!code) continue;
-      const exact = tracks.find((track) => normalizeTrackLanguageCode(track.language) === code);
-      const base = code.split("-")[0];
-      const match =
-        exact ||
-        tracks.find((track) => normalizeTrackLanguageCode(track.language).split("-")[0] === base);
-      if (match) return match.index;
-    }
-    return tracks.find((track) => track.default)?.index ?? tracks[0]?.index ?? -1;
+    const options = tracks.map((track) => ({
+      entry: { track },
+      languageKey: normalizeTrackLanguageCode(track.language),
+      supported: track.supported !== false
+    }));
+    const targets = languages
+      .map((language) =>
+        language === "original" ? language : normalizeTrackLanguageCode(language)
+      )
+      .filter(Boolean);
+    const choice = rankPreferredAudioOptions(
+      options,
+      targets,
+      (option, code) => option.languageKey.split("-")[0] === code.split("-")[0]
+    );
+    return (
+      choice?.entry.track.index ??
+      tracks.find((track) => track.default)?.index ??
+      tracks[0]?.index ??
+      -1
+    );
   }
 
   async function seek(value) {
     if (!playback || !Number.isFinite(value)) return;
-    seekPending = value < duration();
-    if (seekPending) emit("seeking");
+    const waitForFrame = value < duration();
+    seekPending = waitForFrame;
+    if (waitForFrame) emit("seeking");
     playback.seek(value);
-    if (!seekPending) emit("seeked");
+    if (!waitForFrame) emit("seeked");
   }
 
   async function resume() {
@@ -143,16 +156,17 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
 
   return {
     canvas,
-    async start({ url, start = 0, autoplay, playbackRate }) {
+    async start({ url, start = 0, autoplay, playbackRate, adaptiveKind }) {
+      sourceKind = adaptiveKind;
       pendingPlay = autoplay;
       emit("loadstart");
       const module = await import(new URL("decode-runtime.js", assetBase).href);
       signal.throwIfAborted();
       let headers = requestHeaders;
       try {
-        input = await module.openDecodeSource({ url, headers, signal });
+        input = await module.openDecodeSource({ url, headers, signal, adaptiveKind });
       } catch (error) {
-        if (!clientMediaUrlResolver.canUseHost(url) || signal.aborted) throw error;
+        if (adaptiveKind || !clientMediaUrlResolver.canUseHost(url) || signal.aborted) throw error;
         const resolved = await clientMediaUrlResolver.resolve(url, { signal, skipDirect: true });
         if (!resolved?.ok || resolved.url === url) throw error;
         if (new URL(resolved.url).origin !== new URL(url).origin) headers = null;
@@ -168,10 +182,10 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
           chooseAudio,
           onState: reportState,
           onFrame: reportFrame,
-          onError: () => {
+          onError: (error) => {
             if (signal.aborted) return;
             failed = true;
-            onError();
+            onError(error);
           }
         });
       } catch (error) {
@@ -226,7 +240,7 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
       emit("loadedmetadata");
       if (pendingPlay) {
         const onReady = () => {
-          if (pendingPlay) void resume().catch(() => onError());
+          if (pendingPlay) void resume().catch(onError);
         };
         if (ready >= 2) onReady();
         else video.addEventListener("canplay", onReady, { once: true, signal });
@@ -238,24 +252,45 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
         state: failed ? "error" : ready >= 2 ? "ready" : "opening",
         position: time(),
         duration: duration(),
+        sourceContainer: (playback && sourceKind?.toUpperCase()) || playback?.format,
+        sourceSizeBytes: playback?.sourceSizeBytes,
+        video: playback?.videoCodec,
+        videoCodecString: playback?.videoCodecString,
+        bufferedRanges: current?.bufferedRanges ?? null,
+        downloadedRanges: current?.downloadedRanges ?? null,
+        seekPath: current?.seekPath ?? null,
+        decodedPictureBytes: current?.decodedPictureBytes ?? 0,
+        decodedAudioBytes: current?.decodedAudioBytes ?? 0,
+        decodedAudioAheadSeconds: current?.decodedAudioAheadSeconds ?? 0,
+        scheduledAudioAheadSeconds: current?.scheduledAudioAheadSeconds ?? 0,
         restoring: seekPending,
         autoplayBlocked,
         audioTracks: (playback?.audioTracks || []).map((track) => ({
           ...track,
           id: String(track.index),
           label: track.name || track.language || "Audio " + (track.index + 1),
-          supported: true
+          supported: track.supported
         })),
         audioIndex: current?.audioIndex ?? -1,
         subtitle: subtitles?.snapshot() || { state: "off" }
       };
     },
     resume,
+    async recover(position, { paused = false } = {}) {
+      if (!playback || ready < 2 || signal.aborted) return false;
+      failed = false;
+      await seek(position);
+      if (paused) video.pause();
+      else await resume();
+      return !signal.aborted;
+    },
     pause: () => video.pause(),
     seek,
     async selectAudio(index) {
-      playback?.selectAudio(index);
+      const switched = await playback?.selectAudio(index);
+      if (signal.aborted) return false;
       emit("audiotrackschanged");
+      return switched;
     },
     setRate: (rate) => playback?.setRate(rate),
     setGain: (gain) => playback?.setGain(gain),
@@ -267,7 +302,7 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
       if (signal.aborted) return;
       abort.abort();
       void wakeLock.stop();
-      video.removeEventListener("volumechange", setVolume);
+      video.removeEventListener("volumechange", syncElementVolume);
       subtitles?.destroy();
       if (playback) playback.destroy();
       else input?.dispose();

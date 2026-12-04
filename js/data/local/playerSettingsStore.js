@@ -80,9 +80,7 @@ const DEFAULTS = {
   streamReuseLastLinkEnabled: false,
   streamReuseLastLinkCacheHours: 24,
   streamAutoPlayTimeoutSeconds: 3,
-  // Which playback implementation draws the picture. Opt-in and never assumed:
-  // the movi engine needs WebCodecs and a CORS-readable source, so a profile
-  // that never asked for it must keep the built-in player.
+  // Retained for profiles that predate the Mediabunny mode setting.
   playerEngine: "native",
   mediabunnyEnabled: true,
   // A failed decode can hand the stream to Remux & Transcode. Off keeps the
@@ -222,9 +220,8 @@ function normalizeExternalPlayerProgress(value) {
 
 const PLAYER_ENGINES = ["native", "movi"];
 
-// A stored value that no longer names a known engine falls back instead of being
-// kept: the playback route chooses on this value alone, so an unknown string
-// would be a player that never opens.
+// Preserve the legacy preference so older profiles still select the same
+// Mediabunny mode until they save an explicit mode.
 function normalizePlayerEngine(value) {
   const normalized = String(value || "")
     .trim()
@@ -428,6 +425,7 @@ export function normalizePlayerSettings(settings = {}) {
     ),
     playerEngine: normalizePlayerEngine(persistentSettings.playerEngine ?? DEFAULTS.playerEngine),
     mediabunnyEnabled: persistentSettings.mediabunnyEnabled !== false,
+    useStreamingPlayerForAdaptive: persistentSettings.useStreamingPlayerForAdaptive === true,
     playbackFallbackEnabled: persistentSettings.playbackFallbackEnabled !== false,
     mediabunnyMode: normalizeMediabunnyMode(
       persistentSettings.mediabunnyMode,

@@ -14,15 +14,38 @@ export async function holdStaging(id) {
     finished.catch(reject);
   });
 }
-export async function cleanOrphanStaging() {
-  const locks = globalThis.navigator?.locks;
-  if (!locks?.request) return;
-  const root = await navigator.storage.getDirectory(),
-    dir = await root.getDirectoryHandle("nuvio-remux-staging", { create: true });
-  for await (const name of dir.keys()) {
-    if (!/^[a-z0-9-]{1,80}$/.test(name)) continue;
-    await locks.request(prefix + name, { ifAvailable: true }, async (lock) => {
-      if (lock) await removeOwned(dir, name);
-    });
+let orphanSweep;
+export function cleanOrphanStaging({ storage, locks } = globalThis.navigator ?? {}) {
+  if (!storage?.getDirectory || !locks?.request) return;
+  orphanSweep ??= sweepOrphans(storage, locks).finally(() => {
+    orphanSweep = undefined;
+  });
+  return orphanSweep;
+}
+
+async function sweepOrphans(storage, locks) {
+  let skipped = 0;
+  let firstError;
+  try {
+    const root = await storage.getDirectory();
+    const dir = await root.getDirectoryHandle("nuvio-remux-staging");
+    for await (const name of dir.keys()) {
+      if (!/^[a-z0-9-]{1,80}$/.test(name)) continue;
+      try {
+        await locks.request(prefix + name, { ifAvailable: true }, async (lock) => {
+          if (lock) await removeOwned(dir, name);
+        });
+      } catch (error) {
+        firstError ??= error;
+        skipped++;
+      }
+    }
+  } catch (error) {
+    if (error?.name !== "NotFoundError") firstError ??= error;
   }
+  if (firstError)
+    console.warn("[ClientRemux] staging cleanup incomplete", {
+      error: /^[A-Za-z]{1,40}$/.test(firstError.name) ? firstError.name : "Error",
+      skipped
+    });
 }

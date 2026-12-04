@@ -14,11 +14,11 @@ export function normalizeRemuxPolicy({ mode = "", endpoint = "" } = {}) {
 
 export function normalizeRemuxCacheMiB(value) {
   const token = String(value ?? "").trim();
-  if (!token) return 512;
+  if (!token) return 2048;
   if (!/^\d+$/.test(token)) return 0;
   const amount = Number(token);
   if (!Number.isSafeInteger(amount) || amount < 128) return 0;
-  return Math.min(512, amount);
+  return Math.min(2048, amount);
 }
 
 export function resolveRemuxRoute({

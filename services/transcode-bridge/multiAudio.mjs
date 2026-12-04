@@ -1,5 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { ffmpegMediaInputArgs } from "../shared/ffmpegRuntime.mjs";
 export function parseAudioIndices(raw, selected) {
   if (!raw) return null;
   if (!/^[0-7](?:,[0-7]){1,7}$/.test(raw)) throw Error("invalid-audio-renditions");
@@ -11,8 +12,16 @@ export function parseAudioIndices(raw, selected) {
 
 // A single input, one video output, one audio-only rendition per requested track.
 // No encoder and no duplicate video for each language.
-export function multiAudioHlsArgs(source, indices, { videoTag = "" } = {}) {
-  const args = ["-hide_banner", "-loglevel", "error", "-y", "-i", source, "-map", "0:v:0"];
+export function multiAudioHlsArgs(source, indices, { videoTag = "", ffmpegRuntime = null } = {}) {
+  const args = [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-y",
+    ...ffmpegMediaInputArgs(source, ffmpegRuntime),
+    "-map",
+    "0:v:0"
+  ];
   for (const index of indices) args.push("-map", `0:a:${index}`);
   args.push("-c:v", "copy", "-c:a", "copy");
   if (videoTag) args.push("-tag:v", videoTag);

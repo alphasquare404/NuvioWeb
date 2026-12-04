@@ -48,8 +48,14 @@ export function storedProbeFacts(value) {
       const result = {};
       for (const key of ["index", "channels", "sampleRate"])
         if (Number.isFinite(track[key])) result[key] = track[key];
-      for (const key of ["codec", "profile", "language"])
+      for (const key of ["codec", "profile", "language", "title", "channelLayout"])
         if (typeof track[key] === "string") result[key] = track[key].slice(0, 128);
+      if (track.disposition) {
+        const flags = ["original", "comment", "visual_impaired", "dub"].filter(
+          (key) => track.disposition[key] === true
+        );
+        if (flags.length) result.disposition = Object.fromEntries(flags.map((key) => [key, true]));
+      }
       if (typeof track.default === "boolean") result.default = track.default;
       return result;
     });

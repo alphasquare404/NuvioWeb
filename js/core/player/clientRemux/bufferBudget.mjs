@@ -98,6 +98,11 @@ export class BufferBudget {
     const earliest = this.entries[0]?.end ?? this.lastEnd;
     this.randomAccessPoints = this.randomAccessPoints.filter((p) => p >= earliest - 1e-6);
   }
+  reconcileBuffered(ranges) {
+    this.entries = this.entries.filter(
+      ({ start, end }) => start == null || ranges.some(([from, to]) => end > from && start < to)
+    );
+  }
   // Removing part of a video GOP can also remove samples up to the following
   // keyframe. Evict only complete committed groups behind the safety margin.
   removalDependencyEnd(end) {
@@ -125,14 +130,17 @@ export class BufferBudget {
       throw Error("sourcebuffer-compressed-byte-budget");
     this.reservedBytes = writeBytes;
   }
-  append(bytes, bufferedEnd, last) {
+  append(bytes, bufferedEnd, last, bufferedStart) {
     if (bytes > this.reservedBytes || bytes <= 0) throw Error("invalid-output-reservation");
     this.reservedBytes -= bytes;
     this.pendingBytes += bytes;
     if (last) {
       if (this.reservedBytes) throw Error("incomplete-output-write");
       if (bufferedEnd > this.lastEnd) {
-        this.entries.push({ end: bufferedEnd, bytes: this.pendingBytes });
+        const start = Number.isFinite(bufferedStart)
+          ? Math.max(bufferedStart, this.lastEnd)
+          : undefined;
+        this.entries.push({ start, end: bufferedEnd, bytes: this.pendingBytes });
         this.pendingBytes = 0;
         this.lastEnd = bufferedEnd;
       }

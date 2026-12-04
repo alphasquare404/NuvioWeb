@@ -272,7 +272,7 @@
 }
 .desktop-browser
   #player
-  #playerUiRoot.player-presentation.nv-player:not(.nv-desktop)
+  #playerUiRoot.player-presentation.nv-player:not(.nv-desktop, .nv-tablet-portrait)
   .nv-utilities {
   width: 100%;
   margin-left: 0;
@@ -553,6 +553,15 @@
 }
 .desktop-browser #player #playerUiRoot.player-presentation .nv-mini-row .nv-value {
   flex: 0 0 auto;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-playback-info .nv-mini-row {
+  display: grid;
+  grid-template-columns: minmax(7em, 30%) minmax(0, 1fr);
+  align-items: start;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-playback-info .nv-value {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .desktop-browser #player #playerUiRoot.player-presentation .nv-mini-row select {
   background: var(--nv-base);
@@ -908,7 +917,6 @@
   top: 0;
   height: 4px;
   border-radius: 2px;
-  background: #c4ccd45c;
 }
 .desktop-browser #player #playerUiRoot.player-presentation .nv-seek-preview {
   top: auto;
@@ -1288,6 +1296,42 @@
   left: calc(var(--nv-controls-gutter) + var(--nv-safe-left));
   right: calc(var(--nv-controls-gutter) + var(--nv-safe-right));
 }
+.desktop-browser #player #playerUiRoot.player-presentation.nv-tablet-portrait {
+  --nv-header-gutter: 24px;
+  --nv-controls-gutter: 24px;
+  --nv-controls-bottom: clamp(22px, 3vh, 40px);
+}
+.desktop-browser #player #playerUiRoot.player-presentation.nv-tablet-portrait .nv-shade {
+  background: linear-gradient(#0009, transparent 19%, transparent 73%, #000c);
+}
+.desktop-browser
+  #player
+  #playerUiRoot.player-presentation.nv-tablet-portrait
+  :is(.nv-top, .nv-bottom) {
+  max-width: 760px;
+  margin-inline: auto;
+}
+.desktop-browser #player #playerUiRoot.player-presentation.nv-tablet-portrait .nv-portrait-summary {
+  display: none;
+}
+.desktop-browser #player #playerUiRoot.player-presentation.nv-tablet-portrait .nv-tools {
+  gap: 4px 8px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation.nv-tablet-portrait .nv-utilities {
+  width: auto;
+  max-width: 100%;
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation.nv-tablet-portrait .nv-labeled {
+  min-width: 44px;
+  padding-inline: 5px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation.nv-tablet-portrait .nv-volume input {
+  width: clamp(38px, 6cqi, 56px);
+}
 .desktop-browser #player #playerUiRoot.player-presentation .nv-center {
   left: calc(50% + (var(--nv-safe-left) - var(--nv-safe-right)) / 2);
 }
@@ -1599,6 +1643,36 @@
 }
 .desktop-browser #player #playerUiRoot.player-presentation[data-error="true"] .nv-error {
   z-index: 4;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-error-copy {
+  margin-block: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-error-copy details {
+  max-height: min(36vh, 18rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+@container nv-preview (max-width: 700px) {
+  .desktop-browser #player #playerUiRoot.player-presentation.nv-desktop .nv-tools {
+    flex-wrap: wrap;
+  }
+  .desktop-browser #player #playerUiRoot.player-presentation.nv-desktop .nv-utilities {
+    flex-wrap: wrap;
+  }
+}
+@media (max-height: 440px) {
+  .desktop-browser #player #playerUiRoot.player-presentation.nv-mobile .nv-center,
+  .desktop-browser #player #playerUiRoot.player-presentation.nv-mobile.nv-portrait .nv-center {
+    top: 44%;
+  }
+  .desktop-browser #player #playerUiRoot.player-presentation[data-error="true"] .nv-error {
+    place-items: start center;
+    padding-block: calc(48px + var(--nv-safe-top)) calc(12px + var(--nv-safe-bottom));
+  }
 }
 .desktop-browser #player #playerUiRoot.player-presentation[data-error="true"] .nv-top {
   z-index: 5;

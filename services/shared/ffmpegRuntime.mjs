@@ -30,6 +30,15 @@ export function resolveFFmpegPath() {
   return ffmpegCandidates()[0].path;
 }
 
+export function ffmpegMediaInputArgs(source, runtime) {
+  if (!/^https?:\/\//i.test(source)) return ["-i", source];
+  // Older FFmpeg backs off at 0, 1, then 3 seconds. Newer builds can
+  // replace that delay with Retry-After, so enforce the request count too.
+  const reconnect = ["-reconnect_on_http_error", "400", "-reconnect_delay_max", "3"];
+  if (runtime?.reconnectMaxRetries) reconnect.push("-reconnect_max_retries", "3");
+  return [...reconnect, "-i", source];
+}
+
 // A bounded, local startup check. No stream is downloaded or decoded. An explicit
 // FFMPEG_PATH is authoritative; never silently replace a hoster's broken override.
 export async function inspectFFmpegRuntime({
@@ -47,10 +56,11 @@ export async function inspectFFmpegRuntime({
     try {
       const version = await run(candidate.path, ["-hide_banner", "-version"], options);
       if (!/^ffmpeg version\s/im.test(version.stdout || "")) continue;
-      const [muxers, encoders, protocols] = await Promise.all([
+      const [muxers, encoders, protocols, httpHelp] = await Promise.all([
         run(candidate.path, ["-hide_banner", "-muxers"], options),
         run(candidate.path, ["-hide_banner", "-encoders"], options),
-        run(candidate.path, ["-hide_banner", "-protocols"], options)
+        run(candidate.path, ["-hide_banner", "-protocols"], options),
+        run(candidate.path, ["-hide_banner", "-h", "protocol=http"], options).catch(() => null)
       ]);
       const network =
         /^\s*https\s*$/m.test(protocols.stdout) && /^\s*http\s*$/m.test(protocols.stdout);
@@ -67,6 +77,7 @@ export async function inspectFFmpegRuntime({
         audioTranscoding: network && mp4 && aac,
         videoTranscoding: network && mp4 && aac && h264,
         hls: network && mp4 && hls,
+        reconnectMaxRetries: /^\s*-reconnect_max_retries\s/m.test(httpHelp?.stdout || ""),
         reason: network && mp4 ? null : "required-formats-unavailable"
       };
     } catch {

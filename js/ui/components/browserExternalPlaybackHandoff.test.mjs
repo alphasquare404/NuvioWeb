@@ -25,6 +25,44 @@ function createRuntime() {
 
 const progressContext = { itemId: "movie:1", itemType: "movie", title: "A title" };
 
+test("an earlier callback cannot clear the next external playback", async () => {
+  const runtime = createRuntime();
+  let value = 0;
+  runtime.crypto.getRandomValues = (bytes) => bytes.fill(++value);
+  const launch = (itemId) =>
+    beginExternalPlaybackHandoff({
+      runtime,
+      playerMode: "outplayer",
+      automatic: true,
+      profileId: "1",
+      progressContext: { ...progressContext, itemId }
+    });
+  launch("movie:1");
+  let release;
+  let began;
+  const applying = new Promise((resolve) => {
+    began = resolve;
+  });
+  const hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  installExternalPlaybackReturnCoordinator({
+    runtime,
+    getProfileId: () => "1",
+    fetchImpl: async () => ({ ok: true, json: async () => ({ found: true, outcome: "finished" }) }),
+    onAutomaticReport: async () => {
+      began();
+      await hold;
+      return true;
+    }
+  });
+  await applying;
+  const next = launch("movie:2");
+  release();
+  await settle();
+  assert.equal(readPendingExternalPlaybackHandoff({ runtime })?.token, next.token);
+});
+
 // The first collection attempt runs in the same task as the wake-up rather
 // than through a timer, so the queue has to be given a chance to fill before
 // it is drained, and again after each retry schedules the next one.

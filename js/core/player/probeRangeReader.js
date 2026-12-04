@@ -1,5 +1,6 @@
 import { secureMediaUrl } from "../streams/secureMediaUrl.js";
 import { inspectProbeHttpFailure } from "./probeDiagnostics.js";
+import { retryTorBoxCdnBadRequest } from "./clientRemux/sourceHttpRetry.mjs";
 
 export const PROBE_CHUNK_BYTES = 256 * 1024;
 export const PROBE_MAX_CHUNK_BYTES = 1024 * 1024;
@@ -97,9 +98,18 @@ export function createProbeRangeReader(
         signal,
         headers: { Range: "bytes=" + start + "-" + end }
       };
+      const requestRange = () =>
+        retryTorBoxCdnBadRequest(
+          () => fetchImpl(target, requestOptions),
+          target,
+          signal,
+          () => {
+            diagnostics.rangeHttp400Retry = true;
+          }
+        );
       let response;
       try {
-        response = await fetchImpl(target, requestOptions);
+        response = await requestRange();
       } catch (error) {
         const resolved =
           prepared && diagnostics.hostResolveStatus === "failed"
@@ -115,7 +125,7 @@ export function createProbeRangeReader(
           signal?.throwIfAborted();
           diagnostics.rangeNetworkRetry = true;
         }
-        response = await fetchImpl(target, requestOptions);
+        response = await requestRange();
       }
       // A redirected request can arrive at the CDN as a full GET. Cancel it
       // without reading the body, then ask that CORS-readable final URL for
@@ -132,7 +142,7 @@ export function createProbeRangeReader(
         diagnostics.initialRangeStatus = response.status;
         await response.body?.cancel();
         target = finalUrl;
-        response = await fetchImpl(target, requestOptions);
+        response = await requestRange();
       }
       const rangeHeader = response.headers.get("Content-Range");
       const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(rangeHeader || "");
@@ -156,13 +166,21 @@ export function createProbeRangeReader(
           const headUrl = response.url || target;
           let head;
           try {
-            head = await fetchImpl(headUrl, {
+            const options = {
               method: "HEAD",
               mode: "cors",
               credentials: "omit",
               cache: "no-store",
               signal
-            });
+            };
+            head = await retryTorBoxCdnBadRequest(
+              () => fetchImpl(headUrl, options),
+              headUrl,
+              signal,
+              () => {
+                diagnostics.headHttp400Retry = true;
+              }
+            );
           } catch (error) {
             if (error?.name !== "TypeError" || !resolveHead || signal?.aborted) throw error;
             const length = await resolveHead(headUrl, {}, signal);

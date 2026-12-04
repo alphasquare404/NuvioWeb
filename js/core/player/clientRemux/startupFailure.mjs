@@ -184,6 +184,7 @@ export function clientRemuxFailureFacts(phase, error, stats, video) {
     "sourceOpenMs",
     "rangeAttempts",
     "rangeNetworkRetries",
+    "rangeHttp400Retries",
     "rangeHostHeadUsed",
     "rangeSuccesses",
     "lastRangeMs",

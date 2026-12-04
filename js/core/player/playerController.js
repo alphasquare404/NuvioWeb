@@ -15,7 +15,7 @@ import { WatchProgressSyncService } from "../profile/watchProgressSyncService.js
 import { nativeVideoEngine } from "./engines/nativeVideoEngine.js";
 import { hlsJsEngine } from "./engines/hlsJsEngine.js";
 import { dashJsEngine } from "./engines/dashJsEngine.js";
-import { isTerminalHlsHttpStatus } from "./hlsNetworkErrorPolicy.js";
+import { hlsMediaLoadPolicies, isTerminalHlsHttpStatus } from "./hlsNetworkErrorPolicy.js";
 import { loadStreamingLibs } from "../../runtime/loadStreamingLibs.js";
 
 import { loadClientRemux } from "./remuxClient.js";
@@ -518,45 +518,45 @@ export const PlayerController = {
     return Math.max(0, Number(this.lastKnownDurationSeconds || 0), Number(sourceSeconds || 0));
   },
 
-  getBufferedTimeSeconds() {
-    try {
-      const video = this.video;
-      const durationSeconds = Number(video?.duration || 0);
-      const currentSeconds = Number(video?.currentTime || 0);
-      const ranges = video?.buffered;
-      if (
-        !ranges ||
-        !Number.isFinite(durationSeconds) ||
-        durationSeconds <= 0 ||
-        !Number.isFinite(currentSeconds) ||
-        currentSeconds < 0
-      ) {
-        return null;
-      }
-
-      const rangeCount = Number(ranges.length || 0);
-      if (!Number.isFinite(rangeCount) || rangeCount <= 0) {
-        return null;
-      }
-      for (let index = 0; index < rangeCount; index += 1) {
-        const startSeconds = Number(ranges.start(index));
-        const endSeconds = Number(ranges.end(index));
-        if (
-          Number.isFinite(startSeconds) &&
-          Number.isFinite(endSeconds) &&
-          startSeconds >= 0 &&
-          endSeconds >= startSeconds &&
-          startSeconds <= currentSeconds &&
-          endSeconds >= currentSeconds
-        ) {
-          return Math.max(0, Math.min(endSeconds, durationSeconds));
-        }
-      }
-    } catch (_) {
-      // TimeRanges can change while it is being read.
+  getPlaybackBufferedRanges() {
+    if (this.playbackEngine === "mediabunny-decode") {
+      return this.clientRemux?.snapshot()?.bufferedRanges ?? null;
     }
+    try {
+      const ranges = this.video?.buffered;
+      if (!ranges) return null;
+      return Array.from({ length: ranges.length }, (_, index) => [
+        ranges.start(index),
+        ranges.end(index)
+      ]).filter(([start, end]) => Number.isFinite(start) && Number.isFinite(end) && end > start);
+    } catch (_) {
+      return null;
+    }
+  },
 
-    return null;
+  getPlaybackDownloadedRanges() {
+    if (this.playbackEngine !== "mediabunny-decode") return null;
+    return this.clientRemux?.snapshot()?.downloadedRanges ?? null;
+  },
+
+  getBufferedTimeSeconds() {
+    const current = this.getCurrentTimeSeconds();
+    return (
+      this.getPlaybackBufferedRanges()?.find(
+        ([start, end]) => start <= current && end >= current
+      )?.[1] ?? null
+    );
+  },
+
+  chooseRuntimeRecovery({ url, cause, httpStatus, allowModeFallback, retried, modeChanged }) {
+    if (isTerminalHlsHttpStatus(httpStatus)) return null;
+    if ((cause === "network" || cause === "stall") && !retried) {
+      return { engine: null };
+    }
+    if (!allowModeFallback || modeChanged) return null;
+    if (this.playbackEngine === "mediabunny-decode") return { engine: "decode-fallback" };
+    const engine = this.getAlternativePlaybackEngine(url);
+    return engine ? { engine } : null;
   },
 
   seekToSeconds(targetSeconds) {
@@ -570,9 +570,16 @@ export const PlayerController = {
     }
     if (this.clientRemux) {
       const runtime = this.clientRemux;
-      void runtime.seek(seconds).catch(() => {
-        if (this.clientRemux === runtime) this.reportClientRemuxError("seek-failed");
-      });
+      const request = (this.pendingRuntimeSeek = { runtime });
+      void runtime
+        .seek(seconds)
+        .catch(() => {
+          if (this.clientRemux === runtime && this.pendingRuntimeSeek === request)
+            this.reportClientRemuxError("seek-failed");
+        })
+        .finally(() => {
+          if (this.pendingRuntimeSeek === request) this.pendingRuntimeSeek = null;
+        });
       return true;
     }
     try {
@@ -585,6 +592,13 @@ export const PlayerController = {
 
   isClientRemuxRestoring() {
     return Boolean(this.clientRemux?.snapshot().restoring);
+  },
+  isPlaybackSeeking() {
+    return Boolean(
+      this.video?.seeking ||
+      (this.clientRemux && this.pendingRuntimeSeek?.runtime === this.clientRemux) ||
+      this.isClientRemuxRestoring()
+    );
   },
   getClientSubtitleTracks() {
     return this.clientRemux?.getSubtitleTracks() || [];
@@ -648,12 +662,19 @@ export const PlayerController = {
     return JSON.stringify(facts);
   },
   reportClientRemuxError(reason) {
-    this.lastPlaybackErrorCode = 4;
-    this.emitVideoEvent("error", { mediaErrorCode: 4, reason });
+    const mediaErrorCode =
+      /^(?:range-(?:response-invalid|body-truncated|(?:headers|body)-timeout)|adaptive-(?:source-read-failed|http-\d{3})|typeerror)$/i.test(
+        reason
+      )
+        ? 2
+        : 4;
+    this.lastPlaybackErrorCode = mediaErrorCode;
+    this.emitVideoEvent("playbackcontrollererror", { mediaErrorCode, reason });
   },
   disposeClientRemux() {
     const runtime = this.clientRemux;
     this.clientRemux = null;
+    this.pendingRuntimeSeek = null;
     if (runtime)
       this.clientRemuxDisposal = this.clientRemuxDisposal
         .catch(() => {})
@@ -990,6 +1011,7 @@ export const PlayerController = {
   buildHlsConfig(requestHeaders = {}) {
     const forwardedHeaders = this.normalizePlaybackHeaders(requestHeaders);
     return {
+      ...hlsMediaLoadPolicies(hlsJsEngine.getConstructor()?.DefaultConfig),
       autoStartLoad: false,
       enableWorker: true,
       lowLatencyMode: false,
@@ -1026,40 +1048,6 @@ export const PlayerController = {
     };
   },
 
-  pickInitialHlsLevel(levels = []) {
-    const candidates = Array.isArray(levels) ? levels : [];
-    let selectedIndex = -1;
-    let selectedScore = -1;
-    candidates.forEach((level, index) => {
-      const height = Number(level?.height || 0);
-      const bitrate = Number(level?.bitrate || level?.attrs?.BANDWIDTH || 0);
-      const score = height * 1000000000 + bitrate;
-      if (score > selectedScore) {
-        selectedScore = score;
-        selectedIndex = index;
-      }
-    });
-    return selectedIndex;
-  },
-
-  primeHlsInitialLevel(hls) {
-    const initialLevel = this.pickInitialHlsLevel(hls?.levels);
-    if (!Number.isFinite(initialLevel) || initialLevel < 0) {
-      return -1;
-    }
-    try {
-      hls.startLevel = initialLevel;
-    } catch (_) {
-      // Ignore unsupported hls.js builds.
-    }
-    try {
-      hls.nextAutoLevel = initialLevel;
-    } catch (_) {
-      // Keep ABR enabled even if the hint is unsupported.
-    }
-    return initialLevel;
-  },
-
   playWithHlsJs(url, requestHeaders = {}, playToken = null) {
     if (!this.video || !this.canUseHlsJs()) {
       return false;
@@ -1080,8 +1068,8 @@ export const PlayerController = {
     }
     this.hlsInstance = hls;
     this.playbackEngine = "hls.js";
-    let networkRecoveryAttempts = 0;
-    let mediaRecoveryAttempts = 0;
+    let networkRecoveryAt = null;
+    let mediaRecoveryAt = null;
     let transientLevelNotFoundRetries = 0;
     let transientLevelNotFoundRetryTimer = null;
 
@@ -1096,7 +1084,7 @@ export const PlayerController = {
       clearTransientLevelNotFoundRetry();
       this.lastPlaybackErrorCode = 2;
       this.teardownHlsInstance();
-      this.emitVideoEvent("error", {
+      this.emitVideoEvent("playbackcontrollererror", {
         playbackEngine: "hls.js",
         mediaErrorCode: 2,
         hlsErrorType: String(data.type || ""),
@@ -1128,7 +1116,7 @@ export const PlayerController = {
           console.warn("HLS level 404 retry failed", error);
           this.lastPlaybackErrorCode = 2;
           this.teardownHlsInstance();
-          this.emitVideoEvent("error", {
+          this.emitVideoEvent("playbackcontrollererror", {
             playbackEngine: "hls.js",
             mediaErrorCode: 2,
             hlsErrorType: "networkError",
@@ -1167,12 +1155,12 @@ export const PlayerController = {
           emitFatalHlsNetworkError(data, responseCode);
           return;
         }
-        if (networkRecoveryAttempts >= 1) {
+        if (networkRecoveryAt !== null) {
           emitFatalHlsNetworkError(data, responseCode);
           return;
         }
         try {
-          networkRecoveryAttempts += 1;
+          networkRecoveryAt = Number(this.video?.currentTime) || 0;
           hls.startLoad();
           return;
         } catch (_) {
@@ -1180,10 +1168,10 @@ export const PlayerController = {
         }
       }
       if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-        if (mediaRecoveryAttempts >= 1) {
+        if (mediaRecoveryAt !== null) {
           this.lastPlaybackErrorCode = 3;
           this.teardownHlsInstance();
-          this.emitVideoEvent("error", {
+          this.emitVideoEvent("playbackcontrollererror", {
             playbackEngine: "hls.js",
             mediaErrorCode: 3,
             hlsErrorType: String(data.type || ""),
@@ -1192,7 +1180,7 @@ export const PlayerController = {
           return;
         }
         try {
-          mediaRecoveryAttempts += 1;
+          mediaRecoveryAt = Number(this.video?.currentTime) || 0;
           hls.recoverMediaError();
           return;
         } catch (_) {
@@ -1201,7 +1189,7 @@ export const PlayerController = {
       }
       this.lastPlaybackErrorCode = 4;
       this.teardownHlsInstance();
-      this.emitVideoEvent("error", {
+      this.emitVideoEvent("playbackcontrollererror", {
         playbackEngine: "hls.js",
         mediaErrorCode: 4,
         hlsErrorType: String(data.type || ""),
@@ -1213,6 +1201,21 @@ export const PlayerController = {
       clearTransientLevelNotFoundRetry();
       transientLevelNotFoundRetries = 0;
     });
+    if (Hls.Events.FRAG_BUFFERED) {
+      let recoverySeek = this.mediaSeekGeneration;
+      hls.on(Hls.Events.FRAG_BUFFERED, (_, data) => {
+        if (this.hlsInstance !== hls || data?.frag?.type !== "main" || this.video?.seeking) return;
+        const position = Number(this.video?.currentTime) || 0;
+        if (recoverySeek !== this.mediaSeekGeneration) {
+          recoverySeek = this.mediaSeekGeneration;
+          if (networkRecoveryAt !== null) networkRecoveryAt = position;
+          if (mediaRecoveryAt !== null) mediaRecoveryAt = position;
+        }
+        if (networkRecoveryAt !== null && position - networkRecoveryAt >= 10)
+          networkRecoveryAt = null;
+        if (mediaRecoveryAt !== null && position - mediaRecoveryAt >= 10) mediaRecoveryAt = null;
+      });
+    }
 
     hls.on(Hls.Events.MEDIA_ATTACHED, () => {
       if (!this.isPlaybackRequestActive(playToken, url)) {
@@ -1223,7 +1226,7 @@ export const PlayerController = {
       } catch (error) {
         console.warn("HLS source attach failed", error);
         this.lastPlaybackErrorCode = 4;
-        this.emitVideoEvent("error", {
+        this.emitVideoEvent("playbackcontrollererror", {
           playbackEngine: "hls.js",
           mediaErrorCode: 4,
           hlsErrorType: "attach",
@@ -1236,7 +1239,6 @@ export const PlayerController = {
       if (!this.isPlaybackRequestActive(playToken, url)) {
         return;
       }
-      this.primeHlsInitialLevel(hls);
       try {
         hls.startLoad();
       } catch (_) {
@@ -1268,7 +1270,7 @@ export const PlayerController = {
     return true;
   },
 
-  playWithDashJs(url, playToken = null) {
+  playWithDashJs(url, playToken = null, requestHeaders = {}) {
     if (!this.video || !this.canUseDashJs()) {
       return false;
     }
@@ -1287,15 +1289,32 @@ export const PlayerController = {
       }
       player.updateSettings?.({
         streaming: {
-          fastSwitchEnabled: true,
           lowLatencyEnabled: false,
-          scheduleWhilePaused: false,
-          bufferToKeep: 20,
-          bufferPruningInterval: 20,
-          stableBufferTime: 12
+          scheduling: { scheduleWhilePaused: false },
+          buffer: {
+            fastSwitchEnabled: true,
+            bufferToKeep: 20,
+            bufferPruningInterval: 20,
+            stableBufferTime: 12
+          }
         }
       });
-      player.initialize(this.video, url, true);
+      const headers = Object.entries(this.normalizePlaybackHeaders(requestHeaders));
+      if (headers.length) {
+        const source = new URL(url, globalThis.location?.href);
+        player.extend?.(
+          "RequestModifier",
+          () => ({
+            modifyRequestHeader(xhr, request) {
+              if (request?.url && new URL(request.url, source).origin === source.origin) {
+                for (const [name, value] of headers) xhr.setRequestHeader(name, value);
+              }
+              return xhr;
+            }
+          }),
+          true
+        );
+      }
       const dashEvents = dashJsEngine.getEvents();
       const emitTracksChanged = () => {
         if (!this.isPlaybackRequestActive(playToken, url)) {
@@ -1307,27 +1326,28 @@ export const PlayerController = {
         if (!this.isPlaybackRequestActive(playToken, url)) {
           return;
         }
-        const errorText = String(
-          event?.error?.message || event?.event?.message || event?.message || ""
-        ).toLowerCase();
-        let mediaErrorCode = 4;
-        if (
-          errorText.includes("network") ||
-          errorText.includes("download") ||
-          errorText.includes("manifest")
-        ) {
-          mediaErrorCode = 2;
-        } else if (
-          errorText.includes("decode") ||
-          errorText.includes("mediasource") ||
-          errorText.includes("append")
-        ) {
-          mediaErrorCode = 3;
+        const dashCode = Number(event?.error?.code);
+        const request = event?.error?.data?.request;
+        const mediaType = request?.mediaType || request?.mediaInfo?.type;
+        const mandatoryTrack = mediaType === "video" || mediaType === "audio";
+        // Media fragment retries and rendition changes remain owned by dash.js.
+        // Its buffer watchdog handles stalls if it cannot replace a fragment.
+        const mediaErrorCode =
+          [11, 25].includes(dashCode) || (mandatoryTrack && [26, 28].includes(dashCode))
+            ? 2
+            : [10, 23, 24, 31, 32].includes(dashCode) || (mandatoryTrack && dashCode === 20)
+              ? 4
+              : 0;
+        if (!mediaErrorCode) {
+          console.warn("[DASH] recoverable library event", { code: dashCode });
+          return;
         }
         this.lastPlaybackErrorCode = mediaErrorCode;
-        this.emitVideoEvent("error", {
+        this.emitVideoEvent("playbackcontrollererror", {
           playbackEngine: "dash.js",
           mediaErrorCode,
+          dashCode,
+          httpStatus: Number(event?.error?.data?.response?.status) || null,
           dashError: String(event?.error?.message || event?.message || "")
         });
       };
@@ -1345,14 +1365,12 @@ export const PlayerController = {
         if (dashEvents.ERROR) {
           player.on?.(dashEvents.ERROR, emitDashError);
         }
-        if (dashEvents.PLAYBACK_ERROR) {
-          player.on?.(dashEvents.PLAYBACK_ERROR, emitDashError);
-        }
       } catch (_) {
         // Ignore dash event binding issues.
       }
       this.dashInstance = player;
       this.playbackEngine = "dash.js";
+      player.initialize(this.video, url, true);
       return true;
     } catch (error) {
       console.warn("DASH source attach failed", error);
@@ -1363,7 +1381,7 @@ export const PlayerController = {
       }
       this.dashInstance = null;
       this.lastPlaybackErrorCode = 4;
-      this.emitVideoEvent("error", {
+      this.emitVideoEvent("playbackcontrollererror", {
         playbackEngine: "dash.js",
         mediaErrorCode: 4,
         dashError: String(error?.message || error || "")
@@ -1382,6 +1400,12 @@ export const PlayerController = {
       index,
       label: String(track?.labels?.[0]?.text || track?.lang || `Track ${index + 1}`),
       language: String(track?.lang || ""),
+      codec: track.codec,
+      channels: track.audioChannelConfigurationsWithSchemeIdUri?.find(
+        ({ schemeIdUri, value }) =>
+          schemeIdUri === "urn:mpeg:dash:23003:3:audio_channel_configuration:2011" &&
+          /^\d+$/.test(String(value))
+      )?.value,
       raw: track
     }));
   },
@@ -1702,6 +1726,9 @@ export const PlayerController = {
     listen("pause", () => {
       if (!this.isClientRemuxRestoring()) this.isPlaying = false;
     });
+    listen("seeking", () => {
+      this.mediaSeekGeneration = (this.mediaSeekGeneration || 0) + 1;
+    });
     listen("ended", () => {
       if (this.isClientRemuxRestoring()) return;
       this.isPlaying = false;
@@ -1715,7 +1742,7 @@ export const PlayerController = {
       this.flushProgress(completedMs, durationMs > 0 ? durationMs : completedMs, false, context);
     });
 
-    listen("error", (e) => {
+    const onPlaybackError = (e) => {
       this.isPlaying = false;
       const customErrorCode = Number(e?.detail?.mediaErrorCode || 0);
       const nativeErrorCode = Number(this.video?.error?.code || 0);
@@ -1730,7 +1757,9 @@ export const PlayerController = {
         networkState: this.video?.networkState
       };
       console.error("Video error:", diagnostic);
-    });
+    };
+    listen("error", onPlaybackError);
+    listen("playbackcontrollererror", onPlaybackError);
 
     return true;
   },
@@ -1797,7 +1826,10 @@ export const PlayerController = {
       };
       this.visibilityFlushHandler = () => {
         if (document.visibilityState === "hidden") {
-          this.lifecycleFlushHandler?.();
+          // Visibility can change during uninterrupted playback (e.g. PiP or
+          // checking the tracker in another tab). Persist locally/cloud without
+          // closing the scrobble session.
+          this.flushCurrentProgress({ forceCloudSync: true });
         }
       };
       window.addEventListener("pagehide", this.lifecycleFlushHandler);
@@ -1889,8 +1921,30 @@ export const PlayerController = {
         emit: (event) => {
           if (active()) this.emitVideoEvent(event);
         },
-        onError: () => {
-          if (active()) this.reportClientRemuxError("mediabunny-decode-failed");
+        onError: (error) => {
+          if (active()) {
+            const message = String(error?.message || "");
+            const transport =
+              error?.name === "TimeoutError" ||
+              Number(error?.httpStatus) > 0 ||
+              /^(?:Load failed|Failed to fetch|NetworkError|adaptive-source-read-failed|range-(?:body-truncated|(?:headers|body)-timeout))\b/i.test(
+                message
+              );
+            const mediaErrorCode = transport ? 2 : 4;
+            this.lastPlaybackErrorCode = mediaErrorCode;
+            this.emitVideoEvent("playbackcontrollererror", {
+              playbackEngine: "mediabunny-decode",
+              mediaErrorCode,
+              reason:
+                error?.code === "DECODE_VIDEO_UNRECOVERABLE"
+                  ? "decode-video-unrecoverable"
+                  : transport
+                    ? "decode-source-read-failed"
+                    : "mediabunny-decode-failed",
+              decodeError: message,
+              httpStatus: Number(error?.httpStatus) || null
+            });
+          }
         },
         onCues: (cues) => {
           if (active()) onSubtitleCues?.(cues);
@@ -1900,6 +1954,7 @@ export const PlayerController = {
       try {
         await runtime.start({
           url: requestedUrl,
+          adaptiveKind: decodePlayback.adaptiveKind,
           start: decodePlayback.start,
           autoplay: !(this.startupAudioGateActive && this.startupAudioGatePausesPlayback),
           playbackRate: this.desiredPlaybackRate
@@ -1920,6 +1975,7 @@ export const PlayerController = {
         video: this.video,
         requestHeaders,
         expectedAudio: playbackPlan.expectedAudio,
+        adaptiveKind: playbackPlan.adaptiveKind,
         transcode:
           playbackPlan.method === "audio-transcode" ? "audio" : playbackPlan.method === "transcode",
         canResolveSource: (sourceUrl) =>
@@ -2005,7 +2061,7 @@ export const PlayerController = {
         });
       }
     } else if (preferredEngine === "dash.js") {
-      const dashStarted = this.playWithDashJs(url, playToken);
+      const dashStarted = this.playWithDashJs(url, playToken, requestHeaders);
       if (!dashStarted) {
         this.applyNativeSource(url, sourceType || "application/dash+xml", "native-dash");
       }
@@ -2038,7 +2094,7 @@ export const PlayerController = {
           if (!this.isUnsupportedSourceError(error) || !this.canUseDashJs()) {
             return false;
           }
-          const fallbackStarted = this.playWithDashJs(url, playToken);
+          const fallbackStarted = this.playWithDashJs(url, playToken, requestHeaders);
           if (fallbackStarted) {
             this.isPlaying = true;
           }

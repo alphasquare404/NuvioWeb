@@ -1,5 +1,5 @@
 import { mergeRanges, includesTime } from "./mediaFragments.mjs";
-export const MAX_CACHE_BYTES = 512 * 1024 * 1024,
+export const MAX_CACHE_BYTES = 2048 * 1024 * 1024,
   MIN_CACHE_BYTES = 128 * 1024 * 1024,
   MAX_INDEX_BYTES = 1024 * 1024,
   MAX_UNITS = 4096;
@@ -74,6 +74,7 @@ export class CacheIndex {
           "duration",
           "start",
           "requested",
+          "timestampOffset",
           "mime",
           "video",
           "audio",
@@ -137,7 +138,7 @@ export class CacheIndex {
     this.entries.delete(id);
     this.pending.delete(id);
   }
-  lookup(time) {
+  lookup(time, minimumAhead = 0) {
     const runs = [
       ...new Set([...this.entries.values()].filter((e) => e.kind === "media").map((e) => e.runId))
     ];
@@ -158,17 +159,19 @@ export class CacheIndex {
           chain.push(units[j]);
         const video = mergeRanges(chain.flatMap((e) => e.timing.video)),
           audio = mergeRanges(chain.flatMap((e) => e.timing.audio));
+        const hasAudio = Boolean(init.info?.audio || audio.length);
         const query = time === 0 ? Math.max(video[0]?.[0] || 0, audio[0]?.[0] || 0) : time;
         if (
           (time === 0 && query > 0.05) ||
           !includesTime(video, query) ||
-          !includesTime(audio, query)
+          (hasAudio && !includesTime(audio, query))
         )
           continue;
         const end = Math.min(
           video.find(([a, b]) => query >= a - 0.0001 && query < b - 0.0001)[1],
-          audio.find(([a, b]) => query >= a - 0.0001 && query < b - 0.0001)[1]
+          hasAudio ? audio.find(([a, b]) => query >= a - 0.0001 && query < b - 0.0001)[1] : Infinity
         );
+        if (end - time + 0.002 < minimumAhead) continue;
         const playable = chain.filter((e) =>
           [...e.timing.video, ...e.timing.audio].some(([start]) => start < end + 0.0001)
         );

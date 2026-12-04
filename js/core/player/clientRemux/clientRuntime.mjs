@@ -8,28 +8,52 @@ import {
 import { createNativeSeekRecovery, isTimeBuffered } from "./nativeSeekRecovery.mjs";
 import { OpfsCache, removeOwned } from "./opfsCache.mjs";
 import { IO_BYTES } from "./mediaFragments.mjs";
-import { createStartupPlayback } from "./startupPlayback.mjs";
+import { createStartupPlayback, STARTUP_AHEAD_SECONDS } from "./startupPlayback.mjs";
 import { clientRemuxFailureFacts, runStartupStep } from "./startupFailure.mjs";
 import { createEmbeddedSubtitles } from "./embeddedSubtitles.mjs";
 import { holdStaging, cleanOrphanStaging } from "./stagingLease.mjs";
+import { openRemuxSourceCache } from "./remuxSourceCache.mjs";
+import { MAX_CACHE_BYTES } from "./cacheIndex.mjs";
+import { createPlaybackMetrics, metricMiB, metricSeconds } from "./playbackMetrics.mjs";
+import { classicRemuxMediaSource } from "./mediaSourcePolicy.mjs";
+import { createSourceHttpMetrics } from "./sourceHttpMetrics.mjs";
+
+function sourceReadPath(stats) {
+  const fromCache = stats.sourceCacheHitBytes > 0 || stats.sourcePrefetchHitBytes > 0;
+  if (stats.sourceDemandNetworkBytes > 0) return fromCache ? "cache-and-network" : "network";
+  return fromCache ? "source-cache" : null;
+}
+
 export function createClientRemux({
   video,
   assetBase,
   version,
-  cacheMaxMiB = 512,
+  cacheMaxMiB = MAX_CACHE_BYTES / 1024 ** 2,
+  sourcePrefetchPages = "adaptive",
+  preferClassicMediaSource = false,
+  memoryStaging = false,
   transcode = false,
+  adaptiveKind = null,
   requestHeaders = {},
   expectedAudio = null,
   canResolveSource = () => false,
   resolveSource = async () => null,
   resolveMediaHead,
   onStatus = () => {},
+  onMetrics,
   onError = () => {},
   onTracks = () => {},
   onCues = () => {},
   onDecodedCues
 }) {
-  const Source = globalThis.ManagedMediaSource || globalThis.MediaSource;
+  const DefaultSource = globalThis.ManagedMediaSource || globalThis.MediaSource;
+  const useMemoryStaging = memoryStaging && !transcode;
+  const ClassicSource = classicRemuxMediaSource({
+    transcode,
+    allowOnOtherHosts: preferClassicMediaSource
+  });
+  const sourceHttp = createSourceHttpMetrics();
+  let useClassic = Boolean(ClassicSource);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const capabilities = {
     secureContext: globalThis.isSecureContext,
@@ -46,7 +70,8 @@ export function createClientRemux({
     audioIndex = 0,
     desiredPaused = false,
     desiredRate = 1,
-    disposed = false;
+    disposed = false,
+    memoryJobId = 0;
   const subtitles = createEmbeddedSubtitles({
     video,
     assetBase,
@@ -101,6 +126,7 @@ export function createClientRemux({
       bufferEnd,
       ...latest,
       ...film?.cache.stats(),
+      sourceReadPath: sourceReadPath(latest),
       processing:
         latest.processing ||
         (transcode === "audio" ? "audio-transcode" : transcode ? "transcode" : "remux"),
@@ -120,6 +146,7 @@ export function createClientRemux({
     onError(latest.reason);
   }
   function logFailure(phase, error) {
+    session?.reportMetrics("error");
     const facts = clientRemuxFailureFacts(phase, error, latest, video);
     const detail = JSON.stringify({
       ...facts,
@@ -183,7 +210,7 @@ export function createClientRemux({
     old.worker.terminate();
     await old.owner.cache.finishRun(old.id);
     try {
-      await clean(old.id);
+      if (!useMemoryStaging) await clean(old.id);
     } finally {
       old.lease?.release();
       await old.lease?.finished?.();
@@ -192,6 +219,9 @@ export function createClientRemux({
   function detachRenderer() {
     const old = session;
     if (!old) return;
+    clearInterval(old.metricsTimer);
+    old.cancelOpen?.();
+    if (old.metricsFrameId != null) video.cancelVideoFrameCallback?.(old.metricsFrameId);
     if (!isRestoring()) position = Math.max(0, video.currentTime);
     session = null;
     old?.seekRecovery.dispose();
@@ -206,6 +236,9 @@ export function createClientRemux({
     detachRenderer();
     await abortProducer();
   }
+  async function closeCache(owner) {
+    await Promise.all([owner.cache.close(), owner.sourceCache?.close()]);
+  }
   async function closeFilm() {
     subtitles.dispose();
     await releasePlayback();
@@ -214,7 +247,7 @@ export function createClientRemux({
     if (old) {
       latest.totalSourceBytesReported = old.sourceBytes;
       latest.cacheReplayBytes = old.replayBytes;
-      await old.cache.close();
+      await closeCache(old);
     }
     latest = {
       ...latest,
@@ -232,6 +265,18 @@ export function createClientRemux({
     ++intent;
     session?.cancelOpen?.();
     return queue(closeFilm);
+  }
+  async function stopAfterMediaFailure(reason) {
+    const preserveCache = Boolean(film && session?.startup.ready);
+    if (preserveCache) ++intent;
+    const cleanup = preserveCache ? queue(releasePlayback) : stop();
+    const failureIntent = intent;
+    try {
+      await cleanup;
+    } catch {
+      reason = "client-cleanup-failed";
+    }
+    if (!disposed && failureIntent === intent) fail(reason);
   }
   function update(sb, action) {
     return new Promise((resolve, reject) => {
@@ -254,29 +299,76 @@ export function createClientRemux({
       }
     });
   }
-  async function renderer(
+  function useDefaultMediaSource(reason) {
+    useClassic = false;
+    console.warn("[ClientRemux] media source fallback", { from: "classic-mse", reason });
+  }
+  async function renderer(target, options) {
+    if (!useClassic) return openRenderer(target, options, DefaultSource);
+    const openingIntent = intent;
+    try {
+      return await openRenderer(target, options, ClassicSource, true);
+    } catch (error) {
+      if (openingIntent !== intent) return null;
+      if (DefaultSource === ClassicSource) throw error;
+      detachRenderer();
+      useDefaultMediaSource("source-open");
+      return openRenderer(target, options, DefaultSource);
+    }
+  }
+  function retryManagedStartup(s, reason) {
+    if (
+      !s?.classic ||
+      !active(s) ||
+      s.seekApplied ||
+      !useClassic ||
+      DefaultSource === ClassicSource
+    )
+      return false;
+    useDefaultMediaSource(reason);
+    const retry = begin(s.target, film.sourceUrl, {
+      autoplay: !desiredPaused,
+      playbackRate: desiredRate,
+      reason: "classic-mse-fallback"
+    });
+    const retryIntent = intent;
+    void retry.catch((error) => {
+      if (retryIntent !== intent) return;
+      logFailure("output-setup", error);
+      void stop().then(
+        () => fail(error.message),
+        () => fail("client-cleanup-failed")
+      );
+    });
+    return true;
+  }
+  async function openRenderer(
     target,
     {
       autoplay = true,
       playbackRate = 1,
       reason = "manual",
-      seekPath = "network",
+      seekPath = "source-read",
       nativeSeekRecoveries = 0,
       runId
-    } = {}
+    } = {},
+    Source,
+    classic = false
   ) {
     subtitles.seek(target);
     const began = performance.now(),
       media = new Source(),
       s = {
         media,
+        Source,
+        classic,
         runId,
         target,
         began,
         intent,
         objectUrl: URL.createObjectURL(media),
         seekApplied: false,
-        managedAllowed: !globalThis.ManagedMediaSource,
+        managedAllowed: Source !== globalThis.ManagedMediaSource,
         managedSignalSeen: false,
         budget: new BufferBudget({
           ...playbackBufferLimits(globalThis.navigator?.deviceMemory),
@@ -287,6 +379,28 @@ export function createClientRemux({
         playbackRate
       };
     session = s;
+    const mode = transcode === "audio" ? "audio-transcode" : transcode ? "transcode" : "remux";
+    s.reportMetrics = createPlaybackMetrics(mode, () => measurePlayback(s), {
+      log: onMetrics ? (_label, data) => onMetrics(data) : console.warn
+    });
+    s.metricsTimer = setInterval(() => {
+      if (
+        sourcePrefetchPages === "adaptive" &&
+        s.seekApplied &&
+        producer &&
+        producer.id === s.runId
+      ) {
+        producer.worker.postMessage({
+          type: "source-playback-window",
+          jobId: producer.id,
+          bufferedAheadS: ahead(),
+          playbackRate: video.playbackRate,
+          paused: video.paused
+        });
+      }
+      s.reportMetrics();
+    }, 2000);
+    sampleNativeFrame(s);
     s.seekRecovery = createNativeSeekRecovery({
       video,
       autoplay,
@@ -311,6 +425,9 @@ export function createClientRemux({
       },
       onPhase: (phase, window) => {
         latest.startupPhase = phase;
+        if (phase === "seek-settled" && producer && producer.id === s.runId) {
+          producer.worker.postMessage({ type: "start-source-read-ahead", jobId: producer.id });
+        }
         if (window) {
           latest.startupBufferedAheadSeconds = window.ahead;
           latest.startupRequiredAheadSeconds = window.required;
@@ -322,24 +439,22 @@ export function createClientRemux({
         render();
       }
     });
-    media.addEventListener("startstreaming", () => {
-      if (active(s)) {
-        s.managedSignalSeen = true;
-        s.managedAllowed = true;
-        latest.managedStreaming = true;
+    if (Source === globalThis.ManagedMediaSource) {
+      for (const event of ["startstreaming", "endstreaming"]) {
+        media.addEventListener(event, () => {
+          if (!active(s)) return;
+          s.managedSignalSeen = true;
+          s.managedAllowed = event === "startstreaming";
+          latest.managedStreaming = s.managedAllowed;
+        });
       }
-    });
-    media.addEventListener("endstreaming", () => {
-      if (active(s)) {
-        s.managedSignalSeen = true;
-        s.managedAllowed = false;
-        latest.managedStreaming = false;
-      }
-    });
+    }
     latest = {
       state: "opening",
       requested: target,
       seekPath,
+      mediaSource: Source === globalThis.ManagedMediaSource ? "managed-mse" : "classic-mse",
+      bufferPolicy: classic ? "byte-budget" : "default",
       targetSourceBytes: 0,
       sourceRestartReason: reason,
       nativeSeekRecoveries,
@@ -347,31 +462,39 @@ export function createClientRemux({
     };
     render();
     const opened = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(Error("sourceopen-timeout")), 10000);
-      s.cancelOpen = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-      media.addEventListener(
-        "sourceopen",
-        () => {
-          clearTimeout(timer);
-          resolve();
-        },
-        { once: true }
+      const canFallback = classic && DefaultSource !== Source;
+      const ready = () => finish();
+      const timer = setTimeout(
+        () => finish(Error("sourceopen-timeout")),
+        canFallback ? 3500 : 10000
       );
+      const finish = (error) => {
+        clearTimeout(timer);
+        media.removeEventListener("sourceopen", ready);
+        if (error) reject(error);
+        else resolve();
+      };
+      s.cancelOpen = ready;
+      if (canFallback) s.rejectOpen = () => finish(Error("client-media-error"));
+      media.addEventListener("sourceopen", ready, { once: true });
     });
-    s.releaseMediaSources = attachRemuxMediaSources(video, s.objectUrl, film?.sourceUrl);
-    video.load();
-    video.playbackRate = playbackRate;
-    await opened;
+    try {
+      s.releaseMediaSources = attachRemuxMediaSources(video, s.objectUrl, film?.sourceUrl);
+      video.load();
+      video.playbackRate = playbackRate;
+      await opened;
+    } finally {
+      s.cancelOpen?.();
+      s.cancelOpen = null;
+      s.rejectOpen = null;
+    }
     if (!active(s)) return null;
     latest.sourceOpenMs = Math.round(performance.now() - began);
     return s;
   }
   function metadata(s, info) {
     if (!active(s)) return;
-    const outputMimeSupported = Source.isTypeSupported(info.mime);
+    const outputMimeSupported = s.Source.isTypeSupported(info.mime);
     latest = { ...latest, ...info, outputMimeSupported, requested: s.target, state: "remuxing" };
     if (!outputMimeSupported) throw Error("output-codecs-unsupported");
     if (film) {
@@ -380,7 +503,7 @@ export function createClientRemux({
         supported:
           track.supported &&
           (Boolean(transcode) ||
-            (track.mimes || [track.mime]).some((mime) => mime && Source.isTypeSupported(mime)))
+            (track.mimes || [track.mime]).some((mime) => mime && s.Source.isTypeSupported(mime)))
       }));
       onTracks();
     }
@@ -388,13 +511,88 @@ export function createClientRemux({
     if (info.timestampOffset) s.sb.timestampOffset = info.timestampOffset;
     s.media.duration = info.duration;
   }
-  function ahead() {
+  function sampleNativeFrame(s) {
+    if (s.metricsFrameId != null || typeof video.requestVideoFrameCallback !== "function") return;
+    s.metricsFrameId = video.requestVideoFrameCallback((_now, frame) => {
+      s.metricsFrameId = null;
+      if (!active(s)) return;
+      s.lastFrame = frame;
+    });
+  }
+  function measurePlayback(s) {
+    sampleNativeFrame(s);
+    let quality;
+    try {
+      quality = video.getVideoPlaybackQuality?.();
+    } catch {}
+    const position = s.seekApplied ? video.currentTime : s.target;
+    const fragment = latest.muxFragmentStart ?? latest.lastFragmentTimestamp;
+    const sourceReads = latest.sourceReadsInFlight || 0;
+    const totalFrames = quality?.totalVideoFrames ?? video.webkitDecodedFrameCount;
+    const droppedFrames = quality?.droppedVideoFrames ?? video.webkitDroppedFrameCount;
+    return {
+      state: latest.state,
+      position,
+      network: { ...latest, sourceHttp: sourceHttp.snapshot() },
+      markers: { processedThroughS: fragment },
+      counts: {
+        outputBytes: latest.muxedBytes,
+        stagingWriteMs: latest.stagingWriteMs,
+        appendedBytes: s.appendedBytes,
+        appendUpdateMs: s.appendUpdateMs,
+        outputFrames: totalFrames - droppedFrames,
+        droppedFrames
+      },
+      processing: {
+        phase: latest.pipelinePhase ?? null,
+        fragmentStartS: metricSeconds(fragment),
+        fragmentStartAheadS: metricSeconds(
+          Number.isFinite(fragment) ? Math.max(0, fragment - position) : null
+        ),
+        inputPacketMiB: metricMiB(latest.inputPacketBytes),
+        muxedMiB: metricMiB(latest.muxedBytes),
+        cachedOutputAheadS:
+          latest.cacheOutputEnd == null
+            ? null
+            : metricSeconds(Math.max(0, latest.cacheOutputEnd - position)),
+        sourceReads,
+        sourceReadAgeMs: sourceReads ? Math.max(0, Date.now() - latest.sourceReadStartedAt) : null,
+        lastSourceReadMs: latest.lastSourceReadMs ?? null,
+        sourceCacheReadMiB: metricMiB(latest.sourceCacheHitBytes),
+        stagingWriteMs: Math.round(latest.stagingWriteMs || 0),
+        waitingFor: latest.workerWaitingFor ?? null
+      },
+      player: {
+        mediaSource: latest.mediaSource,
+        bufferPolicy: latest.bufferPolicy,
+        browserQuotaLimitS: s.quotaAheadSeconds ?? null,
+        bufferedAheadS: metricSeconds(ahead(position)),
+        appendedMiB: metricMiB(s.appendedBytes || 0),
+        compressedMiB: metricMiB(s.budget.heldBytes),
+        compressedLimitMiB: metricMiB(s.budget.limitBytes),
+        lastAppendAgoMs:
+          s.lastAppendAt == null ? null : Math.round(performance.now() - s.lastAppendAt),
+        pendingAppendMiB: metricMiB(s.pendingAppendBytes || 0),
+        appendUpdateMs: Math.round(s.appendUpdateMs || 0),
+        waitingFor: latest.state === "backpressure" ? latest.backpressureReason : null,
+        readyState: video.readyState,
+        paused: video.paused,
+        playbackRate: video.playbackRate,
+        frameMediaS: metricSeconds(s.lastFrame?.mediaTime),
+        frameDecodeMs: metricSeconds(s.lastFrame?.processingDuration * 1000),
+        decodedAheadS: null,
+        seekPath: latest.seekPath,
+        sourceReadPath: sourceReadPath(latest),
+        sourceDemandNetworkMiB: metricMiB(latest.sourceDemandNetworkBytes),
+        sourceCacheReadMiB: metricMiB(latest.sourceCacheHitBytes),
+        seekCacheMissReason: latest.cacheMissReason ?? null
+      }
+    };
+  }
+  function ahead(time = video.currentTime) {
     for (let i = 0; i < video.buffered.length; i++)
-      if (
-        video.currentTime >= video.buffered.start(i) &&
-        video.currentTime <= video.buffered.end(i)
-      )
-        return video.buffered.end(i) - video.currentTime;
+      if (time >= video.buffered.start(i) && time <= video.buffered.end(i))
+        return video.buffered.end(i) - time;
     return 0;
   }
   async function trimBufferedBehind(s, cutoff) {
@@ -416,7 +614,11 @@ export function createClientRemux({
     let retryUntil = 0;
     while (active(s)) {
       try {
+        const began = performance.now();
         await update(sb, () => sb.appendBuffer(bytes));
+        s.appendUpdateMs = (s.appendUpdateMs || 0) + performance.now() - began;
+        s.appendedBytes = (s.appendedBytes || 0) + bytes.byteLength;
+        s.lastAppendAt = performance.now();
         return;
       } catch (error) {
         const bufferedAhead = ahead();
@@ -430,6 +632,8 @@ export function createClientRemux({
             s.quotaAheadSeconds ?? Infinity,
             Math.max(4, bufferedAhead - 4)
           );
+          latest.state = "backpressure";
+          latest.backpressureReason = "browser-quota";
           retryUntil = performance.now() + 5000;
         } else if (performance.now() >= retryUntil) {
           throw error;
@@ -448,11 +652,21 @@ export function createClientRemux({
     const sb = s.sb;
     if (!sb || !active(s)) return;
     if (boundary.first) {
+      s.pendingAppendBytes = boundary.writeBytes;
       s.budget.noteRandomAccessPoints(
         boundary.randomAccessPoints || [],
         boundary.randomAccessGuardSeconds || 0
       );
       while (active(s)) {
+        if (s.seekApplied) {
+          const ranges = sb.buffered;
+          s.budget.reconcileBuffered(
+            Array.from({ length: ranges.length }, (_, index) => [
+              ranges.start(index),
+              ranges.end(index)
+            ])
+          );
+        }
         const { trimBefore } = s.budget.plan(boundary.writeBytes, video.currentTime);
         await trimBufferedBehind(s, trimBefore);
         if (!active(s)) return;
@@ -460,20 +674,20 @@ export function createClientRemux({
         latest.compressedByteBudget = s.budget.limitBytes;
         latest.maxCompressedByteBudget = s.budget.maxBytes;
         latest.videoRemovalGuardSeconds = s.budget.reorderGuardSeconds;
+        const bufferedAhead = ahead();
         const managedBlocked = isManagedBufferBlocked({
             signalSeen: s.managedSignalSeen,
             allowed: s.managedAllowed,
             seekApplied: s.seekApplied,
-            hasBufferedData: sb.buffered.length > 0
+            hasBufferedData: bufferedAhead > 0.02
           }),
           seekBlocked = s.seekRecovery.pending;
-        const bufferedAhead = ahead();
         latest.bufferedAheadSeconds = bufferedAhead;
         const timeBlocked = shouldThrottleAhead({
           aheadSeconds: bufferedAhead,
           readyState: video.readyState,
           paused: video.paused,
-          limitSeconds: s.quotaAheadSeconds
+          limitSeconds: s.quotaAheadSeconds ?? (s.classic ? Infinity : undefined)
         });
         if (!plan.bytePressure && !timeBlocked && !managedBlocked && !seekBlocked) break;
         if (plan.bytePressure && !s.seekApplied)
@@ -489,8 +703,21 @@ export function createClientRemux({
             ? "bytes"
             : managedBlocked
               ? "managed"
-              : "time";
+              : s.quotaAheadSeconds == null
+                ? "time"
+                : "browser-quota";
         if (plan.bytePressure) latest.byteBudgetWaits = (latest.byteBudgetWaits || 0) + 1;
+        const job = producer;
+        if (
+          film?.sourceCache &&
+          job?.id === s.runId &&
+          s.startup.ready &&
+          bufferedAhead >= 4 &&
+          performance.now() >= (job.nextSourceWarmup || 0)
+        ) {
+          job.nextSourceWarmup = performance.now() + 500;
+          job.worker.postMessage({ type: "warm-source", jobId: job.id });
+        }
         maybePrefetch(s);
         await sleep(100);
       }
@@ -502,9 +729,12 @@ export function createClientRemux({
       if (!active(s)) return;
       await appendBytes(s, bytes);
       if (!active(s)) return;
+      s.pendingAppendBytes = Math.max(0, s.pendingAppendBytes - bytes.byteLength);
       latest.firstAppendMs ??= Math.round(performance.now() - s.began);
-      const end = sb.buffered.length ? sb.buffered.end(sb.buffered.length - 1) : 0;
-      s.budget.append(bytes.byteLength, end, boundary.last && at + IO_BYTES >= file.size);
+      const rangeIndex = sb.buffered.length - 1;
+      const end = rangeIndex >= 0 ? sb.buffered.end(rangeIndex) : 0;
+      const start = rangeIndex >= 0 ? sb.buffered.start(rangeIndex) : undefined;
+      s.budget.append(bytes.byteLength, end, boundary.last && at + IO_BYTES >= file.size, start);
       latest.retainedCompressedBytes = s.budget.heldBytes;
       latest.reservedCompressedBytes = s.budget.reservedBytes;
       latest.peakRetainedCompressedBytes = Math.max(
@@ -561,15 +791,17 @@ export function createClientRemux({
     if (!film) return null;
     const owner = film,
       expectedIntent = intent,
-      id = crypto.randomUUID(),
-      cached = !transcode && (await runStartupStep("cache-run", () => owner.cache.createRun(id)));
+      id = useMemoryStaging ? String(++memoryJobId) : crypto.randomUUID(),
+      cached = transcode && (await runStartupStep("cache-run", () => owner.cache.createRun(id)));
     if (film !== owner || expectedIntent !== intent || producer) {
       await owner.cache.finishRun(id);
       return null;
     }
-    const lease = await runStartupStep("staging-lock", () => holdStaging(id));
+    const lease = useMemoryStaging
+      ? null
+      : await runStartupStep("staging-lock", () => holdStaging(id));
     if (film !== owner || expectedIntent !== intent || producer) {
-      lease.release();
+      lease?.release();
       await owner.cache.finishRun(id);
       return null;
     }
@@ -580,8 +812,8 @@ export function createClientRemux({
         () => new Worker(new URL("cache-worker.js", assetBase), { type: "module" })
       );
     } catch (error) {
-      lease.release();
-      await lease.finished();
+      lease?.release();
+      await lease?.finished();
       await owner.cache.finishRun(id);
       throw error;
     }
@@ -589,12 +821,15 @@ export function createClientRemux({
       id,
       owner,
       worker,
+      Source: session?.Source || DefaultSource,
       lease,
       resolveAbort: new AbortController(),
       prefetch,
       info: null,
       init: null,
       units: [],
+      queuedBytes: 0,
+      cachedEnd: start,
       stats: {},
       lastBytes: 0,
       delivery: Promise.resolve(),
@@ -604,6 +839,10 @@ export function createClientRemux({
     if (!prefetch && session) session.runId = id;
     worker.onmessage = ({ data }) => {
       if (producer !== job || data.jobId !== id) return;
+      if (data.type === "source-http") {
+        sourceHttp.record(data.event);
+        return;
+      }
       observe(job, data.stats);
       let phase = "producer";
       void (async () => {
@@ -620,7 +859,7 @@ export function createClientRemux({
           reply(job, data, size);
         } else if (data.type === "supports-output") {
           const { mime, audio } = data.output;
-          let supported = Source.isTypeSupported(mime);
+          let supported = job.Source.isTypeSupported(mime);
           if (supported && audio?.channels > 2) {
             try {
               const answer = await Promise.race([
@@ -634,17 +873,25 @@ export function createClientRemux({
           }
           reply(job, data, supported);
         } else if (data.type === "transcode-credit") {
-          while (
-            producer === job &&
-            session?.runId === id &&
-            shouldThrottleAhead({
-              aheadSeconds: ahead(),
-              readyState: video.readyState,
-              paused: video.paused,
-              limitSeconds: Math.min(session.quotaAheadSeconds ?? Infinity, video.paused ? 12 : 24)
-            })
-          )
+          while (producer === job && session?.runId === id) {
+            const durable = job.init && owner.cache.enabled;
+            const target = Math.max(30, (job.info?.duration || 0) / 2);
+            const waiting = durable
+              ? job.cachedEnd - Math.max(video.currentTime, session.target) >= target ||
+                job.queuedBytes >= owner.cache.index.limit / 2 ||
+                job.queuedUnits >= 128
+              : shouldThrottleAhead({
+                  aheadSeconds: ahead(),
+                  readyState: video.readyState,
+                  paused: video.paused,
+                  limitSeconds: Math.min(
+                    session.quotaAheadSeconds ?? Infinity,
+                    video.paused ? 12 : 24
+                  )
+                });
+            if (!waiting) break;
             await sleep(100);
+          }
           reply(job, data, true);
         } else if (data.type === "reserve") {
           const accepted = await owner.cache.reserve(data.entry);
@@ -682,15 +929,28 @@ export function createClientRemux({
               });
           } else if (job.prefetch) {
             job.units.push({ entry, data });
-          } else
+          } else {
+            const end = Math.min(
+              entry.timing.video.at(-1)?.[1] ?? Infinity,
+              job.info?.audio ? (entry.timing.audio.at(-1)?.[1] ?? -Infinity) : Infinity
+            );
+            if (Number.isFinite(end)) job.cachedEnd = Math.max(job.cachedEnd, end);
+            latest.cacheOutputEnd = job.cachedEnd;
+            job.queuedBytes += entry.bytes;
+            job.queuedUnits = (job.queuedUnits || 0) + 1;
+            // Committed disk files stay pinned until the renderer has consumed
+            // them. The encoder can continue while MSE has enough data.
+            ack(job, data);
             delivery(job, async () => {
               try {
                 if (session?.runId === id) await appendEntry(session, entry);
               } finally {
                 owner.cache.unpin(entry.id);
+                job.queuedBytes -= entry.bytes;
+                job.queuedUnits--;
               }
-              ack(job, data);
             });
+          }
         } else if (data.type === "chunk") {
           if (job.prefetch) throw Error("cache-prefetch-unavailable");
           delivery(job, async () => {
@@ -715,27 +975,35 @@ export function createClientRemux({
         render();
       })().catch(async (e) => {
         if (producer !== job) return;
+        if (
+          session?.runId === id &&
+          (e.message === "output-codecs-unsupported" ||
+            (phase === "output-setup" &&
+              ["NotSupportedError", "QuotaExceededError", "InvalidStateError"].includes(e.name))) &&
+          retryManagedStartup(session, "output-setup")
+        )
+          return;
         if (job.prefetch) {
           job.failed = true;
           latest.prefetchFailed = true;
           await abortProducer();
         } else {
           logFailure(phase, e);
-          await stop();
-          fail(e.message);
+          await stopAfterMediaFailure(e.message);
         }
       });
     };
     worker.onerror = () => {
       if (producer !== job) return;
       logFailure("media-worker", Error("worker-error"));
-      void stop().then(() => fail("worker-error"));
+      void stopAfterMediaFailure("worker-error");
     };
     worker.postMessage({
       type: "start",
       requestHeaders,
       expectedAudio,
       transcode,
+      adaptiveKind,
       hostResolveAvailable: canResolveSource(owner.sourceUrl),
       hostMediaHeadAvailable: typeof resolveMediaHead === "function",
       version,
@@ -745,6 +1013,11 @@ export function createClientRemux({
       start,
       session: id,
       cacheSession: cached ? owner.cache.id : null,
+      sourceCacheId: owner.sourceCache?.id,
+      sourceCacheLimit: owner.sourceCache?.limit,
+      sourcePrefetchPages,
+      memoryStaging: useMemoryStaging,
+      expectedSourceSize: owner.size,
       prefetch,
       prefetchEnd: frontier + 20
     });
@@ -787,6 +1060,7 @@ export function createClientRemux({
         maybePrefetch(s);
       }
       if (!active(s)) return;
+      if (!s.seekApplied) throw Error("cache-range-too-short");
       if (s.eof) {
         latest.state = "remux-complete";
         s.media.endOfStream();
@@ -798,17 +1072,19 @@ export function createClientRemux({
         await sleep(100);
       }
       if (!active(s)) return;
-      const target = s.replayEnd,
+      const position = video.currentTime;
+      const atFrontier = position >= s.replayEnd - 0.12;
+      const target = atFrontier ? s.replayEnd : position,
         options = {
           autoplay: !video.paused,
           playbackRate: video.playbackRate,
           reason: "cache-frontier",
-          seekPath: "network"
+          seekPath: "source-read"
         };
       await queue(async () => {
         if (!active(s)) return;
-        let job = producer;
-        if (job?.prefetch && job.info && job.init && job.units.length) {
+        const job = producer;
+        if (atFrontier && job?.prefetch && job.info && job.init && job.units.length) {
           detachRenderer();
           const next = await renderer(target, { ...options, runId: job.id });
           if (!next) return;
@@ -833,13 +1109,15 @@ export function createClientRemux({
           latest.cacheTransitions = owner.transitions = owner.transitions + 1;
         }
       });
-    } catch (_e) {
+    } catch (error) {
       if (active(s)) {
-        latest.cacheMissReason = "file-unavailable";
-        await owner.cache.invalidateRun(hit.runId);
-        await begin(s.target, owner.sourceUrl, {
-          autoplay: s.autoplay,
-          playbackRate: s.playbackRate,
+        const short = error.message === "cache-range-too-short";
+        latest.cacheMissReason = short ? "range-too-short" : "file-unavailable";
+        if (!short) await owner.cache.invalidateRun(hit.runId);
+        if (!active(s)) return;
+        await begin(isRestoring() ? s.target : video.currentTime, owner.sourceUrl, {
+          autoplay: !desiredPaused,
+          playbackRate: desiredRate,
           reason: "cache-read-fallback"
         });
       }
@@ -858,9 +1136,8 @@ export function createClientRemux({
       if (targetIntent !== intent) return;
       if (disposed) return;
       if (
-        !capabilities.secureContext ||
-        !Source ||
-        !capabilities.opfs ||
+        !DefaultSource ||
+        (!useMemoryStaging && (!capabilities.secureContext || !capabilities.opfs)) ||
         typeof Worker !== "function"
       )
         throw Error("required-browser-api-unavailable");
@@ -870,17 +1147,33 @@ export function createClientRemux({
       if (!film || film.sourceUrl !== sourceUrl || newFilm) {
         const old = film;
         film = null;
-        if (old) await runStartupStep("cache-close", () => old.cache.close());
-        await runStartupStep("storage-cleanup", cleanOrphanStaging);
+        if (old) await runStartupStep("cache-close", () => closeCache(old));
+        if (!useMemoryStaging) void cleanOrphanStaging();
         const cache = await runStartupStep("cache-open", () =>
-          OpfsCache.open(undefined, undefined, cacheMaxMiB * 1024 * 1024)
+          transcode
+            ? OpfsCache.open(undefined, undefined, cacheMaxMiB * 1024 * 1024)
+            : new OpfsCache()
         );
+        const sourceCache =
+          transcode || useMemoryStaging || adaptiveKind
+            ? null
+            : await runStartupStep("cache-open", () =>
+                openRemuxSourceCache(cacheMaxMiB * 1024 * 1024)
+              );
         if (targetIntent !== intent) {
-          await cache.close();
+          await closeCache({ cache, sourceCache });
           return;
         }
-        film = { sourceUrl, cache, size: null, sourceBytes: 0, replayBytes: 0, transitions: 0 };
-        if (!old || old.sourceUrl !== sourceUrl) subtitles.setSource(sourceUrl);
+        film = {
+          sourceUrl,
+          cache,
+          sourceCache,
+          size: null,
+          sourceBytes: 0,
+          replayBytes: 0,
+          transitions: 0
+        };
+        if (!adaptiveKind && (!old || old.sourceUrl !== sourceUrl)) subtitles.setSource(sourceUrl);
       }
       if (targetIntent !== intent) return;
       const s = await runStartupStep("renderer-open", () =>
@@ -891,7 +1184,12 @@ export function createClientRemux({
   }
   async function seekTo(
     time,
-    { autoplay = !desiredPaused, playbackRate = desiredRate, ...opts } = {}
+    {
+      autoplay = isRestoring() ? !desiredPaused : !video.paused,
+      playbackRate = desiredRate,
+      reopen = false,
+      ...opts
+    } = {}
   ) {
     desiredPaused = !autoplay;
     desiredRate = playbackRate;
@@ -899,51 +1197,68 @@ export function createClientRemux({
     if (!owner || !Number.isFinite(time)) return;
     const duration = Number(latest.duration),
       target = Math.max(0, Math.min(duration > 0 ? duration - 0.05 : Infinity, time));
-    if (session && active(session) && session.startup.ready && isTimeBuffered(video, target)) {
+    if (
+      !reopen &&
+      session &&
+      active(session) &&
+      session.startup.ready &&
+      isTimeBuffered(video, target)
+    ) {
       subtitles.seek(target);
       session.seekRecovery.noteInternalSeek(target);
       latest.seekPath = "buffer";
       latest.requested = target;
       video.currentTime = target;
+      session.reportMetrics("seek", target);
       video.playbackRate = desiredRate = playbackRate;
       if (autoplay && !desiredPaused) await video.play();
       else video.pause();
       render();
       return;
     }
+    session?.reportMetrics("seek", target);
     const request = ++intent;
     session?.cancelOpen?.();
     return queue(async () => {
       if (request !== intent || film !== owner) return;
       await releasePlayback();
-      const hit = owner.cache.lookup(target);
+      if (request !== intent || film !== owner) return;
+      const required =
+        duration > 0
+          ? Math.min(STARTUP_AHEAD_SECONDS, Math.max(0, duration - target - 0.05))
+          : STARTUP_AHEAD_SECONDS;
+      const hit = owner.cache.lookup(target, required);
       const s = await renderer(target, {
         autoplay,
         playbackRate,
         ...opts,
         reason: opts.reason || "seek",
-        seekPath: hit ? "opfs" : "network",
+        seekPath: hit ? "opfs" : "source-read",
         runId: hit?.runId
       });
-      if (!s) return;
+      if (!s || request !== intent || film !== owner) return;
       if (hit) {
         latest.cacheHits = owner.hits = (owner.hits || 0) + 1;
         metadata(s, hit.init.info);
         void replay(s, hit);
       } else {
-        latest.cacheMissReason = "not-cached";
+        latest.cacheMissReason = "no-playable-cache-range";
         await launchProducer(target);
       }
     });
   }
 
+  const interceptClassicStartupError = (event) => {
+    if (event.detail || !session?.classic || !active(session)) return;
+    if (session.rejectOpen) session.rejectOpen();
+    else if (!retryManagedStartup(session, "native-media")) return;
+    event.stopImmediatePropagation();
+  };
   const errorHandler = (event) => {
     if (event.detail) return; // Controller reports must not recursively become native failures.
     if (session) {
       logFailure("native-media", Error("client-media-error"));
-      void stop()
-        .then(() => fail("client-media-error"))
-        .catch(() => fail("client-cleanup-failed"));
+      void stopAfterMediaFailure("client-media-error");
     }
   };
   const playHandler = () => {
@@ -952,9 +1267,14 @@ export function createClientRemux({
   const pauseHandler = () => {
     if (!isRestoring()) desiredPaused = true;
   };
+  const waitingHandler = () => session?.reportMetrics("waiting");
+  const endedHandler = () => session?.reportMetrics("ended");
   video.addEventListener("play", playHandler);
   video.addEventListener("pause", pauseHandler);
+  if (ClassicSource) video.addEventListener("error", interceptClassicStartupError, true);
   video.addEventListener("error", errorHandler);
+  video.addEventListener("waiting", waitingHandler);
+  video.addEventListener("ended", endedHandler);
   return {
     start({ url, start = 0, audioIndex: index = 0, autoplay = true, playbackRate = 1 }) {
       audioIndex = index;
@@ -962,6 +1282,11 @@ export function createClientRemux({
       return begin(start, url, { autoplay, playbackRate, newFilm: true });
     },
     seek: seekTo,
+    async recover(time, { paused = false } = {}) {
+      if (!film || disposed) return false;
+      await seekTo(time, { autoplay: !paused, reopen: true, reason: "playback-recovery" });
+      return Boolean(session && !disposed);
+    },
     snapshot,
     pause() {
       desiredPaused = true;
@@ -1009,6 +1334,9 @@ export function createClientRemux({
       video.removeEventListener("play", playHandler);
       video.removeEventListener("pause", pauseHandler);
       video.removeEventListener("error", errorHandler);
+      if (ClassicSource) video.removeEventListener("error", interceptClassicStartupError, true);
+      video.removeEventListener("waiting", waitingHandler);
+      video.removeEventListener("ended", endedHandler);
       subtitles.destroy();
       await stop();
     }

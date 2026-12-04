@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { normalizePlayerSettings } from "../../data/local/playerSettingsStore.js";
 import { shouldRouteToDecodePlayback } from "./mediabunnySettings.js";
+import { adaptivePlaybackPlan, nextAdaptiveFallback } from "./adaptivePlayback.js";
 
 test("Mediabunny preserves existing playback and migrates an explicit movi selection", () => {
   assert.equal(normalizePlayerSettings({}).mediabunnyEnabled, true);
@@ -61,4 +62,52 @@ test("fallback on the current file leaves other eligible sources on Decode Only"
     shouldRouteToDecodePlayback({ streamUrl: "https://media.example/B.mkv" }, settings, scope),
     true
   );
+});
+
+test("HLS and DASH follow Decode Only unless the streaming player is selected", () => {
+  const scope = { isSecureContext: true, AudioContext: function AudioContext() {} };
+  const settings = normalizePlayerSettings({ mediabunnyMode: "decode" });
+  const streaming = normalizePlayerSettings({ ...settings, useStreamingPlayerForAdaptive: true });
+  for (const source of [
+    { streamUrl: "https://media.test/movie.m3u8?key=signed" },
+    { streamUrl: "https://media.test/movie.mpd" },
+    { streamUrl: "https://media.test/movie", mediaSourceType: "application/dash+xml" }
+  ]) {
+    assert.equal(shouldRouteToDecodePlayback(source, settings, scope), true);
+    assert.equal(shouldRouteToDecodePlayback(source, streaming, scope), false);
+  }
+  assert.equal(
+    shouldRouteToDecodePlayback({ streamUrl: "https://media.test/file.mkv" }, streaming, scope),
+    true
+  );
+  assert.equal(
+    shouldRouteToDecodePlayback(
+      { streamUrl: "https://media.test/api/transcode/result.m3u8" },
+      settings,
+      scope
+    ),
+    false
+  );
+});
+
+test("adaptive processing retries the same source with client conversion and exits on transport errors", () => {
+  const attempt = {
+    sourceUrl: "https://media.test/movie.mpd",
+    adaptiveKind: "dash",
+    route: "remux"
+  };
+  assert.equal(
+    nextAdaptiveFallback(attempt, { detail: "client-output-audio-codec-unsupported" }),
+    "audio-transcode"
+  );
+  assert.equal(
+    nextAdaptiveFallback(attempt, { detail: "client-output-video-codec-unsupported" }),
+    "transcode"
+  );
+  assert.equal(nextAdaptiveFallback(attempt, { detail: "adaptive-source-read-failed" }), "direct");
+  assert.equal(nextAdaptiveFallback({ ...attempt, route: "direct" }), null);
+  const converted = adaptivePlaybackPlan({ ...attempt, route: "transcode" });
+  assert.equal(converted.adaptiveKind, "dash");
+  assert.equal(converted.route, "client");
+  assert.equal(converted.sourceUrl, attempt.sourceUrl);
 });

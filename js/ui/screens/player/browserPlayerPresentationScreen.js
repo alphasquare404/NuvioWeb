@@ -17,6 +17,17 @@ import {
 
 const t = (key, fallback) => I18n.t(key, {}, { fallback });
 const seconds = (value) => Math.max(0, Math.floor(Number(value) || 0));
+export function playbackFileName(...values) {
+  for (const value of values) {
+    if (typeof value !== "string") continue;
+    const raw = value.trim();
+    if (!raw || /^(?:[^/]+:)?\/\//.test(raw) || /^(?:blob|data|magnet):/i.test(raw)) continue;
+    const leaf = raw.split(/[?#]/, 1)[0].split(/[\\/]/).at(-1);
+    if (leaf && leaf.length <= 255 && Array.from(leaf).every((ch) => ch >= " " && ch !== "\x7f"))
+      return leaf;
+  }
+  return "";
+}
 const time = (value) => {
   const n = seconds(value);
   return n >= 3600
@@ -84,6 +95,7 @@ export const BrowserPlayerPresentationScreen = {
     root.classList.toggle("nv-desktop", layout.desktop && !layout.portrait);
     root.classList.toggle("nv-mobile", !layout.desktop);
     root.classList.toggle("nv-portrait", layout.portrait);
+    root.classList.toggle("nv-tablet-portrait", layout.desktop && layout.portrait);
     root.dataset.transport = layout.desktop ? "bottom" : "center";
     root.dataset.proposalLayout = layout.desktop ? "desktop" : "mobile";
     const back = root.querySelector("[data-player-desktop-back]");
@@ -200,20 +212,23 @@ export const BrowserPlayerPresentationScreen = {
   getProposalPlaybackInfoRows() {
     const video = this.getDesktopPlaybackVideo();
     const source = this.getCurrentStreamCandidate();
-    const audio = this.getAudioEntries().find((entry) => entry.selected);
+    const engine = PlayerController.playbackEngine;
     const client = PlayerController.clientRemux?.snapshot();
     const attempt = this.params?.unverifiedPlayback;
     const server = attempt?.mediaUrl === this.activePlaybackUrl ? attempt?.output : null;
     const output = client || server;
     const processing = output?.processing;
-    const videoEncoded = processing === "transcode";
-    const audioEncoded = output?.audioEncoded ?? (videoEncoded || processing === "audio-transcode");
-    const container = {
-      fmp4: t("player_fragmented_mp4", "Fragmented MP4 (fMP4)"),
-      webm: "WebM",
-      "hls-fmp4": "HLS · fMP4",
-      mp4: "MP4"
-    }[output?.outputContainer];
+    const videoEncoded = output?.videoEncoded ?? processing === "transcode";
+    const audioEncoded =
+      output?.audioEncoded ?? (processing === "transcode" || processing === "audio-transcode");
+    const offline = this.offlineDownloadId
+      ? this.offlinePlayerDownloads?.find((item) => item.downloadId === this.offlineDownloadId)
+      : null;
+    const probe = this.offlineDownloadId
+      ? null
+      : this.directTrackProbe ||
+        this.relayTrackProbe ||
+        (source && this.getPlayerStreamProbe(source));
     const method = {
       remux: "Remux",
       "audio-transcode": t("settings_filter_audio_transcode", "Audio Transcode"),
@@ -221,78 +236,155 @@ export const BrowserPlayerPresentationScreen = {
         ? t("settings_filter_full_transcode", "Full Transcode")
         : t("player_video_transcode", "Video Transcode")
     }[processing];
+    const engineMode = {
+      "native-file": t("player_info_direct", "Direct"),
+      "mediabunny-decode": t("player_info_decode_only", "Decode Only"),
+      "native-hls": "HLS",
+      "hls.js": "HLS · hls.js",
+      "native-dash": "DASH",
+      "dash.js": "DASH · dash.js"
+    }[engine];
     const location = client
       ? t("player_processing_client", "Client")
       : t("player_processing_server", "Server");
-    const probe = this.offlineDownloadId
-      ? null
-      : this.directTrackProbe ||
-        this.relayTrackProbe ||
-        (source && this.getPlayerStreamProbe(source));
-    const knownText = (value) =>
-      typeof value === "string" && value.toLowerCase() !== "unknown" ? value : "";
-    const width = video?.videoWidth || (!videoEncoded && probe?.width);
-    const height = video?.videoHeight || (!videoEncoded && probe?.height);
-    const codec = knownText(output?.video || (!videoEncoded && probe?.videoCodec)).toUpperCase();
-    const frameRate = Number(!videoEncoded && probe?.frameRate);
-    const videoBitrate = Number(!videoEncoded && probe?.videoBitrate);
-    const size = Number(client?.sourceSizeBytes);
-    const fileSize =
-      size > 0
-        ? size >= 1073741824
-          ? (size / 1073741824).toFixed(2) + " GiB"
-          : (size / 1048576).toFixed(1) + " MiB"
+
+    const known = (value) =>
+      typeof value === "string" && !/^(?:unknown|unspecified|n\/a)$/i.test(value.trim())
+        ? value.trim()
         : "";
-    const file = [knownText(client?.sourceContainer || probe?.container), fileSize]
+    const mime = PlayerController.currentPlaybackMediaSourceType;
+    const adaptiveContainer = /hls/i.test(engine || "")
+      ? "HLS"
+      : /dash/i.test(engine || "")
+        ? "DASH"
+        : "";
+    const container =
+      {
+        fmp4: t("player_fragmented_mp4", "Fragmented MP4 (fMP4)"),
+        webm: "WebM",
+        "hls-fmp4": "HLS · fMP4",
+        mp4: "MP4"
+      }[output?.outputContainer] ||
+      (!method &&
+        (adaptiveContainer ||
+          known(client?.sourceContainer || probe?.container || offline?.container) ||
+          {
+            "video/mp4": "MP4",
+            "video/webm": "WebM",
+            "video/x-matroska": "Matroska",
+            "video/quicktime": "QuickTime"
+          }[mime]));
+    const filename = playbackFileName(
+      offline?.filename,
+      source?.behaviorHints?.filename,
+      source?.filename,
+      source?.raw?.behaviorHints?.filename,
+      source?.raw?.filename,
+      source?.clientResolve?.filename
+    );
+    const size = [
+      offline?.totalBytes,
+      client?.sourceSizeBytes,
+      probe?.sourceSizeBytes,
+      source?.behaviorHints?.videoSize,
+      source?.videoSize,
+      source?.raw?.videoSize
+    ]
+      .map(Number)
+      .find((bytes) => Number.isSafeInteger(bytes) && bytes > 0);
+    const fileSize = size
+      ? size >= 1024 ** 3
+        ? (size / 1024 ** 3).toFixed(2) + " GiB"
+        : (size / 1024 ** 2).toFixed(1) + " MiB"
+      : "";
+
+    const audio = this.getAudioEntries().find((entry) => entry.selected)?.track;
+    const audioIndex =
+      Number.isInteger(client?.audioIndex) && client.audioIndex >= 0
+        ? client.audioIndex
+        : audio?.index;
+    const probeTracks = probe?.audioStreams || [];
+    const audioProbe = Number.isInteger(audioIndex)
+      ? probeTracks.find((track) => track.index === audioIndex)
+      : probeTracks.length === 1
+        ? probeTracks[0]
+        : null;
+    const activeHls = PlayerController.hlsInstance;
+    const level = activeHls?.levels?.[activeHls.currentLevel];
+    const hlsAudio = activeHls?.audioTracks?.[activeHls.audioTrack];
+    const [videoParameter, audioParameter] = (
+      /codecs="?([^";]+)/i.exec(output?.mime || "")?.[1] || ""
+    )
+      .split(",")
+      .map((value) => value.trim());
+    const width = video?.videoWidth || level?.width || (!videoEncoded && probe?.width);
+    const height = video?.videoHeight || level?.height || (!videoEncoded && probe?.height);
+    const number = (value) =>
+      Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0;
+    const fps = number(level?.attrs?.["FRAME-RATE"]) || (!videoEncoded && number(probe?.frameRate));
+    const videoBitrate = !videoEncoded && number(probe?.videoBitrate);
+    const audioChannels = number(
+      output?.channels || (!audioEncoded && (audio?.channels || audioProbe?.channels))
+    );
+    const sampleRate = number(
+      output?.sampleRate || (!audioEncoded && (audio?.sampleRate || audioProbe?.sampleRate))
+    );
+    const videoInfo = [
+      known(output?.video || (!videoEncoded && probe?.videoCodec)).toUpperCase(),
+      known(
+        videoParameter ||
+          output?.videoCodecString ||
+          level?.videoCodec ||
+          (!videoEncoded && probe?.codecString)
+      ),
+      width && height ? width + " × " + height : "",
+      !videoEncoded && known(probe?.videoProfile),
+      !videoEncoded && probe?.bitDepth > 0 ? probe.bitDepth + " bit" : "",
+      !videoEncoded && known(probe?.pixelFormat),
+      !videoEncoded && known(probe?.colorTransfer),
+      !videoEncoded && known(probe?.colorPrimaries),
+      fps ? Number(fps.toFixed(2)) + " fps" : "",
+      videoBitrate ? (videoBitrate / 1000000).toFixed(2) + " Mbps" : ""
+    ]
       .filter(Boolean)
       .join(" · ");
-    const selectedAudio = [audio?.label, audio?.secondary].filter(Boolean).join(" · ");
-    const outputAudio = output?.audio
-      ? [
-          knownText(output.audio).toUpperCase(),
-          output.channels > 0 ? output.channels + " ch" : "",
-          output.sampleRate > 0 ? output.sampleRate / 1000 + " kHz" : ""
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : "";
+    const audioCodec = known(
+      output?.audio ||
+        (!audioEncoded &&
+          (audio?.codec || audioProbe?.codec || (probeTracks.length === 0 && probe?.audioCodec)))
+    ).toUpperCase();
+    const audioBitrate = !audioEncoded && number(audio?.bitrate || audioProbe?.bitrate);
+    const audioCodecParameter = known(audioParameter || hlsAudio?.audioCodec || level?.audioCodec);
+    const audioInfo =
+      output?.audio === null || (!output?.audio && probe?.hasAudio === false)
+        ? ""
+        : [
+            audioCodec,
+            audioCodecParameter.toUpperCase() !== audioCodec ? audioCodecParameter : "",
+            !audioEncoded && known(audio?.profile || audioProbe?.profile),
+            !audioEncoded && known(audio?.channelLayout || audioProbe?.channelLayout),
+            audioChannels ? audioChannels + " ch" : "",
+            sampleRate ? sampleRate / 1000 + " kHz" : "",
+            audioBitrate ? Math.round(audioBitrate / 1000) + " kbps" : ""
+          ]
+            .filter(Boolean)
+            .join(" · ");
+    const codecInfo = [
+      videoInfo && t("player_video", "Video") + " · " + videoInfo,
+      audioInfo && t("audio_dialog_title", "Audio") + " · " + audioInfo
+    ]
+      .filter(Boolean)
+      .join("\n");
+
     return [
+      [t("player_info_addon", "Addon"), source?.addonName || ""],
+      [t("player_source_file", "Source File"), filename],
+      [t("player_info_size", "Size"), fileSize],
+      [t("player_playback_container", "Playback Container"), container || ""],
+      [t("player_info_codec", "Codec Information"), codecInfo],
       [
-        t("sources_title", "Source"),
-        this.offlineDownloadId ? t("player_local_file", "Local file") : source?.addonName
-      ],
-      ...(file ? [[t("player_source_file", "Source file"), file]] : []),
-      ...(container ? [[t("player_playback_container", "Playback container"), container]] : []),
-      [
-        t("player_video", "Video"),
-        [
-          width && height ? width + " × " + height : "",
-          codec,
-          Number.isFinite(frameRate) && frameRate > 0 ? Number(frameRate.toFixed(2)) + " fps" : "",
-          Number.isFinite(videoBitrate) && videoBitrate > 0
-            ? (videoBitrate / 1000000).toFixed(2) + " Mbps"
-            : ""
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      ],
-      [
-        t("audio_dialog_title", "Audio"),
-        audioEncoded
-          ? outputAudio
-          : output?.audio === null
-            ? ""
-            : selectedAudio ||
-              outputAudio ||
-              t("player_audio_direct_default", "Player default audio")
-      ],
-      [
-        t("player_processing", "Playback"),
-        this.offlineDownloadId
-          ? t("player_local_file", "Local file")
-          : method
-            ? method + " · " + location
-            : PlayerController.playbackEngine
+        t("player_info_mode", "Playback Mode"),
+        method ? method + " · " + location : engineMode || ""
       ]
     ];
   },
@@ -312,7 +404,7 @@ export const BrowserPlayerPresentationScreen = {
       const rows = this.getProposalPlaybackInfoRows();
       panel.innerHTML =
         playerPanelHead(t("player_playback_information", "Playback information"), "backFromMore") +
-        `<div class="nv-panel-body">${rows.map(([label, value]) => `<div class="nv-mini-row"><span>${playerText(label)}</span><span class="nv-value">${playerText(value || "—")}</span></div>`).join("")}<button type="button" class="nv-choice nv-subtle-action player-control-btn" data-action="moreInfoBack">${playerDesignIcon("chevron-left")} ${playerText(t("common.back", "Back"))}</button></div>`;
+        `<div class="nv-panel-body nv-playback-info">${rows.map(([label, value]) => `<div class="nv-mini-row"><span>${playerText(label)}</span><span class="nv-value">${playerText(value || "—")}</span></div>`).join("")}<button type="button" class="nv-choice nv-subtle-action player-control-btn" data-action="moreInfoBack">${playerDesignIcon("chevron-left")} ${playerText(t("common.back", "Back"))}</button></div>`;
       return;
     }
     const aspect =
@@ -391,7 +483,20 @@ export const BrowserPlayerPresentationScreen = {
     this.uiRefs.controlsOverlay?.classList.remove("hidden");
     const offline = Boolean(this.offlineDownloadId),
       details = [this.startupErrorMessage, ...(this.startupErrorDetails || [])].filter(Boolean);
-    overlay.innerHTML = `<div class="nv-error-copy">${playerDesignIcon("circle-alert")}<h3>${playerText(offline ? t("player_file_cannot_play", "File cannot be played yet") : t("player_video_cannot_play", "Video cannot be played yet"))}</h3><p>${playerText(offline ? t("player_file_error_help", "This downloaded file is unavailable or incomplete.") : t("player_stream_error_help", "The stream did not respond. Try again or choose another stream."))}</p><div class="nv-error-actions"><button type="button" class="nv-retry" data-player-error-action="retry-current">${playerText(t("action_retry", "Try again"))}</button><button type="button" data-player-error-action="choose-source">${playerText(offline ? t("player_saved_episodes", "Saved episodes") : t("player_choose_stream", "Choose stream"))}</button></div><details class="player-startup-error-diagnostics"><summary>${playerText(t("player_problem_details", "Problem details"))}</summary><div class="player-startup-error-details">${details.map((line) => `<div>${playerText(line)}</div>`).join("")}</div><button type="button" class="nv-icon" data-player-error-action="copy-details">${playerText(t("player_copy_log", "Copy log"))}</button></details></div>`;
+    const title = this.playbackInterrupted
+      ? t("player_playback_interrupted", "Playback interrupted")
+      : offline
+        ? t("player_file_cannot_play", "File cannot be played yet")
+        : t("player_video_cannot_play", "Video cannot be played yet");
+    const help = this.playbackInterrupted
+      ? t("player_playback_interrupted_help", "Try again to resume from your last position.")
+      : offline
+        ? t("player_file_error_help", "This downloaded file is unavailable or incomplete.")
+        : t(
+            "player_stream_error_help",
+            "The stream did not respond. Try again or choose another stream."
+          );
+    overlay.innerHTML = `<div class="nv-error-copy">${playerDesignIcon("circle-alert")}<h3>${playerText(title)}</h3><p>${playerText(help)}</p><div class="nv-error-actions"><button type="button" class="nv-retry" data-player-error-action="retry-current">${playerText(t("action_retry", "Try again"))}</button><button type="button" data-player-error-action="choose-source">${playerText(offline ? t("player_saved_episodes", "Saved episodes") : t("player_choose_stream", "Choose stream"))}</button></div><details class="player-startup-error-diagnostics"><summary>${playerText(t("player_problem_details", "Problem details"))}</summary><div class="player-startup-error-details">${details.map((line) => `<div>${playerText(line)}</div>`).join("")}</div><button type="button" class="nv-icon" data-player-error-action="copy-details">${playerText(t("player_copy_log", "Copy log"))}</button></details></div>`;
     this.uiRefs.startupErrorButton = overlay.querySelector(
       '[data-player-error-action="retry-current"]'
     );

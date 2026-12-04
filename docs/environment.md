@@ -186,7 +186,7 @@ Set `TRANSCODE_MODE` in `local.properties` for Node preview or in the Compose en
 
 An unset mode preserves legacy server audio delivery when an endpoint is configured. Explicit modes keep conversion in the selected location.
 
-`REMUX_CLIENT_CACHE_MAX_MIB` controls the bounded OPFS disk cache (128–512 MiB), independently of the compressed RAM buffer limits. Neither path loads an entire movie into browser RAM. Server segments use the existing bounded disk-cache lifecycle.
+`REMUX_CLIENT_CACHE_MAX_MIB` sets the client disk-cache cap (128–2048 MiB, default 2048). The cache also respects the browser's available storage quota. Client Remux retains source ranges. Client Transcode retains fMP4 output. The browser's playback buffer has its own limits. Server segments use the existing bounded disk-cache lifecycle.
 
 Client remux does not send media to the remux server. `PROBE_MODE=server` independently permits server metadata probing; optional host URL resolution also sends the required source credentials/descriptor to that instance. Use `PROBE_MODE=client` and disable host URL assistance when all source processing must remain on-device; source CORS/range restrictions then apply without a server fallback.
 

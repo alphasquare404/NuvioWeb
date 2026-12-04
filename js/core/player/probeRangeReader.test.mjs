@@ -12,6 +12,24 @@ const response = (start, end, size) =>
     status: 206,
     headers: { "Content-Range": "bytes " + start + "-" + end + "/" + size }
   });
+
+test("the playback probe retries a CDN 400 using the same byte range", async () => {
+  const url = "https://nexus.tb-cdn.pw/dld/fixture";
+  const requests = [];
+  const reader = createProbeRangeReader(url, {
+    fetchImpl: async (target, options) => {
+      requests.push([target, options.headers.Range]);
+      if (requests.length <= 3) return new Response(null, { status: 400 });
+      return response(0, PROBE_CHUNK_BYTES - 1, 700000);
+    }
+  });
+  assert.equal((await reader.read(0)).bytes.length, PROBE_CHUNK_BYTES);
+  assert.deepEqual(
+    requests,
+    Array.from({ length: 4 }, () => [url, "bytes=0-262143"])
+  );
+  assert.equal(reader.diagnostics.rangeHttp400Retry, true);
+});
 test("range reader uses CORS, bounded ranges and the resolved CDN URL", async () => {
   const calls = [];
   const fetchImpl = async (url, options) => {

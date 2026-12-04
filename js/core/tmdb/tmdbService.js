@@ -11,6 +11,16 @@ function getContentType(type) {
 }
 
 export const TmdbService = {
+  async getOriginalLanguage({ tmdbId, imdbId, itemType, signal }) {
+    const apiKey = getEffectiveTmdbApiKey();
+    if (!TmdbSettingsStore.get().enabled || !apiKey || (!tmdbId && !imdbId)) return null;
+    const id = tmdbId || (await this.ensureTmdbId(imdbId, itemType, { signal }));
+    if (!/^\d+$/.test(String(id || ""))) return null;
+    const url = `${TMDB_BASE_URL}/${getContentType(itemType)}/${id}?api_key=${encodeURIComponent(apiKey)}`;
+    const response = await fetch(url, { signal });
+    return response.ok ? (await response.json()).original_language || null : null;
+  },
+
   async ensureTmdbId(id, type = "movie", options = {}) {
     const settings = TmdbSettingsStore.get();
     const requireEnabled = options?.requireEnabled !== false;
