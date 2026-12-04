@@ -1,7 +1,36 @@
+const BUFFERED_SEEK_TIMEOUT_MS = 3000;
+
 export function isTimeBuffered(video, time) {
   for (let i = 0; i < video.buffered.length; i++)
     if (time >= video.buffered.start(i) - 0.02 && time < video.buffered.end(i) - 0.02) return true;
   return false;
+}
+
+export function waitForBufferedSeek(video, target, signal) {
+  return new Promise((resolve) => {
+    const events = ["seeked", "loadeddata", "canplay", "playing", "timeupdate"];
+    const check = () => {
+      const minimumReadyState = video.paused ? 2 : 3;
+      if (
+        !video.seeking &&
+        video.readyState >= minimumReadyState &&
+        Math.abs(video.currentTime - target) <= 0.75
+      )
+        finish(true);
+    };
+    const cancel = () => finish(false);
+    const timer = setTimeout(cancel, BUFFERED_SEEK_TIMEOUT_MS);
+    function finish(ready) {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", cancel);
+      for (const event of events) video.removeEventListener(event, check);
+      resolve(ready);
+    }
+    for (const event of events) video.addEventListener(event, check);
+    signal.addEventListener("abort", cancel, { once: true });
+    // The caller sets currentTime immediately. Some seeks complete without an event.
+    queueMicrotask(check);
+  });
 }
 
 export function createNativeSeekRecovery({

@@ -594,7 +594,7 @@ test("DASH caption and native callbacks do not re-enter the video error channel"
   try {
     assert.equal(controller.playWithDashJs(controller.currentPlaybackUrl), true);
     assert.equal(settings.streaming.scheduling.scheduleWhilePaused, false);
-    assert.equal(settings.streaming.buffer.bufferToKeep, 20);
+    assert.equal(settings.streaming.buffer.bufferToKeep, 30);
     handlers.get("dash-error")({ error: { code: 33 } });
     assert.equal(handlers.has("native-error"), false);
     assert.deepEqual(emitted, []);
@@ -612,6 +612,10 @@ test("relative HLS with a nested MKV source loads the HLS engine libraries", () 
     ),
     "application/vnd.apple.mpegurl"
   );
+});
+
+test("HLS keeps 30 seconds behind playback", () => {
+  assert.equal(PlayerController.buildHlsConfig().backBufferLength, 30);
 });
 
 test("HLS loaders retry a TorBox CDN 400 three times and keep the library's other limits", () => {

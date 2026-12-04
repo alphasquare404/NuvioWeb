@@ -5,7 +5,11 @@ import {
   shouldThrottleAhead,
   isManagedBufferBlocked
 } from "./bufferBudget.mjs";
-import { createNativeSeekRecovery, isTimeBuffered } from "./nativeSeekRecovery.mjs";
+import {
+  createNativeSeekRecovery,
+  isTimeBuffered,
+  waitForBufferedSeek
+} from "./nativeSeekRecovery.mjs";
 import { OpfsCache, removeOwned } from "./opfsCache.mjs";
 import { IO_BYTES } from "./mediaFragments.mjs";
 import { createStartupPlayback, STARTUP_AHEAD_SECONDS } from "./startupPlayback.mjs";
@@ -17,6 +21,9 @@ import { MAX_CACHE_BYTES } from "./cacheIndex.mjs";
 import { createPlaybackMetrics, metricMiB, metricSeconds } from "./playbackMetrics.mjs";
 import { classicRemuxMediaSource } from "./mediaSourcePolicy.mjs";
 import { createSourceHttpMetrics } from "./sourceHttpMetrics.mjs";
+import { PLAYBACK_HISTORY_SECONDS } from "../playbackBufferPolicy.mjs";
+
+const MINIMUM_TRIM_GUARD_SECONDS = 0.25;
 
 function sourceReadPath(stats) {
   const fromCache = stats.sourceCacheHitBytes > 0 || stats.sourcePrefetchHitBytes > 0;
@@ -47,6 +54,8 @@ export function createClientRemux({
 }) {
   const DefaultSource = globalThis.ManagedMediaSource || globalThis.MediaSource;
   const useMemoryStaging = memoryStaging && !transcode;
+  // Adaptive inputs have no file-range cache to restore media evicted from MSE.
+  const cacheOutput = !useMemoryStaging && Boolean(transcode || adaptiveKind);
   const ClassicSource = classicRemuxMediaSource({ transcode });
   const sourceHttp = createSourceHttpMetrics();
   let useClassic = Boolean(ClassicSource);
@@ -220,6 +229,7 @@ export function createClientRemux({
     if (old.metricsFrameId != null) video.cancelVideoFrameCallback?.(old.metricsFrameId);
     if (!isRestoring()) position = Math.max(0, video.currentTime);
     session = null;
+    old.bufferedSeek?.controller.abort();
     old?.seekRecovery.dispose();
     old?.startup.dispose();
     video.pause();
@@ -608,6 +618,7 @@ export function createClientRemux({
   async function appendBytes(s, bytes) {
     const sb = s.sb;
     let retryUntil = 0;
+    let quotaPosition = video.currentTime;
     while (active(s)) {
       try {
         const began = performance.now();
@@ -617,8 +628,12 @@ export function createClientRemux({
         s.lastAppendAt = performance.now();
         return;
       } catch (error) {
+        if (error?.name === "QuotaExceededError" && active(s) && s.bufferedSeek) {
+          await s.bufferedSeek.done;
+          continue;
+        }
         const bufferedAhead = ahead();
-        if (error?.name !== "QuotaExceededError" || !s.seekApplied || bufferedAhead <= 4) {
+        if (error?.name !== "QuotaExceededError" || !s.seekApplied) {
           throw error;
         }
         if (!retryUntil) {
@@ -631,10 +646,18 @@ export function createClientRemux({
           latest.state = "backpressure";
           latest.backpressureReason = "browser-quota";
           retryUntil = performance.now() + 5000;
+          quotaPosition = video.currentTime;
+        } else if (video.currentTime > quotaPosition + 0.1) {
+          quotaPosition = video.currentTime;
+          retryUntil = performance.now() + 5000;
         } else if (performance.now() >= retryUntil) {
           throw error;
         }
-        await trimBufferedBehind(s, video.currentTime - 0.25);
+        const keepBehind =
+          !video.paused && bufferedAhead < STARTUP_AHEAD_SECONDS
+            ? MINIMUM_TRIM_GUARD_SECONDS
+            : PLAYBACK_HISTORY_SECONDS;
+        await trimBufferedBehind(s, video.currentTime - keepBehind);
         while (active(s) && video.paused && !video.ended) {
           await sleep(100);
           retryUntil = performance.now() + 5000;
@@ -654,6 +677,14 @@ export function createClientRemux({
         boundary.randomAccessGuardSeconds || 0
       );
       while (active(s)) {
+        // An in-buffer jump can temporarily lower readyState while the old
+        // position's samples are still in use by the renderer.
+        if (s.bufferedSeek) {
+          latest.state = "backpressure";
+          latest.backpressureReason = "native-seek";
+          await s.bufferedSeek.done;
+          continue;
+        }
         if (s.seekApplied) {
           const ranges = sb.buffered;
           s.budget.reconcileBuffered(
@@ -666,7 +697,20 @@ export function createClientRemux({
         const { trimBefore } = s.budget.plan(boundary.writeBytes, video.currentTime);
         await trimBufferedBehind(s, trimBefore);
         if (!active(s)) return;
-        const plan = s.budget.plan(boundary.writeBytes, video.currentTime);
+        if (s.bufferedSeek) continue;
+        let plan = s.budget.plan(boundary.writeBytes, video.currentTime);
+        if (
+          plan.bytePressure &&
+          s.seekApplied &&
+          !video.paused &&
+          ahead() < STARTUP_AHEAD_SECONDS
+        ) {
+          // Give new frames space if preserving history would stop playback.
+          await trimBufferedBehind(s, video.currentTime - MINIMUM_TRIM_GUARD_SECONDS);
+          if (!active(s)) return;
+          if (s.bufferedSeek) continue;
+          plan = s.budget.plan(boundary.writeBytes, video.currentTime);
+        }
         latest.compressedByteBudget = s.budget.limitBytes;
         latest.maxCompressedByteBudget = s.budget.maxBytes;
         latest.videoRemovalGuardSeconds = s.budget.reorderGuardSeconds;
@@ -788,7 +832,7 @@ export function createClientRemux({
     const owner = film,
       expectedIntent = intent,
       id = useMemoryStaging ? String(++memoryJobId) : crypto.randomUUID(),
-      cached = transcode && (await runStartupStep("cache-run", () => owner.cache.createRun(id)));
+      cached = cacheOutput && (await runStartupStep("cache-run", () => owner.cache.createRun(id)));
     if (film !== owner || expectedIntent !== intent || producer) {
       await owner.cache.finishRun(id);
       return null;
@@ -1146,7 +1190,7 @@ export function createClientRemux({
         if (old) await runStartupStep("cache-close", () => closeCache(old));
         if (!useMemoryStaging) void cleanOrphanStaging();
         const cache = await runStartupStep("cache-open", () =>
-          transcode
+          cacheOutput
             ? OpfsCache.open(undefined, undefined, cacheMaxMiB * 1024 * 1024)
             : new OpfsCache()
         );
@@ -1181,7 +1225,7 @@ export function createClientRemux({
   async function seekTo(
     time,
     {
-      autoplay = isRestoring() ? !desiredPaused : !video.paused,
+      autoplay = isRestoring() || session?.bufferedSeek ? !desiredPaused : !video.paused,
       playbackRate = desiredRate,
       reopen = false,
       ...opts
@@ -1193,22 +1237,52 @@ export function createClientRemux({
     if (!owner || !Number.isFinite(time)) return;
     const duration = Number(latest.duration),
       target = Math.max(0, Math.min(duration > 0 ? duration - 0.05 : Infinity, time));
+    const current = session;
+    if (current?.bufferedSeek) {
+      current.bufferedSeek.controller.abort();
+      current.bufferedSeek = null;
+    }
     if (
       !reopen &&
-      session &&
-      active(session) &&
-      session.startup.ready &&
+      current &&
+      active(current) &&
+      current.startup.ready &&
       isTimeBuffered(video, target)
     ) {
-      subtitles.seek(target);
-      session.seekRecovery.noteInternalSeek(target);
-      latest.seekPath = "buffer";
-      latest.requested = target;
-      video.currentTime = target;
-      session.reportMetrics("seek", target);
-      video.playbackRate = desiredRate = playbackRate;
-      if (autoplay && !desiredPaused) await video.play();
-      else video.pause();
+      const controller = new AbortController();
+      const seek = { controller, done: waitForBufferedSeek(video, target, controller.signal) };
+      current.bufferedSeek = seek;
+      try {
+        subtitles.seek(target);
+        current.seekRecovery.noteInternalSeek(target);
+        latest.seekPath = "buffer";
+        latest.requested = target;
+        latest.cacheMissReason = null;
+        if (desiredPaused && !video.paused) video.pause();
+        video.currentTime = target;
+        video.playbackRate = playbackRate;
+        current.reportMetrics("seek", target);
+        const ready = await seek.done;
+        if (!active(current) || current.bufferedSeek !== seek) return;
+        if (!ready) {
+          console.warn("[ClientRemux] buffered seek reopening", {
+            target,
+            readyState: video.readyState,
+            bufferedAheadS: ahead(target)
+          });
+          return seekTo(target, {
+            ...opts,
+            autoplay: !desiredPaused,
+            playbackRate: desiredRate,
+            reopen: true,
+            reason: "buffered-seek-timeout"
+          });
+        }
+      } finally {
+        controller.abort();
+        if (current.bufferedSeek === seek) current.bufferedSeek = null;
+      }
+      if (!desiredPaused && video.paused) await video.play();
       render();
       return;
     }

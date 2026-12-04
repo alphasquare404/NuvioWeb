@@ -74,6 +74,19 @@ test("readiness buffering still refuses output that exceeds the hard compressed-
   assert.ok(budget.limitBytes <= MAX_PLAYBACK_COMPRESSED_BYTES);
 });
 
+test("byte pressure alone preserves 30 seconds of Remux history", () => {
+  const mib = 1024 * 1024;
+  const budget = new BufferBudget();
+  budget.reserve(25 * mib);
+  budget.append(25 * mib, 12, true, 0);
+  budget.reserve(25 * mib);
+  budget.append(25 * mib, 36, true, 12);
+  const plan = budget.plan(mib, 35);
+  assert.equal(plan.bytePressure, true);
+  assert.equal(plan.trimBefore, 5);
+  assert.equal(budget.trimPoint(plan.trimBefore), 0);
+});
+
 test("observed MMS stop blocks feeding even before canplay; bootstrap and renewed demand are allowed", async () => {
   const { isManagedBufferBlocked: blocked } = await import("./bufferBudget.mjs");
   assert.equal(

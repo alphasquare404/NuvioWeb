@@ -17,6 +17,7 @@ import { hlsJsEngine } from "./engines/hlsJsEngine.js";
 import { dashJsEngine } from "./engines/dashJsEngine.js";
 import { hlsMediaLoadPolicies, isTerminalHlsHttpStatus } from "./hlsNetworkErrorPolicy.js";
 import { loadStreamingLibs } from "../../runtime/loadStreamingLibs.js";
+import { PLAYBACK_HISTORY_SECONDS } from "./playbackBufferPolicy.mjs";
 
 import { loadClientRemux } from "./remuxClient.js";
 import { REMUX_CLIENT_CACHE_MAX_MIB } from "../../config.js";
@@ -1015,7 +1016,7 @@ export const PlayerController = {
       autoStartLoad: false,
       enableWorker: true,
       lowLatencyMode: false,
-      backBufferLength: 90,
+      backBufferLength: PLAYBACK_HISTORY_SECONDS,
       maxBufferLength: 30,
       maxMaxBufferLength: 60,
       maxBufferHole: 0.5,
@@ -1293,7 +1294,7 @@ export const PlayerController = {
           scheduling: { scheduleWhilePaused: false },
           buffer: {
             fastSwitchEnabled: true,
-            bufferToKeep: 20,
+            bufferToKeep: PLAYBACK_HISTORY_SECONDS,
             bufferPruningInterval: 20,
             stableBufferTime: 12
           }

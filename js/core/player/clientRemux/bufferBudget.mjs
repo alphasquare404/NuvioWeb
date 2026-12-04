@@ -1,3 +1,5 @@
+import { PLAYBACK_HISTORY_SECONDS } from "../playbackBufferPolicy.mjs";
+
 // Time buffering is a playback optimization, not permission to starve a decoder
 // still requesting future data. The independent compressed byte ledger remains hard.
 const PLAYBACK_AHEAD_SECONDS = 120;
@@ -90,7 +92,7 @@ export class BufferBudget {
     return {
       requiredBytes,
       bytePressure,
-      trimBefore: Math.max(0, currentTime - (bytePressure ? 0.25 : 8))
+      trimBefore: Math.max(0, currentTime - PLAYBACK_HISTORY_SECONDS)
     };
   }
   forgetBefore(cutoff) {
