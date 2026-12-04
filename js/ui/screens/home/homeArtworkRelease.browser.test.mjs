@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { syncHomeArtworkStates } from "./homeImageHelpers.js";
 
 const bundle = await build({
   entryPoints: [fileURLToPath(new URL("./homeScreen.js", import.meta.url))],
@@ -97,6 +98,7 @@ test("a painted row the viewer scrolled past hands its bitmaps back, and only th
     rect: { top: -35200, bottom: -35000, left: 0, right: 200 },
     src: "https://image.tmdb.org/t/p/w500/away.jpg"
   });
+  scrolledAway.dataset.artworkState = "ready";
   // On screen, still deferred: this is the row the viewer is looking at.
   const onScreen = makeImage({
     rect: { top: 120, bottom: 420, left: 16, right: 216 },
@@ -194,7 +196,18 @@ test("a painted row the viewer scrolled past hands its bitmaps back, and only th
   screen.hydrateHomeLazyImages(null, { forceFullScan: true });
   assert.equal(scrolledAway.getAttribute("src"), "https://image.tmdb.org/t/p/w500/away.jpg");
   assert.equal(scrolledAway.loading, "eager");
+  assert.equal(scrolledAway.dataset.artworkState, "loading");
   assert.ok(visibleRow && nextRow && belowRow);
+});
+
+test("a reused decoded poster stops shimmering while an unfinished image stays pending", () => {
+  const ready = { complete: true, naturalWidth: 200, dataset: { artworkState: "loading" } };
+  const failed = { complete: true, naturalWidth: 0, dataset: { artworkState: "loading" } };
+  const pending = { complete: false, naturalWidth: 0, dataset: { artworkState: "loading" } };
+  syncHomeArtworkStates({ querySelectorAll: () => [ready, failed, pending] });
+  assert.equal(ready.dataset.artworkState, "ready");
+  assert.equal(failed.dataset.artworkState, "error");
+  assert.equal(pending.dataset.artworkState, "loading");
 });
 
 // A scroll target that records its listeners, the way an element does.

@@ -4,6 +4,25 @@ import { capTmdbImageSize } from "../../../core/media/tmdbImageSize.js";
 import { buildHeroBackdropSources } from "../../../core/media/heroArtworkSources.js";
 export { buildHeroBackdropSources } from "../../../core/media/heroArtworkSources.js";
 
+export const homeArtworkLoaded = "this.dataset.artworkState='ready';";
+export const homeArtworkLoadingAttributes = `data-artwork-state="loading" onload="${homeArtworkLoaded}"`;
+
+export function setHomeArtworkSource(image, source) {
+  if (image.dataset.artworkState && image.getAttribute("src") !== source) {
+    image.dataset.artworkState = "loading";
+  }
+  image.src = source;
+}
+
+export function syncHomeArtworkStates(container) {
+  // A Home update can reuse an already decoded image with freshly rendered attributes.
+  container.querySelectorAll('img[data-artwork-state="loading"][src]').forEach((image) => {
+    if (image.complete) {
+      image.dataset.artworkState = image.naturalWidth > 0 ? "ready" : "error";
+    }
+  });
+}
+
 export function encodeHeroBackdropFallbacks(sources = []) {
   return sources.map((source) => encodeURIComponent(source)).join("|");
 }
@@ -14,7 +33,7 @@ export function buildImageFallbackErrorHandler() {
   // the choice back to the img, and the queue works as it always has.
   return (
     "var p=this.parentElement;if(p&&p.tagName==='PICTURE'){p.querySelectorAll('source').forEach(function(s){s.remove();});}" +
-    "var q=(this.dataset.fallbackSrcs||'').split('|').filter(Boolean);var next=q.shift();if(next){this.dataset.fallbackSrcs=q.join('|');this.src=decodeURIComponent(next);return;}this.removeAttribute('src');this.classList.add('placeholder');"
+    "var q=(this.dataset.fallbackSrcs||'').split('|').filter(Boolean);var next=q.shift();if(next){this.dataset.fallbackSrcs=q.join('|');this.src=decodeURIComponent(next);return;}this.dataset.artworkState='error';this.removeAttribute('src');this.classList.add('placeholder');"
   );
 }
 

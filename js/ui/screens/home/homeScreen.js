@@ -199,7 +199,11 @@ import {
   buildHeroBackdropSources,
   buildHeroPortraitSources,
   buildImageFallbackErrorHandler,
-  encodeHeroBackdropFallbacks
+  encodeHeroBackdropFallbacks,
+  homeArtworkLoaded,
+  homeArtworkLoadingAttributes,
+  setHomeArtworkSource,
+  syncHomeArtworkStates
 } from "./homeImageHelpers.js";
 import {
   escapeAttribute,
@@ -339,7 +343,7 @@ function renderHeroBackdropImage(display) {
     : "";
   const src = resolveHeroArtworkSrc(display);
   const portraitClass = usesPortraitHeroArtwork(display, src) ? " is-portrait-artwork" : "";
-  return `<img class="home-hero-backdrop${portraitClass}" src="${escapeAttribute(src)}"${fallbackAttribute} alt="${escapeAttribute(display.title)}" decoding="async" fetchpriority="high" onerror="${buildImageFallbackErrorHandler()}" />`;
+  return `<img class="home-hero-backdrop${portraitClass}" ${homeArtworkLoadingAttributes} src="${escapeAttribute(src)}"${fallbackAttribute} alt="${escapeAttribute(display.title)}" decoding="async" fetchpriority="high" onerror="${buildImageFallbackErrorHandler()}" />`;
 }
 
 export function buildModernHomeSizingStyle(layoutPrefs = {}) {
@@ -637,7 +641,7 @@ function animateModernHeroBackdropSwap(backdrop, nextSrc, nextAlt = "", portrait
     if (!loaded) {
       finalize();
       applyShape();
-      backdrop.setAttribute("src", normalizedSrc);
+      setHomeArtworkSource(backdrop, normalizedSrc);
       backdrop.setAttribute("alt", normalizedAlt);
       backdrop.classList.remove("placeholder");
       return;
@@ -655,7 +659,7 @@ function animateModernHeroBackdropSwap(backdrop, nextSrc, nextAlt = "", portrait
     backdrop.classList.add("home-hero-backdrop-transition-enter");
     backdrop.classList.remove("placeholder");
     applyShape();
-    backdrop.setAttribute("src", normalizedSrc);
+    setHomeArtworkSource(backdrop, normalizedSrc);
     backdrop.setAttribute("alt", normalizedAlt);
 
     requestAnimationFrame(() => {
@@ -2296,7 +2300,7 @@ function renderContinueWatchingCard(item, index, options = {}) {
              data-item-type="${escapeAttribute(normalized.type || "movie")}"
              data-item-title="${escapeAttribute(normalized.title || "Untitled")}">
       <div class="home-continue-media">
-        ${cardImage ? `<img class="home-continue-bg" ${continueImageAttrs}${fallbackQueue ? ` data-fallback-srcs="${escapeAttribute(fallbackQueue)}"` : ""} alt="" aria-hidden="true" decoding="async" onerror="${buildImageFallbackErrorHandler()}" />` : ""}
+        ${cardImage ? `<img class="home-continue-bg" ${homeArtworkLoadingAttributes} ${continueImageAttrs}${fallbackQueue ? ` data-fallback-srcs="${escapeAttribute(fallbackQueue)}"` : ""} alt="" aria-hidden="true" onerror="${buildImageFallbackErrorHandler()}" />` : ""}
         <span class="home-continue-badge">${escapeHtml(normalized.progressStatus || t("home.continueStatusContinue", {}, "Continue"))}</span>
         <div class="home-continue-copy">
           ${normalized.episodeCode ? `<div class="home-continue-kicker">${escapeHtml(normalized.episodeCode)}</div>` : ""}
@@ -2682,7 +2686,7 @@ export function createPosterCardMarkup(
         ? `<img class="home-poster-focus-gif" data-src="${escapeAttribute(capTmdbImageSize(collectionItem.focusGifUrl, "backdrop"))}" alt="" aria-hidden="true" />`
         : "";
     const contentMarkup = visualSrc
-      ? `<img class="content-poster" ${buildLazyImageAttributes(visualSrc, { defer: deferImages })} alt="${escapeAttribute(collectionItem.name || collectionItem.heroTitle || collectionItem.collectionTitle || "collection")}" />`
+      ? `<img class="content-poster" ${homeArtworkLoadingAttributes} ${buildLazyImageAttributes(visualSrc, { defer: deferImages })} alt="${escapeAttribute(collectionItem.name || collectionItem.heroTitle || collectionItem.collectionTitle || "collection")}" onerror="this.dataset.artworkState='error';" />`
       : collectionItem.coverEmoji
         ? `<div class="home-collection-emoji" aria-hidden="true">${escapeHtml(collectionItem.coverEmoji)}</div>`
         : '<div class="content-poster placeholder"></div>';
@@ -2805,7 +2809,7 @@ export function createPosterCardMarkup(
       <div class="home-poster-frame">
         ${
           !isLoading && posterSrc
-            ? `<img class="content-poster" ${buildLazyImageAttributes(posterSrc, { defer: deferImages })} alt="${escapeAttribute(normalized.name || "content")}" />`
+            ? `<img class="content-poster" ${homeArtworkLoadingAttributes} ${buildLazyImageAttributes(posterSrc, { defer: deferImages })} alt="${escapeAttribute(normalized.name || "content")}" onerror="this.dataset.artworkState='error';" />`
             : '<div class="content-poster placeholder"></div>'
         }
         ${
@@ -4307,6 +4311,8 @@ export const HomeScreen = {
     if (backdrop && !(backdrop instanceof HTMLImageElement) && resolveHeroArtworkSrc(display)) {
       const image = document.createElement("img");
       image.className = "home-hero-backdrop";
+      image.dataset.artworkState = "loading";
+      image.setAttribute("onload", homeArtworkLoaded);
       image.setAttribute("onerror", buildImageFallbackErrorHandler());
       backdrop.replaceWith(image);
       backdrop = image;
@@ -4327,7 +4333,7 @@ export const HomeScreen = {
           backdrop.classList.toggle("is-portrait-artwork", portraitShape);
         }
       } else if (src) {
-        backdrop.setAttribute("src", src);
+        setHomeArtworkSource(backdrop, src);
         backdrop.setAttribute("alt", display.title || "featured");
         backdrop.classList.toggle("is-portrait-artwork", portraitShape);
         backdrop.classList.remove("placeholder");
@@ -11034,6 +11040,7 @@ export const HomeScreen = {
       // The posters go back immediately: a frame drawn without them is exactly
       // the blank row this is here to prevent.
       restoreDecodedImages(this.container, reusableRenderState);
+      syncHomeArtworkStates(this.container);
     }
 
     if (modernLandscapePostersEnabled) {
@@ -11382,7 +11389,7 @@ export const HomeScreen = {
         // which can miscalculate visibility inside the nested modern-home viewport.
         image.loading = "eager";
         image.removeAttribute("data-src");
-        image.src = src;
+        setHomeArtworkSource(image, src);
       });
     });
   },
