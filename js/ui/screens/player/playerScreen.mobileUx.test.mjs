@@ -2,6 +2,14 @@ import { playerLocalRect, playerLocalPoint } from "./browserPlayerOrientation.js
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { audioTrackRoles, mergeNativeAudioFacts } from "../../../core/player/audioTrackRoles.js";
+import {
+  audioTrackLabelConflictsWithCodec,
+  formatAudioCodecName,
+  getAudioTrackLabelPrefix,
+  getAuthoritativeAudioCodecValue
+} from "../../../core/player/audioTrackCodecMetadata.js";
+import { normalizeTrackLanguageCode } from "../../../core/player/trackLanguage.js";
 const source = readFileSync(new URL("./playerScreen.js", import.meta.url), "utf8");
 function method(signature, deps = {}) {
   deps = { playerLocalRect, playerLocalPoint, ...deps };
@@ -12,6 +20,87 @@ function method(signature, deps = {}) {
     ...Object.values(deps)
   );
 }
+
+test("audio rows lead with language and distinguish the source default from the selected track", () => {
+  const dependencies = {
+    t: (_key, _params, fallback) => fallback,
+    I18n: { getLocale: () => "en" },
+    getMeaningfulTrackLabel: (track) => track.label || "",
+    getTrackLanguageValue: (track) => track.language,
+    inferAudioTrackLanguageKey: (track) => normalizeTrackLanguageCode(track.language),
+    getTrackLanguageLabel: ({ language }) =>
+      new Intl.DisplayNames(["en"], { type: "language" }).of(language),
+    getTrackMetadataStrings: () => [],
+    audioLabel: (index) => `Audio ${index + 1}`,
+    audioTrackLabelConflictsWithCodec,
+    formatAudioCodecName,
+    getAudioTrackLabelPrefix,
+    getAuthoritativeAudioCodecValue,
+    audioTrackRoles
+  };
+  const definitions = [
+    "cleanDisplayText",
+    "capitalizeDisplayLabel",
+    "normalizeComparableText",
+    "pushUniqueText",
+    "formatAudioChannelLayout",
+    "formatAudioTrackDisplay"
+  ].map((name) => {
+    const start = source.indexOf(`function ${name}(`);
+    assert.ok(start >= 0, name);
+    return source.slice(start, source.indexOf("\n}", start) + 2);
+  });
+  const formatAudioTrackDisplay = new Function(
+    ...Object.keys(dependencies),
+    definitions.join("\n") + "\nreturn formatAudioTrackDisplay;"
+  )(...Object.values(dependencies));
+
+  const tracks = [
+    {
+      label: "TG : @Example - [Hindi]",
+      language: "hin",
+      codec: "eac3",
+      channels: 6,
+      sampleRate: 48000,
+      disposition: { default: true, sourceDefault: true }
+    },
+    {
+      label: "TG : @Example - [Korean]",
+      language: "kor",
+      codec: "aac",
+      channels: 2,
+      sampleRate: 24000,
+      selected: true,
+      disposition: { default: true, sourceDefault: false }
+    }
+  ];
+  const { getAudioEntries } = method("getAudioEntries()", {
+    PlayerController: { getBrowserAudioTracks: () => tracks },
+    audioTrackRoles,
+    formatAudioTrackDisplay,
+    mergeNativeAudioFacts,
+    getAudioTrackSupportState: () => ({ supported: true })
+  });
+  const rows = () =>
+    getAudioEntries.call({ trackDialogCache: {} }).map(({ label, secondary, selected }) => ({
+      label,
+      secondary,
+      selected
+    }));
+  assert.deepEqual(rows(), [
+    { label: "Hindi (E-AC-3 5.1)", secondary: "Default | 48 kHz", selected: false },
+    { label: "Korean (AAC Stereo)", secondary: "24 kHz", selected: true }
+  ]);
+  tracks.forEach((track) => delete track.disposition.sourceDefault);
+  assert.deepEqual(
+    rows().map((row) => row.secondary),
+    ["48 kHz", "24 kHz"]
+  );
+  assert.deepEqual(formatAudioTrackDisplay({ language: "und", engine: "client-remux" }, 2), {
+    label: "Audio 3",
+    secondary: "Language unavailable"
+  });
+});
 
 test("audio can advance from a secondary language to a primary track that appears later", () => {
   const { applyStartupAudioPreference } = method("applyStartupAudioPreference()");

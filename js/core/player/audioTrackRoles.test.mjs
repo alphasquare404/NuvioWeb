@@ -31,6 +31,20 @@ test("an original-language preference ranks main audio ahead of commentary and a
   assert.equal(select(["original", "en"]).entry.track.id, "dub");
 });
 
+test("HLS autoselect does not make a track the source default", () => {
+  assert.equal(
+    audioTrackRoles({ default: true, disposition: { default: true, sourceDefault: false } })
+      .default,
+    false
+  );
+  assert.equal(
+    audioTrackRoles({ disposition: { default: true, sourceDefault: true } }).default,
+    true
+  );
+  assert.equal(audioTrackRoles({ disposition: { default: true } }).default, true);
+  assert.equal(audioTrackRoles({ raw: { attrs: { DEFAULT: "YES" } } }).default, true);
+});
+
 test("the add-on Forced badge and automatic flags use the same source metadata", () => {
   for (const [subtitle, expected] of [
     [{ id: "1", forced: true }, true],

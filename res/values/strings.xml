@@ -3188,6 +3188,7 @@
     <string name="player_audio_direct_default">Player default audio</string>
     <string name="player_audio_direct_default_help">The browser chooses the track during Direct playback.</string>
     <string name="player_audio_language_unknown">Language unavailable</string>
+    <string name="player_audio_track_default">Default</string>
     <string name="startup_loading_preparing">Preparing video…</string>
     <string name="startup_loading_title">Loading title information…</string>
     <string name="startup_loading_data">Waiting for video data…</string>

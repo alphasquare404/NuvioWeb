@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { remuxLibraryPolicy } from "../../../../scripts/remuxLibraryPolicy.mjs";
 
-test("HLS with multiplexed MPEG-TS exposes audio languages and remuxes the selected track", async () => {
+test("HLS exposes source audio metadata and remuxes the selected track", async () => {
   const segment = await readFile(
     new URL("../fixtures/hls-audio-languages.mpegts", import.meta.url)
   );
@@ -28,6 +28,41 @@ test("HLS with multiplexed MPEG-TS exposes audio languages and remuxes the selec
   const { BufferSource, EncodedPacketSink, Input, MP4, openAdaptiveInput, remux } = await import(
     moduleUrl
   );
+  const master = [
+    "#EXTM3U",
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",LANGUAGE="en",DEFAULT=NO,AUTOSELECT=YES,URI="en.m3u8"',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Hindi",LANGUAGE="hi",DEFAULT=YES,AUTOSELECT=YES,URI="hi.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=400000,CODECS="avc1.64001f,mp4a.40.2",AUDIO="audio"',
+    "video.m3u8",
+    ""
+  ].join("\n");
+  const masterUrl = "https://fixture.invalid/master.m3u8";
+  const masterInput = await openAdaptiveInput({
+    url: masterUrl,
+    kind: "hls",
+    fetcher: async (resource) => {
+      assert.equal(resource, masterUrl);
+      return new Response(master, {
+        headers: { "Content-Type": "application/vnd.apple.mpegurl" }
+      });
+    }
+  });
+  try {
+    const dispositions = await Promise.all(
+      (await masterInput.getAudioTracks()).map((track) => track.getDisposition())
+    );
+    assert.deepEqual(
+      dispositions.map(({ default: autoselect }) => autoselect),
+      [true, true]
+    );
+    assert.deepEqual(
+      dispositions.map(({ sourceDefault }) => sourceDefault),
+      [false, true]
+    );
+  } finally {
+    masterInput.dispose();
+  }
+
   const url = "https://fixture.invalid/media.m3u8";
   const playlist =
     "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXT-X-PLAYLIST-TYPE:VOD\n" +

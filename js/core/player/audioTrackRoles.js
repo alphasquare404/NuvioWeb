@@ -7,6 +7,7 @@ function flag(value) {
 export function audioTrackRoles(track = {}) {
   const raw = track.raw || {};
   const attributes = track.attrs || raw.attrs || {};
+  const sourceDefault = track.disposition?.sourceDefault ?? raw.disposition?.sourceDefault;
   const facts = [track, raw, track.disposition, raw.disposition, attributes];
   const has = (...keys) => facts.some((source) => keys.some((key) => flag(source?.[key])));
   const text = [
@@ -26,7 +27,7 @@ export function audioTrackRoles(track = {}) {
     .join(" ")
     .toLowerCase();
   return {
-    default: has("default", "isDefault", "DEFAULT"),
+    default: sourceDefault ?? has("default", "isDefault", "DEFAULT"),
     original: has("original", "isOriginal"),
     commentary: has("comment", "commentary") || /\bcommentary\b/.test(text),
     description:

@@ -62,11 +62,25 @@ function preserveMpegTsTrackLanguages(source) {
   return applyPinnedRules(source, rules, "MPEG-TS language");
 }
 
+function exposeHlsSourceDefault(source) {
+  // MediaBunny uses disposition.default for AUTOSELECT. The UI needs DEFAULT separately.
+  return applyPinnedRules(
+    source,
+    [
+      [
+        "primary: this.internalTrack.default,",
+        "primary: this.internalTrack.default,\n            sourceDefault: this.internalTrack.default,"
+      ]
+    ],
+    "HLS source default"
+  );
+}
+
 export function remuxLibraryPolicy({ onModifiedSource } = {}) {
   return {
     name: "mediabunny-demuxer-policy",
     setup(build) {
-      build.onLoad({ filter: /(?:matroska|mpeg-ts)-demuxer\.js$/ }, async ({ path: file }) => {
+      build.onLoad({ filter: /(?:matroska|mpeg-ts|hls)-demuxer\.js$/ }, async ({ path: file }) => {
         if (!file.replaceAll("\\", "/").includes("/node_modules/mediabunny/")) return;
         const packageFile = path.resolve(path.dirname(file), "../../../../package.json");
         if (JSON.parse(await readFile(packageFile, "utf8")).version !== "1.66.5")
@@ -74,6 +88,8 @@ export function remuxLibraryPolicy({ onModifiedSource } = {}) {
         const source = await readFile(file, "utf8");
         if (path.basename(file) === "mpeg-ts-demuxer.js")
           return { contents: preserveMpegTsTrackLanguages(source), loader: "js" };
+        if (path.basename(file) === "hls-demuxer.js")
+          return { contents: exposeHlsSourceDefault(source), loader: "js" };
         const contents = omitRemuxAttachments(source);
         await onModifiedSource?.(contents);
         return { contents, loader: "js" };

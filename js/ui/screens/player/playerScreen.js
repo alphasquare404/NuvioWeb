@@ -1109,7 +1109,7 @@ function formatAudioChannelLayout(value) {
   return `${channels}ch`;
 }
 
-function formatAudioTrackDisplay(track = {}, index = 0) {
+function formatAudioTrackDisplay(track = {}, index = 0, isDefault = false) {
   const unknownLanguage = /^(?:und|unk|zxx|unknown)?$/i;
   const trackLabel = getMeaningfulTrackLabel(track);
   const rawLabel = unknownLanguage.test(trackLabel) ? "" : trackLabel;
@@ -1137,10 +1137,10 @@ function formatAudioTrackDisplay(track = {}, index = 0) {
   );
   const labelPrefix = labelConflictsWithCodec ? getAudioTrackLabelPrefix(rawLabel) : "";
   const baseName =
-    labelPrefix ||
-    (labelConflictsWithCodec ? "" : rawLabel) ||
     languageLabel ||
     rawLanguageLabel ||
+    labelPrefix ||
+    (labelConflictsWithCodec ? "" : rawLabel) ||
     audioLabel(index);
   const suffix = [codecName, channelLayout].filter(Boolean).join(" ");
   const label = suffix ? `${baseName} (${suffix})` : baseName;
@@ -1153,13 +1153,7 @@ function formatAudioTrackDisplay(track = {}, index = 0) {
     pushUniqueText(secondaryParts, t("player.track.commentary", {}, "Commentary"));
   if (roles.description)
     pushUniqueText(secondaryParts, t("player.track.audioDescription", {}, "Audio description"));
-  if (roles.default) pushUniqueText(secondaryParts, t("subtitle_style_defaults", {}, "Default"));
-  if (
-    languageLabel &&
-    normalizeComparableText(languageLabel) !== normalizeComparableText(baseName)
-  ) {
-    pushUniqueText(secondaryParts, languageLabel);
-  }
+  if (isDefault) pushUniqueText(secondaryParts, t("player_audio_track_default", {}, "Default"));
   if (
     !languageLabel &&
     !rawLanguage &&
@@ -17607,8 +17601,10 @@ export const PlayerScreen = {
     const tracks = browserTracks.length
       ? mergeNativeAudioFacts(browserTracks, this.directTrackProbe?.audioStreams)
       : this.directAudioTracks || [];
+    const defaults = tracks.filter((track) => audioTrackRoles(track).default);
+    const defaultTrack = defaults.length === 1 ? defaults[0] : null;
     const entries = tracks.map((track, index) => {
-      const display = formatAudioTrackDisplay(track, index);
+      const display = formatAudioTrackDisplay(track, index, track === defaultTrack);
       const support =
         track.supported === false
           ? {

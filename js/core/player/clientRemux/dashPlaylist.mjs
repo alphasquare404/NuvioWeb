@@ -1,4 +1,4 @@
-import { parse } from "mpd-parser";
+import { inheritAttributes, stringToMpdXml, toM3u8, toPlaylists } from "mpd-parser";
 
 function httpMediaUrl(entry, base) {
   const url = new URL(entry.resolvedUri || entry.uri, base);
@@ -87,8 +87,30 @@ export async function openDashPlaylist(url, fetchResource, signal) {
   const base = response.url || url;
   const xml = await response.text();
   let manifest;
+  let mainAudioIds;
   try {
-    manifest = parse(xml, { manifestUri: base });
+    const { representationInfo, locations, contentSteeringInfo, eventStream } = inheritAttributes(
+      stringToMpdXml(xml),
+      { manifestUri: base }
+    );
+    const dashPlaylists = toPlaylists(representationInfo);
+    // The parser assigns a fallback group when the MPD has no main audio role.
+    mainAudioIds = new Set(
+      dashPlaylists
+        .filter(
+          ({ attributes }) =>
+            attributes.id != null &&
+            attributes.role?.value === "main" &&
+            (attributes.contentType === "audio" || attributes.mimeType?.startsWith("audio/"))
+        )
+        .map(({ attributes }) => attributes.id)
+    );
+    manifest = toM3u8({
+      dashPlaylists,
+      locations,
+      contentSteering: contentSteeringInfo,
+      eventStream
+    });
   } catch (cause) {
     throw Error("adaptive-dash-manifest-invalid", { cause });
   }
@@ -119,8 +141,9 @@ export async function openDashPlaylist(url, fetchResource, signal) {
     if (!audio) continue;
     const audioUrl = add(`audio-${++audioCount}`, mediaPlaylist(audio, base));
     const language = quoted(option.language);
+    const isDefault = option.default && mainAudioIds.has(audio.attributes?.NAME);
     lines.push(
-      `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="${quoted(name) || `Audio ${audioCount}`}"${language ? `,LANGUAGE="${language}"` : ""},DEFAULT=${option.default ? "YES" : "NO"},AUTOSELECT=YES,URI="${audioUrl}"`
+      `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="${quoted(name) || `Audio ${audioCount}`}"${language ? `,LANGUAGE="${language}"` : ""},DEFAULT=${isDefault ? "YES" : "NO"},AUTOSELECT=YES,URI="${audioUrl}"`
     );
     if (audio.attributes?.CODECS) codecs.add(audio.attributes.CODECS);
   }
