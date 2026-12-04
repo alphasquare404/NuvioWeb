@@ -6603,7 +6603,7 @@ export const PlayerScreen = {
           this.params?.itemId ||
           "Nuvio"
       ).trim(),
-      subtitle: "",
+      subtitle: transition?.subtitle || "",
       logoUrl: String(transition?.logoUrl || this.params?.playerLogoUrl || "").trim(),
       backdropUrl: String(transition?.backdropUrl || this.params?.playerBackdropUrl || "").trim()
     };
@@ -9151,7 +9151,7 @@ export const PlayerScreen = {
       this.shouldShowNextEpisodeCard() &&
       !this.nextEpisodeCardDismissed &&
       !this.stillWatchingPromptVisible &&
-      !this.loadingVisible &&
+      (!this.loadingVisible || (this.nextEpisodeLaunching && !this.nextEpisodeTransitionMeta)) &&
       !this.pauseOverlayVisible &&
       !this.subtitleDialogVisible &&
       !this.audioDialogVisible &&
@@ -9187,7 +9187,6 @@ export const PlayerScreen = {
 
   async runNextEpisodeCountdown(token, selectedStream) {
     const sourceName = String(selectedStream?.name || selectedStream?.addonName || "").trim();
-    this.nextEpisodeCardSearching = false;
     this.nextEpisodeCardSourceName = sourceName;
     for (let remaining = 3; remaining >= 1; remaining -= 1) {
       if (!this.isNextEpisodeLaunchActive(token)) {
@@ -9586,33 +9585,17 @@ export const PlayerScreen = {
     const launchToken = Number(this.nextEpisodeLaunchToken || 0) + 1;
     this.nextEpisodeLaunchToken = launchToken;
     this.nextEpisodeLaunching = true;
+    this.nextEpisodeTransitionMeta = null;
     this.nextEpisodeCardTriggered = true;
     this.nextEpisodeCardSearching = true;
     this.nextEpisodeCardSourceName = "";
     this.nextEpisodeCardCountdownSec = null;
     if (userInitiated) {
-      // A deliberate Next already confirms the transition. Keep one loading
-      // surface visible instead of briefly exposing the automatic Up next card.
-      this.loadingVisible = true;
       this.consecutiveAutoPlayCount = 0;
+      if (this.pauseOverlayVisible) this.dismissPauseOverlay();
+      this.resetNextEpisodeCardDismissal();
     }
-    this.nextEpisodeTransitionMeta = {
-      title: this.params?.playerTitle || this.params?.itemTitle || this.params?.itemId || "Nuvio",
-      subtitle: nextEpisode.episodeTitle || nextEpisode.episodeLabel || "",
-      logoUrl: this.params?.playerLogoUrl || this.params?.logo || "",
-      backdropUrl:
-        this.params?.playerBackdropUrl || this.params?.backdrop || this.params?.poster || ""
-    };
     this.renderNextEpisodeCard();
-    StartupLoadingOverlay.begin(
-      {
-        ...this.getLoadingOverlayMeta(),
-        ...this.nextEpisodeTransitionMeta,
-        itemKey: String(this.params?.itemId || "")
-      },
-      "finding"
-    );
-    StartupLoadingOverlay.setBackHandler(() => this.navigateBackToStreamScreen());
 
     try {
       const resolution = await this.resolveNextEpisodeStreamByAutoPlayPolicy(
@@ -9642,6 +9625,7 @@ export const PlayerScreen = {
       }
       const bestStreamCandidate = selectedStream;
       const bestStream = streamDirectPlaybackUrl(bestStreamCandidate) || null;
+      this.nextEpisodeCardSearching = false;
       if (
         !userInitiated &&
         !(await this.runNextEpisodeCountdown(launchToken, bestStreamCandidate))
@@ -9656,6 +9640,13 @@ export const PlayerScreen = {
       this.consecutiveAutoPlayCount = userInitiated
         ? 0
         : Number(this.consecutiveAutoPlayCount || 0) + 1;
+      this.nextEpisodeTransitionMeta = {
+        title: this.params?.playerTitle || this.params?.itemTitle || this.params?.itemId || "Nuvio",
+        subtitle: nextEpisode.episodeTitle || nextEpisode.episodeLabel || "",
+        logoUrl: this.params?.playerLogoUrl || this.params?.logo || "",
+        backdropUrl:
+          this.params?.playerBackdropUrl || this.params?.backdrop || this.params?.poster || ""
+      };
       this.loadingVisible = true;
       this.updateLoadingVisibility();
       this.refreshLoadingOverlayPresentation();
@@ -12238,21 +12229,15 @@ export const PlayerScreen = {
       Environment.isBrowser() &&
       usesUnifiedStartup(undefined, { internalPlayer: true }) &&
       !this.isExternalFrameMode();
-    const nextEpisodeLoading = Boolean(
-      this.nextEpisodeLaunching && (this.nextEpisodeCardSearching || this.loadingVisible)
-    );
+    const nextEpisodeOpening = Boolean(this.nextEpisodeLaunching && this.nextEpisodeTransitionMeta);
     if (
       unified &&
-      (StartupLoadingOverlay.probing || this.isStartupLoadingVisible() || nextEpisodeLoading) &&
+      (StartupLoadingOverlay.probing || this.isStartupLoadingVisible() || nextEpisodeOpening) &&
       !this.isStartupErrorVisible()
     ) {
       StartupLoadingOverlay.begin(
         { ...this.getLoadingOverlayMeta(), itemKey: String(this.params?.itemId || "") },
-        this.nextEpisodeCardSearching
-          ? "finding"
-          : nextEpisodeLoading
-            ? "opening"
-            : this.startupLoadingStage || "loading"
+        nextEpisodeOpening ? "opening" : this.startupLoadingStage || "loading"
       );
       StartupLoadingOverlay.setBackHandler(() => this.navigateBackToStreamScreen());
     } else if (unified) {
@@ -12361,19 +12346,25 @@ export const PlayerScreen = {
       .filter(Boolean)
       .join(" · ");
     const titleLine = nextEpisode.episodeTitle || nextEpisode.episodeLabel || "";
+    const canStart = nextEpisode.hasAired && !this.nextEpisodeLaunching;
     const statusText = nextEpisode.hasAired
       ? t("next_episode_play_next", {}, "Play next")
       : t("next_episode_unaired", {}, "Unaired");
     const airDateText = nextEpisode.hasAired ? "" : formatNextEpisodeAirDate(nextEpisode.released);
-    const progressText = this.nextEpisodeCardSearching
-      ? t("next_episode_finding_source", {}, "Finding source…")
-      : this.nextEpisodeCardSourceName && this.nextEpisodeCardCountdownSec != null
+    const countdown = this.nextEpisodeCardCountdownSec;
+    const sourceName = this.nextEpisodeCardSourceName;
+    let progressText = airDateText;
+    if (this.nextEpisodeCardSearching) {
+      progressText = t("next_episode_finding_source", {}, "Finding source…");
+    } else if (countdown != null) {
+      progressText = sourceName
         ? t(
             "next_episode_playing_via",
-            [this.nextEpisodeCardSourceName, this.nextEpisodeCardCountdownSec],
-            `Playing via ${this.nextEpisodeCardSourceName} in ${this.nextEpisodeCardCountdownSec}s`
+            [sourceName, countdown],
+            `Playing via ${sourceName} in ${countdown}s`
           )
-        : airDateText;
+        : t("next_episode_playing_in", [countdown], `Playing in ${countdown}s`);
+    }
     const thumb =
       this.episodes.find((entry) => String(entry?.id || "") === String(nextEpisode.videoId || ""))
         ?.thumbnail || "";
@@ -12386,7 +12377,7 @@ export const PlayerScreen = {
       : "";
 
     card.innerHTML = `
-      <div class="player-next-episode-card-inner${nextEpisode.hasAired ? " focusable is-playable" : ""}${!this.controlsVisible ? " is-selected" : ""}"${nextEpisode.hasAired ? ' data-player-pointer-action="nextEpisode"' : ""}>
+      <div class="player-next-episode-card-inner${canStart ? " focusable is-playable" : ""}${!this.controlsVisible ? " is-selected" : ""}"${canStart ? ' data-player-pointer-action="nextEpisode"' : ""}>
         <div class="player-next-episode-head">
           <div class="player-next-episode-thumb-wrap">
             ${thumb ? `<img class="player-next-episode-thumb" src="${escapeHtml(thumb)}" alt="" aria-hidden="true" />` : `<div class="player-next-episode-thumb player-next-episode-thumb-fallback"></div>`}
@@ -12399,10 +12390,14 @@ export const PlayerScreen = {
           </div>
           ${dismissMarkup}
         </div>
-        <div class="player-next-episode-pill${nextEpisode.hasAired ? " is-playable" : ""}">
+        ${
+          !this.nextEpisodeLaunching
+            ? `<div class="player-next-episode-pill${canStart ? " is-playable" : ""}">
           <span class="player-next-episode-pill-icon">&#9654;</span>
           <span class="player-next-episode-pill-text">${escapeHtml(statusText)}</span>
-        </div>
+        </div>`
+            : ""
+        }
       </div>
     `;
   },
