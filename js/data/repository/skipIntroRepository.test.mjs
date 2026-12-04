@@ -62,6 +62,36 @@ test("a refusal is not cached: the next attempt gets a fresh chance", async () =
   }
 });
 
+test("an older official API setting fetches intro and outro through the page origin", async () => {
+  const savedLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+  const stub = stubFetch(async (url) => {
+    assert.equal(
+      url,
+      "https://app.example/api/introdb/segments?imdb_id=tt9000005&season=1&episode=2"
+    );
+    return okJson({
+      intro: { start_sec: 10, end_sec: 40 },
+      outro: { start_sec: 960, end_sec: 1000 }
+    });
+  });
+  Object.defineProperty(globalThis, "location", {
+    value: { origin: "https://app.example" },
+    configurable: true
+  });
+  try {
+    const intervals = await skipIntroRepository.getSkipIntervals("tt9000005", 1, 2);
+    assert.deepEqual(
+      intervals.map(({ type }) => type),
+      ["intro", "outro"]
+    );
+    assert.equal(stub.calls.length, 1);
+  } finally {
+    if (savedLocation) Object.defineProperty(globalThis, "location", savedLocation);
+    else delete globalThis.location;
+    stub.restore();
+  }
+});
+
 test("an unreachable endpoint is reported, not thrown", async () => {
   const stub = stubFetch(async () => {
     throw new TypeError("Load failed");
@@ -99,7 +129,10 @@ test("a relative base is resolved against the page origin, so a same-origin rela
     resolveBaseUrl("/api/introdb", "https://app.example").href,
     "https://app.example/api/introdb/"
   );
-  // The absolute upstream still wins when that is what is configured.
+  assert.equal(
+    resolveBaseUrl("https://custom.example/timing", "https://app.example").href,
+    "https://custom.example/timing/"
+  );
   assert.equal(resolveBaseUrl("https://api.introdb.app/").href, "https://api.introdb.app/");
   // Nothing to resolve is not an error, it is "do not ask".
   assert.equal(resolveBaseUrl(""), null);
