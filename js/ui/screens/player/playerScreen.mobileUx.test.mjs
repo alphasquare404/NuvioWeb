@@ -121,6 +121,32 @@ test("interrupted Decode starts one recovery and carries the paused position int
   assert.equal(fallback, 1);
 });
 
+test("a terminal video decoder failure follows the playback mode fallback setting", async () => {
+  for (const enabled of [false, true]) {
+    const { fallbackFromDecodePlayback } = method("async fallbackFromDecodePlayback(", {
+      PlayerSettingsStore: { get: () => ({ playbackFallbackEnabled: enabled }) }
+    });
+    const candidate = { url: "https://media.test/clip" };
+    let opened = 0;
+    const context = {
+      isActiveMountToken: () => true,
+      getPlaybackCurrentSeconds: () => 134.72,
+      async playStreamCandidate(source, options) {
+        assert.equal(source, candidate);
+        assert.equal(options.preservePendingRestore, true);
+        assert.equal(this.pendingPlaybackRestore.timeSeconds, 134.72);
+        assert.equal(this._skipSourceDecode, true);
+        opened++;
+      }
+    };
+    assert.equal(
+      await fallbackFromDecodePlayback.call(context, candidate, 1, { terminalDecoder: true }),
+      enabled
+    );
+    assert.equal(opened, enabled ? 1 : 0);
+  }
+});
+
 test("seek maps the live window to absolute media time and uses the verified duration for films", () => {
   const video = { duration: Infinity, seekable: { length: 1, start: () => 40, end: () => 100 } };
   const getPlaybackTimeline = method("getPlaybackTimeline()", {

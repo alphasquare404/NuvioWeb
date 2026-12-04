@@ -46,6 +46,27 @@ async function finishBatch(stats) {
   assert.equal(stats.sourcePrefetchInFlight, false);
 }
 
+test("Decode Only uses adaptive ranges before its first decoded frame", async (t) => {
+  const requests = [];
+  const stats = { size: 30_000_000_000 };
+  const buffer = createDecodeNetworkBuffer({
+    url: URL,
+    stats,
+    fetcher: (_url, { headers }) => {
+      requests.push(headers.Range);
+      return response(headers.Range, stats.size);
+    },
+    readDirect: () => assert.fail("startup should use the adaptive reader")
+  });
+  t.after(buffer.close);
+  buffer.prepare(duration, 1);
+  const start = 400 * MIB;
+  assert.deepEqual(await read(buffer, start), Uint8Array.of(400 % 256, 400 % 256));
+  await finishBatch(stats);
+  assert.deepEqual(await read(buffer, start + 3 * MIB), Uint8Array.of(403 % 256, 403 % 256));
+  assert.deepEqual(requests, [`bytes=${start}-${start + 4 * MIB - 1}`]);
+});
+
 test("Decode Only streams a shared adaptive range and reuses completed source blocks", async (t) => {
   const requests = [];
   const { buffer, stats } = testBuffer(t, ({ headers }, size) => {

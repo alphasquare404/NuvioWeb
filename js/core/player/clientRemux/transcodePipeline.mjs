@@ -370,10 +370,9 @@ async function transcodeToContainer({
         return {
           id: String(track.id),
           index,
-          label: String((await track.getName()) || language || "Audio " + (index + 1)).slice(
-            0,
-            256
-          ),
+          label: String(
+            (await track.getName()) || (language !== "und" && language) || "Audio " + (index + 1)
+          ).slice(0, 256),
           language,
           codec,
           disposition: await track.getDisposition().catch(() => null),

@@ -31,6 +31,7 @@ const decodeError = (stage, code) =>
   });
 let modulePromise;
 let supportedFormats;
+const registeredDecoders = new Set();
 
 function browserVideoFormats() {
   // Safari versions differ in which raw YUV layouts their VideoFrame accepts.
@@ -165,8 +166,14 @@ class SoftwareVideoDecoder extends CustomVideoDecoder {
   }
 }
 
-export async function registerSoftwareVideoDecoder(codec) {
-  if (!SoftwareVideoDecoder.supports(codec)) return;
+class PreferredSoftwareVideoDecoder extends SoftwareVideoDecoder {
+  static supports(codec, config) {
+    return config?.hardwareAcceleration === "prefer-software" && super.supports(codec);
+  }
+}
+
+export async function registerSoftwareVideoDecoder(codec, { preferSoftwareOnly = false } = {}) {
+  if (!SoftwareVideoDecoder.supports(codec)) return false;
   // Validate that WASM can load before Mediabunny reports this track decodable.
   try {
     modulePromise ??= loadModule();
@@ -174,5 +181,10 @@ export async function registerSoftwareVideoDecoder(codec) {
   } catch {
     throw Error("client-transcode-software-video-decoder-unavailable");
   }
-  registerDecoder(SoftwareVideoDecoder);
+  const Decoder = preferSoftwareOnly ? PreferredSoftwareVideoDecoder : SoftwareVideoDecoder;
+  if (!registeredDecoders.has(Decoder)) {
+    registerDecoder(Decoder);
+    registeredDecoders.add(Decoder);
+  }
+  return true;
 }

@@ -123,7 +123,7 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
     if (rangeBatch && !rangeBatch.signal.aborted) {
       return offset >= rangeBatch.next && offset < rangeBatch.end ? rangeBatch : null;
     }
-    if (!capture && !(playbackWindow?.bufferedAheadS > 2)) return null;
+    if (!capture && !playbackWindow?.starting && !(playbackWindow?.bufferedAheadS > 2)) return null;
     const batchPages = adaptivePrefetchPages({
       fileBytes: stats.size,
       duration: stats.sourceDurationS,
@@ -495,6 +495,12 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
   }
 
   return {
+    prepare(duration, playbackRate) {
+      if (closed) return;
+      stats.sourceDurationS = duration;
+      playbackWindow = { starting: true, bufferedAheadS: 0, playbackRate };
+      enable();
+    },
     read,
     ranges,
     storage: () => ({ diskBytes, ramBytes }),

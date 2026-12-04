@@ -425,6 +425,7 @@ export function normalizePlayerSettings(settings = {}) {
     ),
     playerEngine: normalizePlayerEngine(persistentSettings.playerEngine ?? DEFAULTS.playerEngine),
     mediabunnyEnabled: persistentSettings.mediabunnyEnabled !== false,
+    useStreamingPlayerForAdaptive: persistentSettings.useStreamingPlayerForAdaptive === true,
     playbackFallbackEnabled: persistentSettings.playbackFallbackEnabled !== false,
     mediabunnyMode: normalizeMediabunnyMode(
       persistentSettings.mediabunnyMode,

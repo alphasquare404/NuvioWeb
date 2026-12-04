@@ -5,15 +5,17 @@ import {
   CanvasSink,
   CustomSource,
   Input,
-  UrlSource,
   VideoSampleSink
 } from "mediabunny";
 import { createRangeFetcher, readRange } from "./range.mjs";
-import { createSourceReader, LIBRARY_CACHE_BYTES } from "./sourceReader.mjs";
+import { createSourceReader } from "./sourceReader.mjs";
 import { ensureAudioDecoder, ensureVideoDecoder } from "./decoderSupport.mjs";
 import { createDecodeNetworkBuffer } from "./decodeNetworkBuffer.mjs";
 import { createPlaybackMetrics, metricMiB, metricSeconds, rangeAhead } from "./playbackMetrics.mjs";
-import { createSourceHttpMetrics } from "./sourceHttpMetrics.mjs";
+import { createSourceHttpMetrics, isTorBoxCdnHost } from "./sourceHttpMetrics.mjs";
+import { openAdaptiveInput } from "./adaptiveInput.mjs";
+import { decodeStartupDecision } from "./decodeStartup.mjs";
+import { decodePlaybackWindow, decodeStarvedTrack } from "./decodePlaybackWindow.mjs";
 
 const AUDIO_AHEAD = 2;
 // A short lead and a bigger read cache let a software decoder absorb network
@@ -27,9 +29,36 @@ const MIN_SOUND_BYTES = 4 * 1024;
 const BUFFER_TIMEOUT_MS = 15000;
 const RECOVERY_AHEAD_SECONDS = 3;
 const RECOVERY_MAX_WAIT_MS = 4000;
+const STALL_REPORT_INTERVAL_MS = 5000;
 const sourceStats = new WeakMap();
 
-export async function openDecodeSource({ url, headers, signal, resolveSource, prefetch = true }) {
+export async function openDecodeSource({
+  url,
+  headers,
+  signal,
+  resolveSource,
+  prefetch = true,
+  adaptiveKind
+}) {
+  if (adaptiveKind) {
+    const stats = {};
+    const sourceHttp = prefetch ? createSourceHttpMetrics() : null;
+    const input = await openAdaptiveInput({
+      url,
+      kind: adaptiveKind,
+      headers,
+      signal,
+      stats,
+      onHttpEvent: (target) =>
+        sourceHttp?.record({
+          type: "request",
+          at: Date.now(),
+          torBoxCdn: isTorBoxCdnHost(target.hostname)
+        })
+    });
+    sourceStats.set(input, { stats, sourceHttp });
+    return input;
+  }
   let source;
   let stats;
   let networkBuffer;
@@ -81,36 +110,13 @@ export async function openDecodeSource({ url, headers, signal, resolveSource, pr
   return input;
 }
 
-function openHlsThumbnailInput({ url, headers }) {
-  const origin = new URL(url).origin;
-  return new Input({
-    formats: ALL_FORMATS,
-    source: new UrlSource(url, {
-      maxCacheSize: LIBRARY_CACHE_BYTES,
-      parallelism: 1,
-      getRetryDelay: () => null,
-      fetchFn(resource, options) {
-        const target = new URL(resource instanceof Request ? resource.url : resource);
-        if (!/^https?:$/.test(target.protocol) || target.username || target.password) {
-          throw Error("Invalid HLS thumbnail URL");
-        }
-        const requestHeaders = new Headers(options.headers);
-        if (target.origin === origin) {
-          for (const [name, value] of new Headers(headers)) {
-            if (!requestHeaders.has(name)) requestHeaders.set(name, value);
-          }
-        }
-        return fetch(resource, { ...options, headers: requestHeaders, credentials: "omit" });
-      }
-    })
-  });
-}
-
 export async function openSeekThumbnailSource(options) {
   options.signal?.throwIfAborted();
-  const input = options.hls
-    ? openHlsThumbnailInput(options)
-    : await openDecodeSource({ ...options, prefetch: false });
+  const input = await openDecodeSource({
+    ...options,
+    adaptiveKind: options.adaptiveKind || (options.hls ? "hls" : null),
+    prefetch: false
+  });
   const onAbort = () => input.dispose();
   const dispose = () => {
     options.signal?.removeEventListener("abort", onAbort);
@@ -154,8 +160,15 @@ export async function createDecodePlayback({
   onError
 }) {
   const video = await input.getPrimaryVideoTrack();
-  if (!video || !(await ensureVideoDecoder(video))) throw Error("Video decoder unavailable");
-  if (await video.isLive()) throw Error("Live streams require the browser player");
+  let decoder = "browser";
+  if (
+    !video ||
+    !(await ensureVideoDecoder(video, () => {
+      decoder = "software";
+    }))
+  )
+    throw Error("Video decoder unavailable");
+  if (await video.isLive()) throw Error("adaptive-hls-live-unsupported");
   const tracks = await input.getAudioTracks();
   if (tracks.length > 32) throw Error("Too many audio tracks");
   const [first, duration, format, videoCodec, videoCodecString, audioTracks] = await Promise.all([
@@ -207,6 +220,7 @@ export async function createDecodePlayback({
   let ended = false;
   let run = null;
   let disposed = false;
+  let decoderRetries = 0;
   let lastReport = -Infinity;
   let stalls = 0;
   let decodedFrames = 0;
@@ -225,26 +239,20 @@ export async function createDecodePlayback({
       playbackRate: rate
     });
   };
+  const mediaWindow = (job) =>
+    decodePlaybackWindow(job, first, length, Boolean(tracks[audioIndex]));
   const playableRange = (job) => {
     if (!job) return null;
-    const picture = job.lastDrawn || job.pictures[0]?.sample;
-    const start = Math.max(job.start, (picture?.timestamp ?? first + job.start) - first);
-    let videoEnd = picture ? picture.timestamp + (picture.duration || 0) : first + job.start;
-    for (const { sample } of job.pictures) {
-      if (sample.timestamp > videoEnd + 0.005) break;
-      videoEnd = Math.max(videoEnd, sample.timestamp + (sample.duration || 0));
-    }
-    let audioEnd = tracks[audioIndex] ? job.audioUntil : first + length;
-    for (const { chunk } of job.sounds) {
-      if (chunk.timestamp > audioEnd + 0.02) break;
-      audioEnd = Math.max(audioEnd, chunk.timestamp + chunk.duration);
-    }
-    return [start, Math.max(job.start, Math.min(videoEnd - first, audioEnd - first, length))];
+    const { start, end } = mediaWindow(job);
+    return [start, end];
   };
   const playbackTime = () =>
     run?.anchor != null
       ? (run.starvedPosition ??
-        Math.min(length, run.start + Math.max(0, (audioContext.currentTime - run.anchor) * rate)))
+        Math.min(
+          mediaWindow(run).end,
+          run.start + Math.max(0, (audioContext.currentTime - run.anchor) * rate)
+        ))
       : position;
   const snapshot = () => {
     const range = playableRange(run);
@@ -328,6 +336,9 @@ export async function createDecodePlayback({
       },
       player: {
         decodedAheadS: metricSeconds(ready),
+        startupBufferedAheadS: metricSeconds(run?.startup?.ahead),
+        startupBufferReason: run?.startup?.reason,
+        videoDecoder: decoder,
         seekPath,
         paused: !state.playing,
         playbackRate: rate
@@ -364,21 +375,50 @@ export async function createDecodePlayback({
     closeIterator(old.audio);
   }
 
-  function fail(job, error) {
+  function fail(job, error, stage = "runtime") {
     if (disposed || run !== job) return;
+    const positionAtFailure = snapshot().time;
+    const videoDecoderError = stage === "video" && error?.name === "EncodingError";
+    if (videoDecoderError && decoder === "browser" && decoderRetries < 2) {
+      const resumeAt = Math.max(job.start, Math.min(positionAtFailure, job.lastPictureTime));
+      decoderRetries++;
+      if (decoderRetries === 2) decoder = "software";
+      console.warn("[Decode] restarting video decoder", {
+        position: Math.round(resumeAt * 100) / 100,
+        codec: videoCodecString || videoCodec,
+        decoder,
+        attempt: decoderRetries,
+        name: error.name,
+        message: error.message
+      });
+      restart(resumeAt);
+      return;
+    }
     reportMetrics("error");
-    position = snapshot().time;
+    position = positionAtFailure;
     requestedPlaying = false;
     stopRun();
     report();
     // The engine label alone ("mediabunny-decode") hid whether this was a
     // timeout, a starved decoder or a codec refusal.
     console.warn("[Decode] failed", {
+      stage,
+      decoder,
+      codec: videoCodecString || videoCodec,
       name: String(error?.name || ""),
       message: String(error?.message || error || ""),
       time: Math.round(Number(position || 0) * 100) / 100
     });
-    onError(error);
+    const terminalVideoDecode =
+      videoDecoderError ||
+      (decoderRetries > 0 && ["video", "video-setup", "startup", "stall"].includes(stage));
+    onError(
+      terminalVideoDecode
+        ? Object.assign(Error("decode-video-unrecoverable", { cause: error }), {
+            code: "DECODE_VIDEO_UNRECOVERABLE"
+          })
+        : error
+    );
   }
 
   function schedule(job, chunk, bytes) {
@@ -472,12 +512,7 @@ export async function createDecodePlayback({
   }
 
   function readPicture(job) {
-    if (
-      job.videoPending != null ||
-      job.videoDone ||
-      (job.pictures.length && job.pictureBytes + job.lastPictureBytes > pictureLimit)
-    )
-      return;
+    if (job.videoPending != null || job.videoDone || pictureQueueFull(job)) return;
     job.videoPending = performance.now();
     void job.video
       .next()
@@ -508,10 +543,9 @@ export async function createDecodePlayback({
           job.pictures.push({ sample: value, bytes });
           job.peakPictureBytes = Math.max(job.peakPictureBytes, job.pictureBytes);
         }
-        // Start lookahead after the initial frame and audio have released startup.
-        if (job.anchor !== null) readPicture(job);
+        if (requestedPlaying) readPicture(job);
       })
-      .catch((error) => fail(job, error));
+      .catch((error) => fail(job, error, "video"));
   }
 
   function readSound(job) {
@@ -520,7 +554,7 @@ export async function createDecodePlayback({
       !job.audio ||
       job.audioPending != null ||
       job.audioDone ||
-      (job.soundBytes > 0 && job.soundBytes + job.lastSoundBytes > soundLimit)
+      soundQueueFull(job)
     )
       return;
     job.audioPending = performance.now();
@@ -542,13 +576,24 @@ export async function createDecodePlayback({
           job.decodedAudioUntil = Math.max(job.decodedAudioUntil, value.timestamp + value.duration);
         }
         if (job.anchor !== null) pumpSound(job, playbackTime());
+        else if (requestedPlaying) readSound(job);
       })
-      .catch((error) => fail(job, error));
+      .catch((error) => fail(job, error, "audio"));
+  }
+
+  function pictureQueueFull(job) {
+    return job.pictures.length > 0 && job.pictureBytes + job.lastPictureBytes > pictureLimit;
+  }
+
+  function soundQueueFull(job) {
+    return job.soundBytes > 0 && job.soundBytes + job.lastSoundBytes > soundLimit;
   }
 
   function pumpSound(job, time) {
-    if (job.anchor === null) return;
-    while (job.sounds[0]?.chunk.timestamp <= time + first + AUDIO_AHEAD) {
+    if (job.anchor === null || job.starvedPosition != null) return;
+    // Schedule only audio that the decoded picture can accompany.
+    const through = Math.min(time + AUDIO_AHEAD, mediaWindow(job).videoEnd) + first;
+    while (job.sounds[0]?.chunk.timestamp < through) {
       const { chunk, bytes } = job.sounds.shift();
       schedule(job, chunk, bytes);
       job.audioUntil = Math.max(job.audioUntil, chunk.timestamp + chunk.duration);
@@ -571,29 +616,51 @@ export async function createDecodePlayback({
           from <= job.start + 0.02 &&
           to >= Math.min(job.start + RECOVERY_AHEAD_SECONDS, length) - 0.02
       );
-    if (
-      job.anchor === null &&
-      job.starvedPosition == null &&
-      !waitForRecovery &&
-      (job.pictures.length || job.videoDone) &&
-      (job.sounds.length || job.audioDone)
-    ) {
-      clearTimeout(job.timeout);
-      job.anchor = audioContext.currentTime + START_LEAD;
-      pumpSound(job, job.start);
-      report();
+    if (job.anchor === null && job.starvedPosition == null) {
+      const hasPicture = Boolean(job.pictures.length || job.videoDone);
+      const hasAudio = Boolean(job.sounds.length || job.audioDone);
+      if (hasPicture && hasAudio && job.startupReadyAt == null) {
+        job.startupReadyAt = now;
+        clearTimeout(job.timeout);
+      }
+      const ahead = mediaWindow(job).end - job.start;
+      const reason =
+        !waitForRecovery &&
+        decodeStartupDecision({
+          hasPicture,
+          hasAudio,
+          ahead,
+          remaining: length - job.start,
+          pictureBudgetReached: pictureQueueFull(job),
+          audioBudgetReached: soundQueueFull(job),
+          waitedMs: now - (job.startupReadyAt ?? now),
+          rate
+        });
+      if (reason) {
+        job.startup = { reason, ahead };
+        job.anchor = audioContext.currentTime + START_LEAD;
+        pumpSound(job, job.start);
+        reportMetrics("startup-buffer", job.start);
+        report();
+      }
     }
     if (job.starvedPosition != null) {
       const at = job.starvedPosition;
+      const { end } = mediaWindow(job);
+      if (end > job.starvedReadyEnd + 0.02) {
+        job.starvedSince = now;
+        job.starvedReadyEnd = end;
+      }
       if (
         hasDecodedTarget(job, at) &&
-        playableRange(job)[1] >= Math.min(length, at + 0.2) - 0.005
+        (end >= Math.min(length, at + 0.2) - 0.005 ||
+          (end > at + 0.02 && (pictureQueueFull(job) || soundQueueFull(job))))
       ) {
         rebase(job, at, true);
         job.anchor += START_LEAD;
       } else if (now - job.starvedSince >= 1200) {
         stalls++;
-        if (stalls > 3) fail(job, Error("Decode Only cannot keep up with this stream"));
+        if (stalls > 3) fail(job, Error("Decode Only cannot keep up with this stream"), "stall");
         else restart(at, true);
         return;
       }
@@ -616,23 +683,19 @@ export async function createDecodePlayback({
         report();
         return;
       }
-      const availableEnd = playableRange(job)[1];
-      const audioStarved =
-        !audioReachedEnd &&
-        Boolean(tracks[audioIndex]) &&
-        job.audioPending != null &&
-        !job.sounds.length &&
-        Math.max(job.decodedAudioUntil, job.audioUntil) < time + first - 0.04;
-      const videoStarved = !pictureReachedEnd && !job.pictures.length && availableEnd < time - 0.08;
-      if (audioStarved || videoStarved) {
-        const at = Math.max(job.start, Math.min(time, availableEnd));
-        if (stalls === 0) {
+      const window = mediaWindow(job);
+      const starved = decodeStarvedTrack(time, window);
+      if (starved) {
+        const at = Math.max(job.start, Math.min(time, window.end));
+        if (now - (job.lastStallReportAt ?? -Infinity) >= STALL_REPORT_INTERVAL_MS) {
+          job.lastStallReportAt = now;
           reportMetrics("waiting");
-          // One warning per run is enough to tell a slow network range apart
-          // from a decoder that cannot keep up.
           console.warn("[Decode] stalled", {
-            reason: audioStarved ? "audio" : "video",
+            reason: starved,
             time: Math.round(time * 100) / 100,
+            heldAt: Math.round(at * 100) / 100,
+            videoReadyUntil: Math.round(window.videoEnd * 100) / 100,
+            audioReadyUntil: Math.round(window.audioEnd * 100) / 100,
             audioUntil: Math.round(Number(job.audioUntil || 0) * 100) / 100,
             lastPictureTime: Math.round(Number(job.lastPictureTime || 0) * 100) / 100,
             queuedPictures: job.pictures.length,
@@ -653,9 +716,12 @@ export async function createDecodePlayback({
               0
           });
         }
+        drawThrough(job, at, false);
+        if (run !== job || !requestedPlaying) return;
         rebase(job, at, false);
         job.starvedPosition = at;
         job.starvedSince = now;
+        job.starvedReadyEnd = window.end;
         report();
       } else {
         drawThrough(job, time);
@@ -667,9 +733,8 @@ export async function createDecodePlayback({
         }
       }
     }
-    if (job.anchor !== null || job.starvedPosition != null || !job.pictures.length)
-      readPicture(job);
-    if (job.anchor !== null || job.starvedPosition != null || !job.sounds.length) readSound(job);
+    readPicture(job);
+    readSound(job);
     if (now - lastReport >= 150) {
       lastReport = now;
       if (job.lastDrawn) fillNetworkBuffer(playbackTime());
@@ -729,14 +794,34 @@ export async function createDecodePlayback({
       report();
       return;
     }
-    job.timeout = setTimeout(() => fail(job, Error("Decode Only timed out")), BUFFER_TIMEOUT_MS);
+    job.timeout = setTimeout(
+      () => fail(job, Error("Decode Only timed out"), "startup"),
+      BUFFER_TIMEOUT_MS
+    );
+    networkBuffer?.prepare(length, rate);
     void (async () => {
       const start = first + job.start;
-      const sink = new VideoSampleSink(video);
+      if (decoder === "software" && decoderRetries > 0) {
+        const { registerSoftwareVideoDecoder } = await import("./softwareVideoDecoder.mjs");
+        if (!(await registerSoftwareVideoDecoder(videoCodec, { preferSoftwareOnly: true })))
+          throw Error("decode-software-video-unavailable");
+      }
+      if (run !== job) return;
+      const sink = new VideoSampleSink(
+        video,
+        decoder === "software" ? { hardwareAcceleration: "prefer-software" } : {}
+      );
+      job.video = sink.samples(start);
       if (!requestedPlaying) {
-        const sample = await sink.getSample(start);
+        const { value: sample } = await job.video.next().catch((error) => {
+          fail(job, error, "video");
+          return {};
+        });
         try {
-          if (sample && run === job) draw(sample);
+          if (run !== job) return;
+          closeIterator(job.video);
+          job.video = null;
+          if (sample) draw(sample);
         } finally {
           sample?.close();
         }
@@ -744,14 +829,15 @@ export async function createDecodePlayback({
         return;
       }
       const selected = tracks[audioIndex];
-      if (selected && !(await ensureAudioDecoder(selected)))
-        throw Error("Audio decoder unavailable");
+      if (selected && !(await ensureAudioDecoder(selected))) {
+        fail(job, Error("Audio decoder unavailable"), "audio");
+        return;
+      }
       if (run !== job) return;
-      job.video = sink.samples(start);
       job.audio = selected ? new AudioBufferSink(selected).buffers(start) : null;
       job.audioDone = !selected;
       drivePlayback(job);
-    })().catch((error) => fail(job, error));
+    })().catch((error) => fail(job, error, "video-setup"));
   }
 
   return {

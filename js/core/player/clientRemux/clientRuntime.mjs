@@ -33,6 +33,7 @@ export function createClientRemux({
   preferClassicMediaSource = false,
   memoryStaging = false,
   transcode = false,
+  adaptiveKind = null,
   requestHeaders = {},
   expectedAudio = null,
   canResolveSource = () => false,
@@ -1002,6 +1003,7 @@ export function createClientRemux({
       requestHeaders,
       expectedAudio,
       transcode,
+      adaptiveKind,
       hostResolveAvailable: canResolveSource(owner.sourceUrl),
       hostMediaHeadAvailable: typeof resolveMediaHead === "function",
       version,
@@ -1153,7 +1155,7 @@ export function createClientRemux({
             : new OpfsCache()
         );
         const sourceCache =
-          transcode || useMemoryStaging
+          transcode || useMemoryStaging || adaptiveKind
             ? null
             : await runStartupStep("cache-open", () =>
                 openRemuxSourceCache(cacheMaxMiB * 1024 * 1024)
@@ -1171,7 +1173,7 @@ export function createClientRemux({
           replayBytes: 0,
           transitions: 0
         };
-        if (!old || old.sourceUrl !== sourceUrl) subtitles.setSource(sourceUrl);
+        if (!adaptiveKind && (!old || old.sourceUrl !== sourceUrl)) subtitles.setSource(sourceUrl);
       }
       if (targetIntent !== intent) return;
       const s = await runStartupStep("renderer-open", () =>

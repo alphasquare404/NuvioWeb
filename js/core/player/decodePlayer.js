@@ -24,6 +24,7 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
 
   const wakeLock = createWakeLock();
   let input;
+  let sourceKind;
   let playback;
   let subtitles;
   let ready = 0;
@@ -155,16 +156,17 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
 
   return {
     canvas,
-    async start({ url, start = 0, autoplay, playbackRate }) {
+    async start({ url, start = 0, autoplay, playbackRate, adaptiveKind }) {
+      sourceKind = adaptiveKind;
       pendingPlay = autoplay;
       emit("loadstart");
       const module = await import(new URL("decode-runtime.js", assetBase).href);
       signal.throwIfAborted();
       let headers = requestHeaders;
       try {
-        input = await module.openDecodeSource({ url, headers, signal });
+        input = await module.openDecodeSource({ url, headers, signal, adaptiveKind });
       } catch (error) {
-        if (!clientMediaUrlResolver.canUseHost(url) || signal.aborted) throw error;
+        if (adaptiveKind || !clientMediaUrlResolver.canUseHost(url) || signal.aborted) throw error;
         const resolved = await clientMediaUrlResolver.resolve(url, { signal, skipDirect: true });
         if (!resolved?.ok || resolved.url === url) throw error;
         if (new URL(resolved.url).origin !== new URL(url).origin) headers = null;
@@ -250,7 +252,7 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
         state: failed ? "error" : ready >= 2 ? "ready" : "opening",
         position: time(),
         duration: duration(),
-        sourceContainer: playback?.format,
+        sourceContainer: (playback && sourceKind?.toUpperCase()) || playback?.format,
         sourceSizeBytes: playback?.sourceSizeBytes,
         video: playback?.videoCodec,
         videoCodecString: playback?.videoCodecString,

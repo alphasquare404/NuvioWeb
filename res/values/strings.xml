@@ -695,6 +695,8 @@
     <string name="playback_section_audio">Audio &amp; Video</string>
     <string name="playback_section_audio_desc">Audio controls and video compatibility.</string>
   <string name="settings_playback_fallback_title">Fallback to another playback mode</string>
+  <string name="settings_adaptive_streaming_player_title">Use streaming player for HLS &amp; DASH</string>
+  <string name="settings_adaptive_streaming_player_sub">Use the browser’s streaming support, hls.js or dash.js. Turn off to follow Playback mode for HLS and DASH.</string>
   <string name="settings_playback_fallback_sub">When a playback mode fails, try the next compatible one automatically instead of stopping.</string>
     <string name="playback_section_subtitles">Subtitles</string>
     <string name="playback_section_subtitles_desc">Language, style, and render mode.</string>
@@ -3185,6 +3187,7 @@
     <string name="player_audio_switch_failed">Unable to switch audio with the available stream processing.</string>
     <string name="player_audio_direct_default">Player default audio</string>
     <string name="player_audio_direct_default_help">The browser chooses the track during Direct playback.</string>
+    <string name="player_audio_language_unknown">Language unavailable</string>
     <string name="startup_loading_preparing">Preparing video…</string>
     <string name="startup_loading_title">Loading title information…</string>
     <string name="startup_loading_data">Waiting for video data…</string>

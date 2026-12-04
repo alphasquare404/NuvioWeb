@@ -2,6 +2,7 @@
 import { remux } from "./pipeline.mjs";
 import { OutputFragments, IO_BYTES } from "./mediaFragments.mjs";
 import { createRangeFetcher } from "./range.mjs";
+import { isTorBoxCdnHost } from "./sourceHttpMetrics.mjs";
 import { createMemorySourcePageReader, openSourcePageReader } from "./remuxSourceCache.mjs";
 let jobId = null,
   sequence = 0,
@@ -222,6 +223,7 @@ async function start(data) {
       : undefined;
     if (sourceReader && data.expectedSourceSize) stats.size = data.expectedSourceSize;
     if (
+      !data.adaptiveKind &&
       !sourceReader &&
       (data.transcode || data.memoryStaging || data.sourcePrefetchPages === "adaptive")
     )
@@ -233,9 +235,17 @@ async function start(data) {
       audioIndex: data.audioIndex,
       expectedAudio: data.expectedAudio,
       transcode: data.transcode,
+      adaptiveKind: data.adaptiveKind,
+      requestHeaders: data.requestHeaders,
+      onAdaptiveRequest: (target) =>
+        postMessage({
+          type: "source-http",
+          jobId,
+          event: { type: "request", at: Date.now(), torBoxCdn: isTorBoxCdnHost(target.hostname) }
+        }),
       signal: new AbortController().signal,
       stats,
-      fetcher: fetchRange,
+      fetcher: data.adaptiveKind ? fetch : fetchRange,
       cacheRead: sourceReader,
       metadata: (info) => {
         stats.sourceDurationS = info.duration;

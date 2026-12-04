@@ -2561,6 +2561,7 @@
     <string name="player_audio_switch_failed">Tidak dapat mengganti audio dengan pengolahan stream yang tersedia.</string>
     <string name="player_audio_direct_default">Audio bawaan pemutar</string>
     <string name="player_audio_direct_default_help">Browser memilih track selama pemutaran Direct.</string>
+    <string name="player_audio_language_unknown">Bahasa tidak tersedia</string>
     <string name="startup_loading_preparing">Menyiapkan video…</string>
     <string name="startup_loading_title">Memuat informasi judul…</string>
     <string name="startup_loading_data">Menunggu data video…</string>
@@ -2686,4 +2687,6 @@
     <string name="autoplay_strategy_help">Ikuti urutan sumber atau coba hasil pertama yang memenuhi syarat.</string>
     <string name="autoplay_strategy_priority">Ikuti prioritas</string>
     <string name="autoplay_strategy_first_ready">Pilih yang tersedia dulu</string>
+    <string name="settings_adaptive_streaming_player_title">Gunakan pemutar streaming untuk HLS &amp; DASH</string>
+    <string name="settings_adaptive_streaming_player_sub">Gunakan pemutar bawaan browser, hls.js, atau dash.js. Matikan agar HLS dan DASH mengikuti mode pemutaran.</string>
 </resources>

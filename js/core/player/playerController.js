@@ -663,7 +663,7 @@ export const PlayerController = {
   },
   reportClientRemuxError(reason) {
     const mediaErrorCode =
-      /^(?:range-(?:response-invalid|body-truncated|(?:headers|body)-timeout)|typeerror)$/i.test(
+      /^(?:range-(?:response-invalid|body-truncated|(?:headers|body)-timeout)|adaptive-(?:source-read-failed|http-\d{3})|typeerror)$/i.test(
         reason
       )
         ? 2
@@ -1927,7 +1927,7 @@ export const PlayerController = {
             const transport =
               error?.name === "TimeoutError" ||
               Number(error?.httpStatus) > 0 ||
-              /^(?:Load failed|Failed to fetch|NetworkError|range-(?:body-truncated|(?:headers|body)-timeout))\b/i.test(
+              /^(?:Load failed|Failed to fetch|NetworkError|adaptive-source-read-failed|range-(?:body-truncated|(?:headers|body)-timeout))\b/i.test(
                 message
               );
             const mediaErrorCode = transport ? 2 : 4;
@@ -1935,7 +1935,12 @@ export const PlayerController = {
             this.emitVideoEvent("playbackcontrollererror", {
               playbackEngine: "mediabunny-decode",
               mediaErrorCode,
-              reason: transport ? "decode-source-read-failed" : "mediabunny-decode-failed",
+              reason:
+                error?.code === "DECODE_VIDEO_UNRECOVERABLE"
+                  ? "decode-video-unrecoverable"
+                  : transport
+                    ? "decode-source-read-failed"
+                    : "mediabunny-decode-failed",
               decodeError: message,
               httpStatus: Number(error?.httpStatus) || null
             });
@@ -1949,6 +1954,7 @@ export const PlayerController = {
       try {
         await runtime.start({
           url: requestedUrl,
+          adaptiveKind: decodePlayback.adaptiveKind,
           start: decodePlayback.start,
           autoplay: !(this.startupAudioGateActive && this.startupAudioGatePausesPlayback),
           playbackRate: this.desiredPlaybackRate
@@ -1969,6 +1975,7 @@ export const PlayerController = {
         video: this.video,
         requestHeaders,
         expectedAudio: playbackPlan.expectedAudio,
+        adaptiveKind: playbackPlan.adaptiveKind,
         transcode:
           playbackPlan.method === "audio-transcode" ? "audio" : playbackPlan.method === "transcode",
         canResolveSource: (sourceUrl) =>

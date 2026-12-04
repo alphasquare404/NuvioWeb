@@ -9,7 +9,16 @@ import {
 } from "../../../core/streams/streamReusePreference.js";
 import { clientMediaUrlResolver } from "../../../core/streams/clientMediaUrlResolver.js";
 import { resolveMediaHead } from "../../../core/player/mediaHeadResolver.js";
-import { shouldRouteToDecodePlayback } from "../../../core/player/mediabunnySettings.js";
+import {
+  adaptiveSourceKind,
+  canUseDecodePlayback,
+  shouldRouteToDecodePlayback,
+  usesAdaptiveProcessing
+} from "../../../core/player/mediabunnySettings.js";
+import {
+  adaptivePlaybackPlan,
+  nextAdaptiveFallback
+} from "../../../core/player/adaptivePlayback.js";
 import { watchProgressRepository } from "../../../data/repository/watchProgressRepository.js";
 import { prepareDecodeAudioFromGesture } from "../../../core/player/decodeAudioContext.js";
 import { normalizeTrackLanguageCode } from "../../../core/player/trackLanguage.js";
@@ -1101,9 +1110,15 @@ function formatAudioChannelLayout(value) {
 }
 
 function formatAudioTrackDisplay(track = {}, index = 0) {
-  const rawLabel = getMeaningfulTrackLabel(track);
-  const rawLanguage = cleanDisplayText(getTrackLanguageValue(track));
-  const languageLabel = capitalizeDisplayLabel(getAudioTrackLanguageLabel(track));
+  const unknownLanguage = /^(?:und|unk|zxx|unknown)?$/i;
+  const trackLabel = getMeaningfulTrackLabel(track);
+  const rawLabel = unknownLanguage.test(trackLabel) ? "" : trackLabel;
+  const trackLanguage = cleanDisplayText(getTrackLanguageValue(track));
+  const rawLanguage = unknownLanguage.test(trackLanguage) ? "" : trackLanguage;
+  const languageKey = inferAudioTrackLanguageKey(track);
+  const languageLabel = unknownLanguage.test(languageKey)
+    ? ""
+    : capitalizeDisplayLabel(getTrackLanguageLabel({ language: languageKey }));
   const rawLanguageLabel = capitalizeDisplayLabel(rawLanguage);
   const authoritativeCodecValue = getAuthoritativeAudioCodecValue(track);
   const codecName = formatAudioCodecName(
@@ -1144,6 +1159,13 @@ function formatAudioTrackDisplay(track = {}, index = 0) {
     normalizeComparableText(languageLabel) !== normalizeComparableText(baseName)
   ) {
     pushUniqueText(secondaryParts, languageLabel);
+  }
+  if (
+    !languageLabel &&
+    !rawLanguage &&
+    ["mediabunny-decode", "client-remux"].includes(track.engine)
+  ) {
+    pushUniqueText(secondaryParts, t("player_audio_language_unknown", {}, "Language unavailable"));
   }
   if (Number.isFinite(sampleRate) && sampleRate > 0) {
     pushUniqueText(secondaryParts, `${Math.round(sampleRate / 1000)} kHz`);
@@ -2530,6 +2552,10 @@ export const PlayerScreen = {
         this.getStreamCandidateByUrl(initialStreamUrl) || this.getCurrentStreamCandidate();
       this.activePlaybackUrl = initialStreamUrl;
       this.resetPictureInPictureAvailability();
+      this.prepareAdaptivePlayback?.(
+        initialStreamUrl,
+        this.resolvePlaybackMediaSourceType(sourceCandidate)
+      );
       const allowPlaybackDuringStartupAudioGate = shouldAllowPlaybackDuringStartupAudioGate({
         isHlsPlayback: this.isCurrentSourceLikelyHls(initialStreamUrl, sourceCandidate),
         isClientRemuxPlayback:
@@ -7101,8 +7127,10 @@ export const PlayerScreen = {
     const triedKey = {
       direct: "rawTried",
       remux: "remuxTried",
-      "audio-transcode": "audioTranscodeTried",
-      transcode: "audioTranscodeTried"
+      "audio-transcode": attempt.adaptiveKind
+        ? "adaptiveAudioTranscodeTried"
+        : "audioTranscodeTried",
+      transcode: attempt.adaptiveKind ? "adaptiveVideoTranscodeTried" : "audioTranscodeTried"
     }[route];
     // Automatic failures can arrive from both media events and the startup timer.
     // Only an explicit user retry may run a route that has already been attempted.
@@ -7132,9 +7160,15 @@ export const PlayerScreen = {
     try {
       const signal = this._selectedSourceAbort?.signal;
       const source = { ...candidate, url: attempt.sourceUrl, externalUrl: null };
-      const probe = route === "transcode" ? await this.readSelectedPlaybackProbe(source) : null;
+      const probe =
+        route === "transcode" && !attempt.adaptiveKind
+          ? await this.readSelectedPlaybackProbe(source)
+          : null;
       if (signal?.aborted || attempt !== this.params?.unverifiedPlayback) return true;
       const prepare = async () => {
+        if (attempt.adaptiveKind) {
+          return { url: attempt.sourceUrl, plan: adaptivePlaybackPlan(attempt) };
+        }
         if (route === "transcode")
           return this.prepareProbedPlaybackTranscode(attempt.sourceUrl, probe, signal, true);
         return route === "remux"
@@ -7228,7 +7262,7 @@ export const PlayerScreen = {
         (delivery.plan?.method === "remux" || /[?&]a=copy(?:&|$)/.test(delivery.url))
       )
         attempt.route = "remux";
-      if (route === "transcode") {
+      if (route === "transcode" && !attempt.adaptiveKind) {
         attempt.route = delivery.route;
         attempt.measuredTranscode = true;
         attempt.output = delivery.output;
@@ -7303,6 +7337,10 @@ export const PlayerScreen = {
       )
         return false;
       if (attempt.busy) return true;
+      if (attempt.adaptiveKind) {
+        const next = nextAdaptiveFallback(attempt, failure);
+        return next ? this.runUnverifiedPlaybackAttempt(next) : false;
+      }
       if (failure.reason === "client-transcode-software-video-decode-failed")
         attempt.softwareVideoDecodeFailed = true;
       if (
@@ -7361,20 +7399,55 @@ export const PlayerScreen = {
   },
 
   wantsDecodePlayback(url) {
+    const attempt = this.params?.unverifiedPlayback;
     return (
       Environment.isBrowser() &&
       !this._decodeFallbackActive &&
       shouldRouteToDecodePlayback(
-        { streamUrl: url, skipMediabunnyDecode: this._skipSourceDecode },
+        {
+          streamUrl: url,
+          mediaSourceType: this.resolvePlaybackMediaSourceType?.(),
+          skipMediabunnyDecode:
+            this._skipSourceDecode ||
+            (attempt?.adaptiveKind && attempt.sourceUrl === url && attempt.route !== "decode")
+        },
         PlayerSettingsStore.get()
       )
     );
   },
 
+  prepareAdaptivePlayback(url, mediaSourceType, forceEngine) {
+    if (forceEngine || !Environment.isBrowser()) return;
+    const settings = PlayerSettingsStore.get();
+    const kind = adaptiveSourceKind(url, mediaSourceType);
+    if (!kind || !usesAdaptiveProcessing(settings)) return;
+    if (
+      this.params?.unverifiedPlayback?.adaptiveKind &&
+      this.params.unverifiedPlayback.sourceUrl === url
+    )
+      return;
+    const decode = settings.mediabunnyMode === "decode" && canUseDecodePlayback();
+    const attempt = {
+      adaptiveKind: kind,
+      route: decode ? "decode" : "remux",
+      routeFallbackEnabled: true,
+      sourceUrl: url,
+      mediaUrl: url,
+      routeStartedAt: Date.now(),
+      remuxTried: !decode
+    };
+    this.params.unverifiedPlayback = attempt;
+    this.params.playbackPlan = adaptivePlaybackPlan(attempt);
+  },
+
+  isAdaptivePlaybackSource(url, candidate) {
+    return Boolean(adaptiveSourceKind(url, this.resolvePlaybackMediaSourceType(candidate)));
+  },
+
   async fallbackFromDecodePlayback(
     candidate,
     mountToken,
-    { startupStall = false, recovery = null } = {}
+    { startupStall = false, recovery = null, detail = "", terminalDecoder = false } = {}
   ) {
     if (
       this._decodeFallbackActive ||
@@ -7390,9 +7463,21 @@ export const PlayerScreen = {
       }
     };
     const attempts = Number(this._decodeAttempts || 0);
+    const adaptive = this.params?.unverifiedPlayback;
+    const skipAdaptiveRetry =
+      adaptive?.adaptiveKind &&
+      /adaptive-(?:hls-live|dash-(?:live|video|audio|segment|representation|manifest)|http-)/i.test(
+        detail
+      );
     // The first failure may be a range hiccup rather than a broken decoder, so
     // the same stream gets a few more tries before the engine is abandoned.
-    if (!recovery && !startupStall && attempts < DECODE_ATTEMPTS_BEFORE_REMUX - 1) {
+    if (
+      !recovery &&
+      !startupStall &&
+      !terminalDecoder &&
+      !skipAdaptiveRetry &&
+      attempts < DECODE_ATTEMPTS_BEFORE_REMUX - 1
+    ) {
       this._decodeAttempts = attempts + 1;
       console.warn("[Decode] retrying after a failure", {
         attempt: this._decodeAttempts + 1,
@@ -7425,6 +7510,12 @@ export const PlayerScreen = {
       // Unit harnesses evaluate this method without the settings store.
     }
     if (!automaticFallback) return false;
+    if (adaptive?.adaptiveKind && adaptive.route === "decode") {
+      preservePosition();
+      return this.runUnverifiedPlaybackAttempt(
+        nextAdaptiveFallback(adaptive, { startupStall, detail })
+      );
+    }
     if (this.startWatchedFallback?.("decode-fallback") === false) {
       this._decodeFallbackActive = false;
       return false;
@@ -7457,10 +7548,12 @@ export const PlayerScreen = {
     { mountToken = null, sourceCandidate = null } = {}
   ) {
     const playbackUrl = String(url || "").trim();
+    const playbackGeneration = this._playbackUrlGeneration;
     if (!this._sourceWatch)
       this.beginSourceWatch?.(sourceCandidate || this.getCurrentStreamCandidate?.());
     if (this._sourceWatch) this._sourceWatch.mediaStarted = true;
     this.disposeSeekThumbnails();
+    this.prepareAdaptivePlayback?.(playbackUrl, context.mediaSourceType, context.forceEngine);
     if (this.params?.playbackPlan?.sourceUrl === playbackUrl)
       context = { ...context, playbackPlan: this.params.playbackPlan };
     if (!playbackUrl) {
@@ -7484,11 +7577,16 @@ export const PlayerScreen = {
       trackingIds: { imdbId, tmdbId, traktId },
       onSubtitleCues: (cues) => this.showPlaybackSubtitleCues(cues)
     };
+    const adaptiveKind =
+      this.params?.unverifiedPlayback?.sourceUrl === playbackUrl
+        ? this.params.unverifiedPlayback.adaptiveKind
+        : null;
     const decode = !context.forceEngine && this.wantsDecodePlayback?.(playbackUrl);
     if (decode)
       context = {
         ...context,
         decodePlayback: {
+          adaptiveKind,
           languages: this.getStartupPreferredAudioLanguageTargets(),
           start: Number(this.pendingPlaybackRestore?.timeSeconds) || 0
         }
@@ -7521,7 +7619,11 @@ export const PlayerScreen = {
     });
     PlayerController.setStartupPresentationAudioMuted?.(true);
     return Promise.resolve(PlayerController.play(playbackUrl, context)).catch(async (error) => {
-      if (!this.isActiveMountToken(mountToken) || this.isExternalFrameMode()) {
+      if (
+        !this.isActiveMountToken(mountToken) ||
+        this.isExternalFrameMode() ||
+        playbackGeneration !== this._playbackUrlGeneration
+      ) {
         return;
       }
       if (playbackUrl !== String(this.activePlaybackUrl || "").trim()) {
@@ -7539,7 +7641,8 @@ export const PlayerScreen = {
         sourceCandidate ||
         this.getStreamCandidateByUrl(playbackUrl) ||
         this.getCurrentStreamCandidate();
-      if (decode && (await this.fallbackFromDecodePlayback(candidate, mountToken))) return;
+      if (decode && (await this.fallbackFromDecodePlayback(candidate, mountToken, { detail })))
+        return;
       if (
         await this.tryUnverifiedRemuxAfterFailure?.({
           mediaErrorCode,
@@ -10691,7 +10794,10 @@ export const PlayerScreen = {
       if (
         !this.hasPresentedPlaybackFrame &&
         PlayerController.playbackEngine === "mediabunny-decode" &&
-        (await this.fallbackFromDecodePlayback(currentSourceCandidate, this.playerMountToken))
+        (await this.fallbackFromDecodePlayback(currentSourceCandidate, this.playerMountToken, {
+          detail: playbackErrorDetail,
+          terminalDecoder: eventDetail.reason === "decode-video-unrecoverable"
+        }))
       )
         return;
       if (
@@ -12902,6 +13008,11 @@ export const PlayerScreen = {
     if (sourceContext) {
       this.activePlaybackSourceContext = sourceContext;
     }
+    this.prepareAdaptivePlayback?.(
+      streamUrl,
+      this.resolvePlaybackMediaSourceType(sourceCandidate),
+      forceEngine
+    );
     const allowPlaybackDuringStartupAudioGate = shouldAllowPlaybackDuringStartupAudioGate({
       isHlsPlayback: this.isCurrentSourceLikelyHls(streamUrl, sourceCandidate),
       isClientRemuxPlayback:
@@ -13134,7 +13245,9 @@ export const PlayerScreen = {
       }
     })();
     const readyDelivery =
-      /\.(?:m3u8|mpd)$/i.test(path) || /\/api\/(?:remux|transcode)(?:\/|$)/.test(path);
+      this.isAdaptivePlaybackSource?.(sourceUrl, candidate) ||
+      /\.(?:m3u8|mpd)$/i.test(path) ||
+      /\/api\/(?:remux|transcode)(?:\/|$)/.test(path);
     const serverStream = (candidate.clientResolve || candidate.raw?.clientResolve)?.mediaServer;
     if (serverStream || readyDelivery || this.wantsDecodePlayback?.(sourceUrl)) {
       this.params.playbackPlan = null;

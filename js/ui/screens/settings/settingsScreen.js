@@ -8865,6 +8865,11 @@ export const SettingsScreen = {
         playbackFallbackEnabled: PlayerSettingsStore.get().playbackFallbackEnabled === false
       })
     );
+    this.actionMap.set("playback:adaptiveStreamingPlayer", () =>
+      PlayerSettingsStore.set({
+        useStreamingPlayerForAdaptive: !PlayerSettingsStore.get().useStreamingPlayerForAdaptive
+      })
+    );
     this.actionMap.set("playback:mediabunnyMode", () =>
       this.openOptionDialog({
         title: "Mediabunny",
@@ -8887,6 +8892,24 @@ export const SettingsScreen = {
               title: "Playback mode",
               subtitle: activeMediabunnyMode?.secondary,
               value: activeMediabunnyMode?.label
+            })
+          : ""
+      }
+      ${
+        model.player.mediabunnyEnabled !== false
+          ? this.renderToggleRow({
+              focusKey: "playback:adaptiveStreamingPlayer",
+              title: t(
+                "settings_adaptive_streaming_player_title",
+                {},
+                "Use streaming player for HLS & DASH"
+              ),
+              subtitle: t(
+                "settings_adaptive_streaming_player_sub",
+                {},
+                "Use the browser’s streaming support, hls.js or dash.js. Turn off to follow Playback mode for HLS and DASH."
+              ),
+              checked: model.player.useStreamingPlayerForAdaptive === true
             })
           : ""
       }
