@@ -5732,21 +5732,6 @@ button:focus-visible {
   background: #9e9e9e;
 }
 
-.home-screen-shell .home-continue-media-loading {
-  background:
-    linear-gradient(
-      90deg,
-      rgba(255, 255, 255, 0.05),
-      rgba(255, 255, 255, 0.12),
-      rgba(255, 255, 255, 0.05)
-    ),
-    linear-gradient(145deg, #262626, #101010);
-  background-size:
-    100% 100%,
-    cover;
-  animation: homeContinueLoadingShimmer 2.2s ease-in-out infinite;
-}
-
 .home-screen-shell .home-continue-card-loading {
   pointer-events: none;
 }
@@ -5811,14 +5796,7 @@ button:focus-visible {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.06),
-    rgba(255, 255, 255, 0.16),
-    rgba(255, 255, 255, 0.06)
-  );
-  background-size: 100% 100%;
-  animation: homeContinueLoadingShimmer 2.2s ease-in-out infinite;
+  pointer-events: none;
   z-index: 2;
 }
 
@@ -5875,7 +5853,6 @@ button:focus-visible {
   pointer-events: none;
 }
 
-.home-screen-shell.home-layout-modern .home-modern-hero-media-loading .home-hero-backdrop-loading,
 .home-screen-shell.home-layout-modern .home-modern-skeleton-block {
   background: linear-gradient(
     90deg,
@@ -16563,19 +16540,12 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
 
    These three stand in for the artwork, the title logo and the ratings
    while the answers are on their way, so the page settles once instead of
-   painting the add-on's and replacing it. The shimmer is the one Home
-   already uses for a row that has not arrived. */
+   painting the add-on's and replacing it. */
 .series-detail-backdrop.is-awaiting::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.03),
-    rgba(255, 255, 255, 0.08),
-    rgba(255, 255, 255, 0.03)
-  );
-  animation: homeContinueLoadingShimmer 2.2s ease-in-out infinite;
+  pointer-events: none;
 }
 
 .series-detail-logo-skeleton {
@@ -16585,13 +16555,43 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   height: 110px;
   margin-bottom: 10px;
   border-radius: 14px;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.08),
-    rgba(255, 255, 255, 0.18),
-    rgba(255, 255, 255, 0.08)
+}
+
+.home-screen-shell img[data-artwork-state="loading"][src],
+.home-screen-shell .home-continue-media-loading,
+.home-screen-shell.home-layout-modern .home-modern-hero-media-loading .home-hero-backdrop-loading,
+.series-detail-logo-skeleton {
+  background-color: #191c22;
+}
+
+.home-screen-shell img[data-artwork-state="loading"][src],
+.home-screen-shell .home-continue-media-loading,
+.home-screen-shell .home-poster-card-loading .home-poster-frame::before,
+.home-screen-shell.home-layout-modern .home-modern-hero-media-loading .home-hero-backdrop-loading,
+.series-detail-backdrop.is-awaiting::after,
+.series-detail-logo-skeleton {
+  background-image: linear-gradient(
+    105deg,
+    rgba(255, 255, 255, 0.02) 36%,
+    rgba(255, 255, 255, 0.14) 50%,
+    rgba(255, 255, 255, 0.02) 64%
   );
-  animation: homeContinueLoadingShimmer 2.2s ease-in-out infinite;
+  background-repeat: no-repeat;
+  background-size: 250% 100%;
+  background-position: 100% center;
+  animation: var(--artwork-loading-animation, artworkLoadingShimmer 1.8s linear infinite);
+}
+
+@keyframes artworkLoadingShimmer {
+  to {
+    background-position: 0% center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --artwork-loading-animation: none;
+  }
 }
 
 .detail-ratings-skeleton > span,

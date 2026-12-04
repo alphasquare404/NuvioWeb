@@ -136,7 +136,9 @@ export const SelectedStreamDelivery = {
   ) {
     if (isPrivateMediaUrl(url)) return "";
     const why = (reason) => {
-      console.warn(`[Playback] hls skipped: ${reason}`);
+      if (globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true) {
+        console.warn(`[Playback] hls skipped: ${reason}`);
+      }
       return "";
     };
     try {
@@ -280,10 +282,11 @@ export const SelectedStreamDelivery = {
         if (isPrivateMediaUrl(inner)) return inner;
         const playlistUrl = await this.remuxPlaylistUrl(inner);
         const playable = playlistUrl ? await this.isPlayableHlsPlaylist(playlistUrl) : false;
-        // Cannot be skipped if this branch runs: says whether a playlist was offered at all.
-        console.warn(
-          `[Playback] remux branch playlist=${playlistUrl ? "offered" : "none"} playable=${playable}`
-        );
+        if (globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true) {
+          console.warn(
+            `[Playback] remux branch playlist=${playlistUrl ? "offered" : "none"} playable=${playable}`
+          );
+        }
         if (playable) return playlistUrl;
       }
       return url;
@@ -324,10 +327,11 @@ export const SelectedStreamDelivery = {
           playbackCapabilities: probe.playbackCapabilities
         });
         const playable = playlistUrl ? await this.isPlayableHlsPlaylist(playlistUrl) : false;
-        // Cannot be skipped if this branch runs: says whether a playlist was offered at all.
-        console.warn(
-          `[Playback] remux branch playlist=${playlistUrl ? "offered" : "none"} playable=${playable}`
-        );
+        if (globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true) {
+          console.warn(
+            `[Playback] remux branch playlist=${playlistUrl ? "offered" : "none"} playable=${playable}`
+          );
+        }
         if (playable) return playlistUrl;
         return buildRemuxUrl(url, REMUX_ENDPOINT, { audioIndex: Number(verdict.audioIndex) || 0 });
       }

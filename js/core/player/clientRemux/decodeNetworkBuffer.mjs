@@ -2,6 +2,7 @@ import { ALL_FORMATS, CustomSource, EncodedPacketSink, Input } from "mediabunny"
 import { removeOwned } from "./opfsCache.mjs";
 import { MAX_READ, readRange, readRangePages } from "./range.mjs";
 import { cleanOrphanStaging, holdStaging } from "./stagingLease.mjs";
+import { PLAYBACK_HISTORY_SECONDS } from "../playbackBufferPolicy.mjs";
 import {
   adaptivePrefetchPages,
   SOURCE_CACHE_PAGE_BYTES as PAGE_BYTES
@@ -377,11 +378,11 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
   function ranges(time) {
     const result = [];
     for (const window of windows) {
-      if (!retainedWindow(window)) continue;
+      if (window.end < time - PLAYBACK_HISTORY_SECONDS || !retainedWindow(window)) continue;
       const previous = result.at(-1);
       if (previous && window.start <= previous[1] + TIMESTAMP_TOLERANCE) {
         previous[1] = Math.max(previous[1], window.end);
-      } else if (window.end >= time) {
+      } else {
         result.push([window.start, window.end]);
       }
     }
@@ -401,7 +402,7 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
       // Release distant pins so they cannot starve the new seek. The bytes
       // remain available until the ordinary cache eviction needs their space.
       keepWindows(
-        ({ start, end }) => start <= time + WINDOW_SECONDS && end >= time - WINDOW_SECONDS
+        ({ start, end }) => start <= time + WINDOW_SECONDS && end >= time - PLAYBACK_HISTORY_SECONDS
       );
     }
     return cached;
@@ -412,7 +413,7 @@ export function createDecodeNetworkBuffer({ url, signal, stats, fetcher, readDir
     playbackWindow = window;
     stats.sourceDurationS = duration;
     enable();
-    keepWindows((window) => window.end >= time - WINDOW_SECONDS);
+    keepWindows((window) => window.end >= time - PLAYBACK_HISTORY_SECONDS);
     const buffered = ranges(time).find(
       ([start, end]) => start <= time + TIMESTAMP_TOLERANCE && end >= time
     );

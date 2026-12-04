@@ -14,6 +14,7 @@ import { createDecodeNetworkBuffer } from "./decodeNetworkBuffer.mjs";
 import { createPlaybackMetrics, metricMiB, metricSeconds, rangeAhead } from "./playbackMetrics.mjs";
 import { createSourceHttpMetrics, isTorBoxCdnHost } from "./sourceHttpMetrics.mjs";
 import { openAdaptiveInput } from "./adaptiveInput.mjs";
+import { retainAdaptiveSourceHistory } from "./adaptiveSourceHistory.mjs";
 import { decodeStartupDecision } from "./decodeStartup.mjs";
 import { decodePlaybackWindow, decodeStarvedTrack } from "./decodePlaybackWindow.mjs";
 
@@ -56,7 +57,8 @@ export async function openDecodeSource({
           torBoxCdn: isTorBoxCdnHost(target.hostname)
         })
     });
-    sourceStats.set(input, { stats, sourceHttp });
+    const adaptiveHistory = prefetch ? retainAdaptiveSourceHistory(input, signal) : null;
+    sourceStats.set(input, { stats, sourceHttp, adaptiveHistory });
     return input;
   }
   let source;
@@ -229,9 +231,11 @@ export async function createDecodePlayback({
   let seekPath = null;
   const sourceInfo = sourceStats.get(input);
   const networkBuffer = sourceInfo?.networkBuffer;
+  const adaptiveHistory = sourceInfo?.adaptiveHistory;
   const downloadedRanges = (time) =>
     sourceInfo?.local ? [[0, length]] : (networkBuffer?.ranges(time) ?? []);
   const fillNetworkBuffer = (time) => {
+    adaptiveHistory?.update(time);
     if (!networkBuffer) return;
     const range = playableRange(run);
     networkBuffer.update(time, first, length, video.id, tracks[audioIndex]?.id, {
@@ -687,7 +691,10 @@ export async function createDecodePlayback({
       const starved = decodeStarvedTrack(time, window);
       if (starved) {
         const at = Math.max(job.start, Math.min(time, window.end));
-        if (now - (job.lastStallReportAt ?? -Infinity) >= STALL_REPORT_INTERVAL_MS) {
+        if (
+          globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true &&
+          now - (job.lastStallReportAt ?? -Infinity) >= STALL_REPORT_INTERVAL_MS
+        ) {
           job.lastStallReportAt = now;
           reportMetrics("waiting");
           console.warn("[Decode] stalled", {
@@ -766,6 +773,7 @@ export async function createDecodePlayback({
     ended = false;
     position = Math.max(0, Math.min(time, length));
     if (disposed) return;
+    adaptiveHistory?.update(position);
     const job = {
       start: position,
       startedAt: performance.now(),
@@ -957,6 +965,7 @@ export async function createDecodePlayback({
     destroy() {
       disposed = true;
       stopRun();
+      adaptiveHistory?.close();
       input.dispose();
     }
   };

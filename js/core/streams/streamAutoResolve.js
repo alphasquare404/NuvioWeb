@@ -444,6 +444,13 @@ export async function resolveAutoPlayStream({
 
 // Deliberately exclude source URLs, regex text, tokens and exception bodies.
 export function reportAutoPlaySelection(entry, result, settings = {}) {
+  if (
+    globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ !== true &&
+    result.reason !== "error" &&
+    result.reason !== "timeout"
+  ) {
+    return;
+  }
   const reasons = new Set([
     "selected",
     "timeout",

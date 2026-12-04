@@ -10,7 +10,15 @@ export const rangeAhead = (ranges, position) =>
     (ranges?.find(([a, b]) => a <= position + 0.02 && b > position)?.[1] ?? position) - position
   );
 
-export function createPlaybackMetrics(mode, read, { now = Date.now, log = console.warn } = {}) {
+export function createPlaybackMetrics(
+  mode,
+  read,
+  {
+    now = Date.now,
+    log = globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true ? console.warn : null
+  } = {}
+) {
+  if (!log) return () => {};
   const session = ++nextSession;
   const started = now();
   let previous = { at: started, counts: {}, markers: {} };

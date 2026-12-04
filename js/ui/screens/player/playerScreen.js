@@ -7266,9 +7266,11 @@ export const PlayerScreen = {
       }
       attempt.mediaUrl = delivery.url;
       this.params.playbackPlan = delivery.plan;
-      console.warn(
-        `[Playback] fallback route=${attempt.route === "remux" ? REMUX_POLICY.mode + "-remux" : attempt.route}`
-      );
+      if (globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true) {
+        console.warn(
+          `[Playback] fallback route=${attempt.route === "remux" ? REMUX_POLICY.mode + "-remux" : attempt.route}`
+        );
+      }
       this.relayPrepareDone = false;
       this.relayPrepareUrl = "";
       attempt.busy = false;
@@ -7772,14 +7774,16 @@ export const PlayerScreen = {
     // Deliberately synchronous: preserve the user's activation through play()/AudioContext.resume().
     this.applyAudioAmplification();
     PlayerController.resume();
-    console.warn(
-      "[ClientRemux] manual-play " +
-        JSON.stringify({
-          attempt: state.manualPlayAttempts,
-          audioBoostDb: Number(this.audioAmplificationDb || 0),
-          audioContextState: this.audioContext?.state || "none"
-        })
-    );
+    if (globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true) {
+      console.warn(
+        "[ClientRemux] manual-play " +
+          JSON.stringify({
+            attempt: state.manualPlayAttempts,
+            audioBoostDb: Number(this.audioAmplificationDb || 0),
+            audioContextState: this.audioContext?.state || "none"
+          })
+      );
+    }
     this.schedulePlaybackStallGuard();
     this.updateLoadingVisibility();
     return true;
@@ -12132,6 +12136,7 @@ export const PlayerScreen = {
   },
 
   tracePlayerSeek(event, position, target) {
+    if (globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ !== true) return;
     const result = event === "seek-settled" ? PlayerController.clientRemux?.snapshot() : null;
     tracePlayback(event, {
       playback: this.playerMountToken,
@@ -13387,9 +13392,11 @@ export const PlayerScreen = {
     attempt.mediaUrl = delivery.url;
     this.params.playbackPlan = delivery.plan;
     StartupLoadingOverlay.setStage("loading");
-    console.warn(
-      `[Playback] resolved route=${attempt.route === "remux" ? REMUX_POLICY.mode + "-remux" : attempt.route} basis=${measuredVerdict?.method === attempt.route ? "probe" : attempt.filenameRouting ? "filename" : "off"} host=${traceHost(sourceUrl)}`
-    );
+    if (globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true) {
+      console.warn(
+        `[Playback] resolved route=${attempt.route === "remux" ? REMUX_POLICY.mode + "-remux" : attempt.route} basis=${measuredVerdict?.method === attempt.route ? "probe" : attempt.filenameRouting ? "filename" : "off"} host=${traceHost(sourceUrl)}`
+      );
+    }
     return delivery;
   },
 
@@ -13558,15 +13565,17 @@ export const PlayerScreen = {
           if (!this.isActiveMountToken(token) || this.playerBackNavigationInProgress) return;
         }
       }
-      console.warn(
-        "[AutoPlay] " +
-          JSON.stringify({
-            event: next ? "trying-next-source" : "permitted-sources-exhausted",
-            playback: this.playerMountToken,
-            received: this.streamCandidates.length,
-            failed: this._startupSourceFailures.size
-          })
-      );
+      if (!next || globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true) {
+        console.warn(
+          "[AutoPlay] " +
+            JSON.stringify({
+              event: next ? "trying-next-source" : "permitted-sources-exhausted",
+              playback: this.playerMountToken,
+              received: this.streamCandidates.length,
+              failed: this._startupSourceFailures.size
+            })
+        );
+      }
       if (next) {
         // Leave the error callback before replacing the media session. Each identity is tried once.
         await Promise.resolve();
@@ -14219,12 +14228,14 @@ export const PlayerScreen = {
     const forceEngine = action.engine;
     if (forceEngine) recovery.modeChanged = true;
     else recovery.retried = true;
-    console.warn("[Playback] retrying interrupted source", {
-      playback: this.playerMountToken,
-      engine: PlayerController.playbackEngine,
-      targetEngine: forceEngine,
-      position: recovery.position
-    });
+    if (globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ === true) {
+      console.warn("[Playback] retrying interrupted source", {
+        playback: this.playerMountToken,
+        engine: PlayerController.playbackEngine,
+        targetEngine: forceEngine,
+        position: recovery.position
+      });
+    }
     const mountToken = this.playerMountToken;
     const runtime = PlayerController.clientRemux;
     if (!forceEngine && runtime?.recover) {

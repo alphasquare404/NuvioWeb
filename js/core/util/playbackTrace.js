@@ -1,11 +1,4 @@
-/**
- * A recording of what the app decided, from the tap to the player.
- *
- * Written because "the player ended in two seconds" and "the relay was never asked" look
- * identical from the outside, and every guess in between cost a round trip to a phone.
- * Entries are warnings so they appear in the app's debug console, and they are kept in
- * one array so the whole story can be copied at once instead of read line by line.
- */
+// Keep an opt-in trace of source selection, startup, and seeking for the debug console.
 const MAX_ENTRIES = 120;
 const entries = [];
 const candidateLabels = new Map();
@@ -13,7 +6,7 @@ const candidateLabels = new Map();
 // Opaque labels are comparable within the same page. The lookup key never
 // leaves this module and may contain an expiring resolver URL.
 export function traceCandidate(candidate) {
-  if (!candidate) return {};
+  if (globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ !== true || !candidate) return {};
   const locator = candidate.url || candidate.externalUrl || candidate.id;
   if (!locator) return {};
   const name = String(candidate.addonName || "");
@@ -26,6 +19,7 @@ export function traceCandidate(candidate) {
 }
 
 export function tracePlayback(event, data = {}) {
+  if (globalThis.__NUVIO_PLAYBACK_STARTUP_DEBUG__ !== true) return;
   const entry = { at: new Date().toISOString(), event, ...data };
   entries.push(entry);
   if (entries.length > MAX_ENTRIES) entries.shift();
