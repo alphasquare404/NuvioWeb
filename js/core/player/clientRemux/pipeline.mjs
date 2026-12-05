@@ -7,13 +7,15 @@ import {
   StreamTarget,
   EncodedPacketSink,
   EncodedVideoPacketSource,
-  EncodedAudioPacketSource
+  EncodedAudioPacketSource,
+  EncodedPacket
 } from "mediabunny";
 import { readRange } from "./range.mjs";
 import { openAdaptiveInput } from "./adaptiveInput.mjs";
 import { transcodeInput } from "./transcodePipeline.mjs";
 import { createSourceReader, LIBRARY_CACHE_BYTES } from "./sourceReader.mjs";
 import { MAX_COMPRESSED_BYTES } from "./bufferBudget.mjs";
+import { createAudioGridNormalizer, inspectCopiedAudioTiming } from "./audioTiming.mjs";
 import {
   readVideoTrackTiming,
   readVideoFragmentTiming,
@@ -240,6 +242,49 @@ export async function remux({
         ? await as.getFirstPacket()
         : (await as.getPacket(audioAnchor)) || (await as.getFirstPacket());
     stamp("keyPacketsReadyMs");
+    // Copied audio is written by a muxer that derives every sample duration from the
+    // timestamp deltas. MKV stores those on a millisecond grid, so a frame that is not
+    // a whole number of milliseconds is written at the grid value (AAC 48 kHz: 21/22 ms
+    // for a 21.333 ms frame). Snap the copy back onto the codec's frame grid so the
+    // muxer writes the length the decoder really produces; WebKit's audio renderer
+    // hears the mismatch as stutter and a slow drift. Gaps re-anchor, never fill.
+    const copiedAudioTiming = audio
+      ? await inspectCopiedAudioTiming({
+          track: audio,
+          codec: audioCodec,
+          sampleRate: ac?.sampleRate,
+          anchor: audioAnchor
+        })
+      : null;
+    const normalizeAudioTimestamp =
+      copiedAudioTiming?.needed === true
+        ? createAudioGridNormalizer({
+            frameSamples: copiedAudioTiming.frameSamples,
+            sampleRate: ac.sampleRate
+          })
+        : null;
+    if (normalizeAudioTimestamp) {
+      stats.copiedAudioFrameSamples = copiedAudioTiming.frameSamples;
+      stats.copiedAudioTimingNormalized = true;
+    }
+    const audioPacketFor = (packet) => {
+      if (!normalizeAudioTimestamp) return { packet, timestamp: packet.timestamp };
+      const timestamp = normalizeAudioTimestamp(packet.timestamp);
+      if (timestamp === null) return { packet, timestamp: packet.timestamp };
+      return {
+        packet: new EncodedPacket(
+          packet.data,
+          packet.type,
+          timestamp,
+          copiedAudioTiming.frameDuration,
+          packet.sequenceNumber,
+          packet.byteLength,
+          packet.sideData
+        ),
+        timestamp
+      };
+    };
+    let apTiming = ap ? audioPacketFor(ap) : null;
     stats.pipelinePhase = "output-metadata";
     await metadata({
       audioIndex,
@@ -363,8 +408,8 @@ export async function remux({
       await outputDrained;
       await beforePacket?.();
       if (signal.aborted) throw Error("cancelled");
-      const isV = !!vp && (!ap || vp.timestamp <= ap.timestamp);
-      const packet = isV ? vp : ap;
+      const isV = !!vp && (!apTiming || vp.timestamp <= apTiming.timestamp);
+      const packet = isV ? vp : apTiming.packet;
       pendingBytes += packet.byteLength;
       stats.pendingPacketBytes = pendingBytes;
       stats.maxPendingPackets = Math.max(stats.maxPendingPackets || 0, pendingBytes);
@@ -380,6 +425,7 @@ export async function remux({
         await aout.add(packet, firstA ? { decoderConfig: ac } : undefined);
         firstA = false;
         ap = await as.getNextPacket(ap);
+        apTiming = ap ? audioPacketFor(ap) : null;
         if (!ap) aout.close();
       }
     }
