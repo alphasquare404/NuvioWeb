@@ -73,3 +73,16 @@ test("oversized cue catalogs still fall back within the byte limit", async () =>
   assert.equal(index.reason, "subtitle-cues-byte-budget");
   assert.equal(index.records, 0);
 });
+
+test("AutoSync reads cue timing without block offsets and keeps playback validation strict", async () => {
+  const timingOnlyPoint = element("bb", [
+    element("b3", Buffer.from([42])),
+    element("b7", [element("f7", Buffer.from([3])), element("f1", Buffer.from([1]))])
+  ]);
+  const { index } = reader(element("1c53bb6b", [timingOnlyPoint]));
+
+  assert.deepEqual(await index.timeline(3), [{ startMs: 42, durationMs: null }]);
+  await index.load(undefined, 3);
+  assert.equal(index.availability(3), "subtitle-cue-duration-missing");
+  assert.equal(index.records, 0);
+});

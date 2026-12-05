@@ -297,6 +297,19 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
     setVolume,
     getSubtitleTracks: () => subtitles?.tracks() || [],
     selectSubtitle: (id) => subtitles?.select(id) ?? false,
+    async readSubtitleTimeline(chooseTrack, signal) {
+      const sourceStartMs = Math.round((playback?.sourceStart || 0) * 1000);
+      const reference = await subtitles?.readTimeline(chooseTrack, signal);
+      if (!reference || !sourceStartMs) return reference;
+      // Decode playback is zero based even when the source timestamps are not.
+      const cues = reference.cues.flatMap(({ startMs, durationMs }) => {
+        const start = startMs - sourceStartMs;
+        if (start >= 0) return [{ startMs: start, durationMs }];
+        const end = start + durationMs;
+        return end > 0 ? [{ startMs: 0, durationMs: end }] : [];
+      });
+      return { ...reference, cues };
+    },
     setSubtitleDelay: (delay) => subtitles?.setDelay(delay),
     dispose() {
       if (signal.aborted) return;

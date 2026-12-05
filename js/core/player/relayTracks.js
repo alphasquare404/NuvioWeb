@@ -56,9 +56,12 @@ export function createRelaySubtitleTransport(context, { fetchImpl = globalThis.f
       if (message.type === "cancel" || closed) return;
       if (message.type === "open") sourceId = message.sourceId;
       const url = new URL(context.textUrl);
-      url.searchParams.set("text", message.type === "open" ? "tracks" : "cues");
-      if (message.type === "window") {
+      const action = message.type === "window" ? "cues" : "timeline";
+      url.searchParams.set("text", message.type === "open" ? "tracks" : action);
+      if (message.type !== "open") {
         url.searchParams.set("track", String(message.trackId));
+      }
+      if (message.type === "window") {
         url.searchParams.set("time", String(message.time));
       }
       controller = new AbortController();
@@ -85,7 +88,7 @@ export function createRelaySubtitleTransport(context, { fetchImpl = globalThis.f
           if (closed || serial !== latest) return;
           port.onmessage?.({
             data: {
-              type: message.type === "open" ? "tracks" : "window",
+              type: message.type === "open" ? "tracks" : message.type,
               sourceId,
               ...(message.type === "open"
                 ? { tracks: data.tracks }

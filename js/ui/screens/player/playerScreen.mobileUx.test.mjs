@@ -781,7 +781,9 @@ test("track popover height stops below Back and above the toolbar", () => {
 });
 
 test("native cue delay follows demuxer timing updates without accumulating its own offset", () => {
-  const run = method("applySubtitleCueDelay(cue, snapshot, delayMs = 0)").applySubtitleCueDelay;
+  const run = method(
+    "applySubtitleCueDelay(cue, snapshot, delayMs = 0, alignment = null)"
+  ).applySubtitleCueDelay;
   const cue = { startTime: 2, endTime: 5 };
   const snapshot = { startTime: 2, endTime: 5, appliedStartTime: 2, appliedEndTime: 5 };
   run(cue, snapshot, 1000);
@@ -818,16 +820,21 @@ test("read-only software volume is detected instead of drawing a fictional saved
   assert.equal(video.muted, false);
 });
 
-test("auto-next replaces player and retains its original Back destination", async () => {
+test("next episode searches in the card, opens only at handoff, and keeps Back routing", async () => {
   let navigation, backAction;
-  let countdowns = 0;
+  let releaseDiscovery;
+  const timers = [];
   const stages = [];
-  const run = method("async playNextEpisode({ userInitiated = false } = {})", {
+  const cards = [];
+  const dependencies = {
+    Environment: { isBrowser: () => true },
+    usesUnifiedStartup: () => true,
     StartupLoadingOverlay: {
       begin: (_meta, stage) => stages.push(stage),
       setBackHandler: (handler) => {
         backAction = handler;
-      }
+      },
+      finish() {}
     },
     PlayerSettingsStore: {
       get: () => ({ streamAutoPlayMode: "FIRST_STREAM", autoplayNextEpisode: true })
@@ -837,12 +844,23 @@ test("auto-next replaces player and retains its original Back destination", asyn
     streamDirectPlaybackUrl: (stream) => stream.url,
     PlayerController: { flushCurrentProgress: async () => {}, pushProgressIfDue() {} },
     Router: {
+      getCurrent: () => "player",
       navigate: async (...args) => {
         navigation = args;
       }
+    },
+    setTimeout: (callback, delay) => {
+      assert.equal(delay, 1000);
+      timers.push(callback);
     }
-  }).playNextEpisode;
+  };
   const ctx = {
+    ...method("async playNextEpisode({ userInitiated = false } = {})", dependencies),
+    ...method("async runNextEpisodeCountdown(", dependencies),
+    ...method("isNextEpisodeLaunchActive(", dependencies),
+    ...method("updateLoadingVisibility()", dependencies),
+    ...method("cancelNextEpisodeLaunch()", dependencies),
+    ...method("resetNextEpisodeLaunchPresentation()", dependencies),
     params: {
       itemId: "silo",
       itemType: "series",
@@ -854,28 +872,49 @@ test("auto-next replaces player and retains its original Back destination", asyn
       cast: [{ name: "Actor", character: "Pilot", photo: "https://image.test/actor.jpg" }]
     },
     resolveNextEpisodeInfo: () => ({ videoId: "s2e4", season: 2, episode: 4, hasAired: true }),
-    resolveNextEpisodeStreamByAutoPlayPolicy: async () => ({
-      streamItems: [{ id: "one", url: "https://example.test/video" }],
-      selectedStream: { id: "one", url: "https://example.test/video" }
-    }),
-    isNextEpisodeLaunchActive: () => true,
-    runNextEpisodeCountdown: async () => {
-      countdowns++;
-      return true;
+    resolveNextEpisodeStreamByAutoPlayPolicy() {
+      return new Promise((resolve) => {
+        releaseDiscovery = () => {
+          const stream = { id: "one", name: "Test source", url: "https://example.test/video" };
+          resolve({ streamItems: [stream], selectedStream: stream });
+        };
+      });
     },
     shouldReturnToStreamOnBack: () => false,
     getPlaybackSourceContext: () => ({}),
     getPlayerStreamProbe: () => null,
     getLoadingOverlayMeta: () => ({ internalPlayer: true }),
-    renderNextEpisodeCard() {},
-    updateLoadingVisibility() {},
+    renderNextEpisodeCard() {
+      cards.push([
+        this.nextEpisodeCardSearching,
+        this.nextEpisodeCardCountdownSec,
+        Boolean(this.loadingVisible)
+      ]);
+    },
+    isExternalFrameMode: () => false,
+    isStartupLoadingVisible: () => false,
+    isStartupErrorVisible: () => false,
+    isStartupGateReleaseReady: () => false,
+    clearBufferingSpinnerTimer() {},
+    resetNextEpisodeCardDismissal() {},
     refreshLoadingOverlayPresentation() {},
     setControlsVisible() {}
   };
-  assert.equal(await run.call(ctx), true);
-  assert.equal(countdowns, 1, "automatic next retains its countdown");
+  const autoplay = ctx.playNextEpisode();
+  assert.deepEqual(cards.at(-1), [true, null, false]);
+  assert.deepEqual(stages, []);
+  releaseDiscovery();
+  await new Promise(setImmediate);
+  for (const seconds of [3, 2, 1]) {
+    assert.deepEqual(cards.at(-1), [false, seconds, false]);
+    ctx.updateLoadingVisibility();
+    assert.deepEqual(stages, []);
+    timers.shift()();
+    await new Promise(setImmediate);
+  }
+  assert.equal(await autoplay, true);
   assert.deepEqual(navigation[1].castItems, ctx.pauseOverlayMeta.cast);
-  assert.deepEqual(stages, ["finding"]);
+  assert.deepEqual(stages, ["opening"]);
   assert.equal(typeof backAction, "function");
   assert.equal(navigation[1].prepareSelectedSource, true);
   assert.equal(navigation[0], "player");
@@ -885,14 +924,63 @@ test("auto-next replaces player and retains its original Back destination", asyn
   assert.deepEqual(navigation[1].streamRouteParams, { returnToSearchOnBack: true });
   ctx.nextEpisodeLaunching = false;
   ctx.loadingVisible = false;
-  let firstCardRender;
-  ctx.renderNextEpisodeCard = () => {
-    firstCardRender ??= ctx.loadingVisible;
-  };
-  assert.equal(await run.call(ctx, { userInitiated: true }), true);
-  assert.equal(countdowns, 1, "a clicked Next must not run another countdown");
-  assert.equal(firstCardRender, true, "loading hides the automatic card before its first render");
+  stages.length = 0;
+  const manual = ctx.playNextEpisode({ userInitiated: true });
+  assert.deepEqual(cards.at(-1), [true, null, false]);
+  assert.deepEqual(stages, []);
+  releaseDiscovery();
+  assert.equal(await manual, true);
+  assert.equal(timers.length, 0, "a clicked Next skips the countdown");
+  assert.deepEqual(stages, ["opening"]);
   assert.deepEqual(navigation[1].castItems, ctx.pauseOverlayMeta.cast);
+
+  ctx.nextEpisodeLaunching = false;
+  ctx.loadingVisible = false;
+  navigation = null;
+  stages.length = 0;
+  const cancelled = ctx.playNextEpisode();
+  releaseDiscovery();
+  await new Promise(setImmediate);
+  assert.deepEqual(cards.at(-1), [false, 3, false]);
+  ctx.cancelNextEpisodeLaunch();
+  timers.shift()();
+  assert.equal(await cancelled, false);
+  assert.equal(navigation, null);
+  assert.deepEqual(stages, []);
+});
+
+test("the next episode card shows search and countdown even if the current video buffers", () => {
+  const card = { innerHTML: "", classList: { toggle() {} } };
+  const ctx = {
+    ...method("renderNextEpisodeCard()", {
+      Environment: { isBrowser: () => true },
+      t: (_key, _values, fallback) => fallback,
+      escapeHtml: (value) => value,
+      escapeAttribute: (value) => value
+    }),
+    ...method("isNextEpisodeCardVisible()"),
+    uiRefs: { nextEpisodeCard: card },
+    episodes: [],
+    nextEpisodeLaunching: true,
+    nextEpisodeCardSearching: true,
+    nextEpisodeTransitionMeta: null,
+    loadingVisible: true,
+    isStartupErrorVisible: () => false,
+    shouldShowNextEpisodeCard: () => true,
+    resolveNextEpisodeInfo: () => ({ videoId: "s2e4", episodeLabel: "S2E4", hasAired: true }),
+    ensureNextEpisodeStreamsPrefetch() {}
+  };
+  ctx.renderNextEpisodeCard();
+  assert.match(card.innerHTML, /Finding source…/);
+  assert.match(card.innerHTML, /dismissNextEpisode/);
+  assert.doesNotMatch(card.innerHTML, /data-player-pointer-action="nextEpisode"/);
+  ctx.nextEpisodeCardSearching = false;
+  ctx.nextEpisodeCardCountdownSec = 2;
+  ctx.renderNextEpisodeCard();
+  assert.match(card.innerHTML, /Playing in 2s/);
+  ctx.nextEpisodeTransitionMeta = { subtitle: "S2E4" };
+  ctx.renderNextEpisodeCard();
+  assert.equal(card.innerHTML, "");
 });
 
 test("touch subtitle selection keeps rail position and does not paint TV focus", () => {
@@ -958,11 +1046,9 @@ test("zero subtitle delay does not rewrite native cue timing on every cuechange"
     }
   };
   const snapshot = { startTime: 2, endTime: 5, appliedStartTime: 2, appliedEndTime: 5 };
-  method("applySubtitleCueDelay(cue, snapshot, delayMs = 0)").applySubtitleCueDelay(
-    cue,
-    snapshot,
-    0
-  );
+  method(
+    "applySubtitleCueDelay(cue, snapshot, delayMs = 0, alignment = null)"
+  ).applySubtitleCueDelay(cue, snapshot, 0);
   assert.equal(writes, 0);
 });
 
@@ -1652,7 +1738,7 @@ test("general native subtitle presentation preserves requested delay and restore
     subtitleDelayMs: 2000
   };
   ctx.applySubtitleCueDelay = method(
-    "applySubtitleCueDelay(cue, snapshot, delayMs = 0)"
+    "applySubtitleCueDelay(cue, snapshot, delayMs = 0, alignment = null)"
   ).applySubtitleCueDelay;
   const run = method("syncSubtitleCueStylesForTrack(track)", {
     normalizeSubtitleVerticalOffset: (x) => x || 0
@@ -2057,7 +2143,7 @@ test("audio transitions and seeks show a light indicator instead of the startup 
   assert.equal(buffering.call(ctx), true);
 });
 
-test("background player updates do not dismiss loading while the next episode source is being found", () => {
+test("background player updates keep the opening overlay reserved for the next episode handoff", () => {
   const stages = [];
   let finished = 0;
   const update = method("updateLoadingVisibility()", {
@@ -2078,6 +2164,7 @@ test("background player updates do not dismiss loading while the next episode so
     getPlaybackCurrentSeconds: () => 0,
     nextEpisodeLaunching: true,
     nextEpisodeCardSearching: true,
+    nextEpisodeTransitionMeta: null,
     loadingVisible: false,
     isExternalFrameMode: () => false,
     isStartupLoadingVisible: () => false,
@@ -2087,16 +2174,17 @@ test("background player updates do not dismiss loading while the next episode so
     clearBufferingSpinnerTimer() {}
   };
   update.call(ctx);
-  update.call(ctx);
-  assert.deepEqual(stages, ["finding", "finding"]);
-  assert.equal(finished, 0);
   ctx.nextEpisodeCardSearching = false;
   ctx.loadingVisible = true;
+  update.call(ctx);
+  assert.deepEqual(stages, []);
+  assert.equal(finished, 2);
+  ctx.nextEpisodeTransitionMeta = { subtitle: "Next episode" };
   update.call(ctx);
   assert.equal(stages.at(-1), "opening");
   ctx.nextEpisodeLaunching = false;
   update.call(ctx);
-  assert.equal(finished, 1);
+  assert.equal(finished, 3);
 });
 
 test("header Back, Next and center buttons never enter video gesture handling", () => {

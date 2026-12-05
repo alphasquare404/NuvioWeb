@@ -19,6 +19,7 @@ test("remux assets are local, lazy and bind workers to the same immutable protoc
     "decode-runtime.js",
     "cache-worker.js",
     "subtitle-worker.js",
+    "subtitle-autosync-worker.js",
     "mediabunny.LICENSE",
     "libav-audio-factory.js",
     "libav-audio.wasm",

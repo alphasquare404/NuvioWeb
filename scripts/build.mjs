@@ -555,7 +555,7 @@ async function buildBrowserServiceWorker() {
 }
 
 async function buildRemuxRuntime(outputDir) {
-  // Immutable directory binds the lazy runtime and both workers to one build.
+  // The immutable directory binds the lazy runtime and workers to one build.
   const remuxSourceDir = path.join(rootDir, "js/core/player/clientRemux");
   const remuxSources = (await readdir(remuxSourceDir))
     .filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"))
@@ -581,7 +581,8 @@ async function buildRemuxRuntime(outputDir) {
     ["clientRuntime.mjs", "client-runtime.js", "esm"],
     ["cacheWorker.mjs", "cache-worker.js", "esm"],
     ["decodeRuntime.mjs", "decode-runtime.js", "esm"],
-    ["subtitleWorker.mjs", "subtitle-worker.js", "iife"]
+    ["subtitleWorker.mjs", "subtitle-worker.js", "iife"],
+    ["subtitleAutoSyncWorker.mjs", "subtitle-autosync-worker.js", "iife"]
   ]) {
     await build({
       entryPoints: [path.join(remuxSourceDir, entry)],

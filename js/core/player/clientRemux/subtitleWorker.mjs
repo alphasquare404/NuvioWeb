@@ -72,16 +72,19 @@ self.onmessage = ({ data }) => {
   }
   latest = data.requestId;
   abort?.abort();
-  if (data.type === "window")
+  if (data.type === "window" || data.type === "timeline")
     serial = serial
       .catch(() => {})
       .then(async () => {
         if (data.requestId !== latest) return;
         abort = new AbortController();
         try {
-          const result = await reader.window(data.trackId, data.time, { signal: abort.signal });
+          const result =
+            data.type === "timeline"
+              ? await reader.timeline(data.trackId, abort.signal)
+              : await reader.window(data.trackId, data.time, { signal: abort.signal });
           if (data.requestId === latest)
-            postMessage({ type: "window", sourceId, requestId: data.requestId, result });
+            postMessage({ type: data.type, sourceId, requestId: data.requestId, result });
         } catch (error) {
           if (error.name !== "AbortError" && data.requestId === latest)
             postMessage({

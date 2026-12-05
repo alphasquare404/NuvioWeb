@@ -21,15 +21,21 @@ function normalizeBaseUrl(value = "") {
  * Where the segment endpoint lives.
  *
  * The upstream answers with `Access-Control-Allow-Origin: https://introdb.app`, so
- * a browser on any other origin cannot read it. A deployment therefore mounts a
- * relay on its own origin and configures a path instead of an absolute URL — the
- * request is then same-origin and CORS does not apply at all. Both forms are
- * accepted here for that reason.
+ * a browser on any other origin cannot read it. Nuvio's servers mount a relay
+ * on the app origin. Use it for the official API even on older deployments
+ * that still configure the upstream URL. Custom endpoints can supply their own CORS.
  */
 export function resolveBaseUrl(value = "", origin = globalThis.location?.origin) {
   const normalized = normalizeBaseUrl(value);
   if (!normalized) return null;
   try {
+    if (
+      normalized === "https://api.introdb.app/" &&
+      /^https?:\/\//.test(origin || "") &&
+      origin !== "https://introdb.app"
+    ) {
+      return new URL("/api/introdb/", origin);
+    }
     return new URL(normalized);
   } catch {
     if (!origin) return null;

@@ -74,15 +74,16 @@ export class MkvSubtitleCues {
     if (this.position !== null && this.position !== at) invalid();
     this.position = at;
   }
-  async load(signal, trackId) {
+  async load(signal, trackId, { timingOnly = false } = {}) {
     signal?.throwIfAborted();
     const track = this.reader.tracks.find((t) => t.id === trackId && t.supported);
     if (!track) throw Error("subtitle-track-unsupported");
-    if (this.loaded && this.trackId === trackId) return;
+    if (this.loaded && this.trackId === trackId && this.timingOnly === timingOnly) return;
     // Exactly one catalog allocation. Reuse its storage across language changes;
     // unpublished/aborted contents cannot be mistaken for a complete catalog.
     this.loaded = false;
     this.trackId = trackId;
+    this.timingOnly = timingOnly;
     this.data = null;
     this.records = 0;
     this.reasons.clear();
@@ -147,7 +148,10 @@ export class MkvSubtitleCues {
         if (time === null) invalid();
         for (const pos of positions) {
           if (pos.cluster === undefined) invalid();
-          if (!(pos.duration > 0) || pos.relative === undefined || pos.codecState) {
+          if (
+            !timingOnly &&
+            (!(pos.duration > 0) || pos.relative === undefined || pos.codecState)
+          ) {
             reasons.set(
               pos.track,
               !(pos.duration > 0)
@@ -160,10 +164,10 @@ export class MkvSubtitleCues {
           }
           if (records >= CUE_LIMITS.cueRecords) throw Error("subtitle-cues-record-budget");
           const start = time * r.scale - track.delay,
-            end = start + pos.duration * r.scale;
-          if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) invalid();
+            end = start + (pos.duration ?? 0) * r.scale;
+          if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) invalid();
           data.set(
-            [pos.track, start, end, this.absolute(pos.cluster), pos.relative, time],
+            [pos.track, start, end, this.absolute(pos.cluster), pos.relative ?? 0, time],
             records++ * FIELDS
           );
         }
@@ -234,6 +238,20 @@ export class MkvSubtitleCues {
     if (this.reasons.has(track)) return this.reasons.get(track);
     if (!this.data) return this.reason || "subtitle-cues-missing";
     return this.records ? null : "subtitle-track-cues-missing";
+  }
+  async timeline(track, signal) {
+    await this.load(signal, track, { timingOnly: true });
+    const cues = [];
+    for (let i = 0; i < this.records; i++) {
+      const at = i * FIELDS;
+      const start = this.data[at + 1];
+      const duration = this.data[at + 2] - start;
+      cues.push({
+        startMs: Math.max(0, Math.round(start * 1000)),
+        durationMs: duration > 0 ? Math.round(duration * 1000) : null
+      });
+    }
+    return cues;
   }
   candidates(track, from, to) {
     const selected = [];

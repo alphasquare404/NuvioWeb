@@ -16,16 +16,12 @@ export function createRelayTextReader({
     const action = params.get("text");
     const time = Number(params.get("time"));
     const id = Number(params.get("track"));
+    const validTrack = params.has("track") && Number.isSafeInteger(id) && id > 0;
     if (
-      !["tracks", "cues"].includes(action) ||
+      !["tracks", "cues", "timeline"].includes(action) ||
+      (action !== "tracks" && !validTrack) ||
       (action === "cues" &&
-        (!params.has("time") ||
-          !Number.isFinite(time) ||
-          time < 0 ||
-          time > 7 * 86400 ||
-          !params.has("track") ||
-          !Number.isSafeInteger(id) ||
-          id < 1))
+        (!params.has("time") || !Number.isFinite(time) || time < 0 || time > 7 * 86400))
     ) {
       throw Error("subtitle-request-invalid");
     }
@@ -54,6 +50,7 @@ export function createRelayTextReader({
         entry.opened = true;
       }
       if (action === "tracks") return { tracks: entry.tracks };
+      if (action === "timeline") return { result: await entry.reader.timeline(id, signal) };
       return { result: await entry.reader.window(id, time, { signal }) };
     } catch (error) {
       // An aborted/partial index cannot be reused as a valid subtitle window.

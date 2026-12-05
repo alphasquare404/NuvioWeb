@@ -88,7 +88,7 @@ function fixture({ pending = false, mode = "client", native = [], text = [] } = 
     }
   };
   ctx.loadDirectSubtitleData = method(
-    "  loadDirectSubtitleData({ confirmedMkv = false } = {}) {",
+    "  loadDirectSubtitleData(",
     "  async loadDirectTrackData() {",
     globals
   ).loadDirectSubtitleData;
