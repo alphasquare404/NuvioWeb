@@ -155,6 +155,16 @@
 .desktop-browser #player #playerUiRoot.player-presentation .nv-time-row .nv-remaining {
   margin-left: auto;
 }
+/* The chapter name lives beside "elapsed / duration" and ellipsizes instead of
+   pushing the remaining time off the row on narrow viewports. */
+.desktop-browser #player #playerUiRoot.player-presentation .nv-time-row .nv-chapter {
+  min-width: 0;
+  max-width: min(38vw, 360px);
+  overflow: hidden;
+  color: var(--nv-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .desktop-browser #player #playerUiRoot.player-presentation .nv-progress {
   position: relative;
   margin: 2px 0 7px;

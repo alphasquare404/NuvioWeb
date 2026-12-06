@@ -168,6 +168,17 @@ export const BrowserPlayerPresentationScreen = {
       const node = root.querySelector(selector);
       if (node && node.textContent !== value) node.textContent = value;
     }
+    // The chapter being played sits to the right of "elapsed / duration", so the
+    // time row answers both "how far in" and "which chapter" without hovering.
+    const chapterNode = root.querySelector("[data-player-chapter]");
+    if (chapterNode) {
+      const found = this.getChapterAtSeconds?.(current);
+      const label = found
+        ? found.chapter.title || `${t("player_chapters", "Chapters")} ${found.index + 1}`
+        : "";
+      if (chapterNode.textContent !== label) chapterNode.textContent = label;
+      chapterNode.hidden = !label;
+    }
     const shell = this.uiRefs.progressShell;
     shell?.setAttribute("aria-valuemin", "0");
     shell?.setAttribute("aria-valuemax", String(seconds(duration)));
