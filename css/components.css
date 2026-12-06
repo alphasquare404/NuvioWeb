@@ -12671,6 +12671,42 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   transition: width 150ms linear;
 }
 
+/* Chapter ticks sit above the played fill: the fill is opaque, so a tick drawn
+   under it disappears exactly where the user looks. */
+.player-progress-chapters {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.player-progress-chapter-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.8);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.32);
+}
+
+.player-progress-shell.focused .player-progress-chapter-tick {
+  background: rgba(17, 24, 32, 0.78);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
+}
+
+/* The chapter list inside the More panel: one row per chapter with its start time,
+   and the chapter being played marked like any selected choice. */
+.nv-chapter-list .nv-choice.is-selected {
+  color: var(--nv-accent, #ffffff);
+}
+
+.nv-chapter-list .nv-choice.is-selected .nv-copy small {
+  color: inherit;
+  opacity: 0.8;
+}
+
 .player-controls-row {
   margin-top: 16px;
   display: flex;

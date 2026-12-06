@@ -43,6 +43,22 @@ export function storedProbeFacts(value) {
     if (typeof value[key] === "number" && Number.isFinite(value[key])) facts[key] = value[key];
   }
   if (typeof value.hasAudio === "boolean") facts.hasAudio = value.hasAudio;
+  // Chapters are file facts like the rest: no URLs, no credentials, bounded count
+  // and title length so one pathological file cannot fill the cache.
+  if (Array.isArray(value.chapters))
+    facts.chapters = value.chapters
+      .slice(0, 200)
+      .map((chapter) => {
+        const startTime = Number(chapter?.startTime);
+        const endTime = Number(chapter?.endTime);
+        if (!Number.isFinite(startTime) || startTime < 0) return null;
+        if (!Number.isFinite(endTime) || endTime <= startTime) return null;
+        const title = String(chapter?.title || "")
+          .trim()
+          .slice(0, 256);
+        return { startTime, endTime, ...(title ? { title } : {}) };
+      })
+      .filter(Boolean);
   if (Array.isArray(value.audioStreams))
     facts.audioStreams = value.audioStreams.slice(0, 64).map((track) => {
       const result = {};

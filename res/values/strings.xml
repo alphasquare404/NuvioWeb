@@ -613,6 +613,8 @@
     <string name="settings_tmdb_subtitle">Metadata enrichment controls</string>
     <string name="settings_mdblist_subtitle">External ratings providers</string>
     <string name="settings_animeskip_subtitle">Anime intro/outro skip timestamps</string>
+    <string name="settings_animeskip_client_id_set">Client ID set</string>
+    <string name="settings_animeskip_client_id_not_set">Client ID not set</string>
     <string name="settings_debrid_subtitle">Experimental cloud account sources</string>
     <string name="playback_title">Playback Settings</string>
     <string name="playback_subtitle">Configure video playback and subtitle options</string>
@@ -1246,7 +1248,7 @@
     <string name="animeskip_enable_title">Enable Anime Skip</string>
     <string name="animeskip_enable_subtitle">Fetch skip timestamps from anime-skip.com</string>
     <string name="animeskip_client_id_title">Client ID</string>
-    <string name="animeskip_client_id_subtitle">Required to fetch skip timestamps from anime-skip.com</string>
+    <string name="animeskip_client_id_subtitle">Optional; a personal Client ID avoids rate limits from anime-skip.com</string>
     <string name="animeskip_dialog_title">Anime Skip Client ID</string>
     <string name="animeskip_dialog_subtitle">Create your own Client ID at anime-skip.com/account/settings</string>
     <string name="animeskip_dialog_placeholder">Enter Client ID</string>
@@ -3234,6 +3236,11 @@
     <string name="player_copy_error_details">Copy details</string>
     <string name="player_copy_failed">Could not copy details</string>
     <string name="player_more">More</string>
+    <string name="player_chapters">Chapters</string>
+    <string name="player_chapters_empty">This stream reports no chapters</string>
+    <string name="player_chapters_probing">Reading chapters from the stream…</string>
+    <string name="player_chapters_unavailable">Chapter lookup needs stream probing, which is off here.</string>
+    <string name="player_chapters_failed">The stream’s chapters could not be read.</string>
     <string name="player_caption_subtitle">Subtitle</string>
     <string name="player_caption_episode">Episode</string>
     <string name="player_caption_stream">Stream</string>

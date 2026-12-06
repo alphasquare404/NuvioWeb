@@ -20016,6 +20016,23 @@ html[data-layout="mobile"]
   text-align: center;
   text-shadow: 0 1px 3px rgba(0, 0, 0, .9);
 }
+/* The chapter under the cursor sits directly above the hover timestamp: the same
+   preview answers "which minute" and "which chapter" without a second tooltip. */
+.desktop-browser #player .player-progress-hover-chapter {
+  display: block;
+  max-width: 240px;
+  margin: 0 auto 2px;
+  padding: 0 2px;
+  overflow: hidden;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .9);
+}
 .desktop-browser #player .player-progress-hover.hidden,
 .desktop-browser #player .player-desktop-tool-button[hidden] { display: none; }
 .desktop-browser #player .player-gesture-feedback { white-space: pre-line; text-align: center; }

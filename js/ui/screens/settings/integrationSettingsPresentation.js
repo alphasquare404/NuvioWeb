@@ -45,7 +45,7 @@ export function integrationControlGroups(keys, service) {
     take("connection", suffixes(["enabled", "key"]));
     take("ratings", () => true);
   } else if (service === "animeskip") {
-    take("planned", () => true);
+    take("connection", suffixes(["enabled", "id"]));
   }
   take("additional", () => true);
   return groups;

@@ -1303,9 +1303,14 @@ function maskValue(value, fallback) {
     return fallback;
   }
   if (trimmed.length <= 4) {
-    return "â€¢â€¢â€¢â€¢";
+    return "••••";
   }
-  return `â€¢â€¢â€¢â€¢â€¢â€¢${trimmed.slice(-4)}`;
+  return `••••••${trimmed.slice(-4)}`;
+}
+
+// A client id is a credential, not a hint: show nothing of it, only that one is set.
+function maskSecret(value, fallback) {
+  return String(value || "").trim() ? "\u2022".repeat(8) : fallback;
 }
 
 function labelForFont(fontFamily) {
@@ -1784,12 +1789,6 @@ function renderModeLabel(value) {
 
 function escapeSelector(value) {
   return String(value ?? "").replace(/["\\]/g, "\\$&");
-}
-
-function plannedSubtitle(subtitle) {
-  return subtitle
-    ? t("common.comingSoonWithContext", { subject: subtitle })
-    : t("common.comingSoon");
 }
 
 function focusKeySelector(selector, key) {
@@ -6794,6 +6793,9 @@ export const SettingsScreen = {
       this.openTextDialog({
         title: t("settings.integration.animeskip.clientId.prompt"),
         value: AnimeSkipSettingsStore.get().clientId || "",
+        // The client id is a credential: the editor masks it like a password, and the
+        // saved value is shown as dots everywhere it is only being referenced.
+        sensitive: true,
         returnFocusKey: "integration:animeskip:id",
         onSubmit: (value) => {
           AnimeSkipSettingsStore.set({ clientId: String(value).trim() });
@@ -6815,17 +6817,15 @@ export const SettingsScreen = {
           ${this.renderToggleRow({
             focusKey: "integration:animeskip:enabled",
             title: t("settings.integration.animeskip.enable.title"),
-            subtitle: plannedSubtitle(t("settings.integration.animeskip.enable.subtitle")),
-            checked: Boolean(model.animeSkip.enabled),
-            planned: true
+            subtitle: t("settings.integration.animeskip.enable.subtitle"),
+            checked: Boolean(model.animeSkip.enabled)
           })}
           ${this.renderActionRow({
             focusKey: "integration:animeskip:id",
             title: t("settings.integration.animeskip.clientId.title"),
-            subtitle: plannedSubtitle(t("settings.integration.animeskip.clientId.subtitle")),
-            value: maskValue(model.animeSkip.clientId, t("common.notSet")),
-            disabled: !model.animeSkip.enabled,
-            planned: true
+            subtitle: t("settings.integration.animeskip.clientId.subtitle"),
+            value: maskSecret(model.animeSkip.clientId, t("common.notSet")),
+            disabled: !model.animeSkip.enabled
           })}
         </div>
       </div>
@@ -6854,14 +6854,12 @@ export const SettingsScreen = {
       information: "settings_integrations_information",
       more: "settings_integrations_more",
       ratings: "settings_integrations_ratings",
-      planned: "settings_integrations_planned",
       additional: "settings_integrations_additional"
     };
     const hints = {
       accounts: t("settings_integrations_accounts_hint"),
       preferences: t("settings_integrations_preferences_hint"),
-      ratings: t("settings_integrations_ratings_hint"),
-      planned: t("settings_integrations_planned_hint")
+      ratings: t("settings_integrations_ratings_hint")
     };
     const collapsible = {
       "debrid:preferences": "debridPreferences",
@@ -6946,7 +6944,11 @@ export const SettingsScreen = {
       ),
       tmdb: `${onOff(model.tmdb.enabled)} · ${credential(model.tmdb.apiKey)}`,
       mdblist: `${onOff(model.mdbList.enabled)} · ${credential(model.mdbList.apiKey)}`,
-      animeskip: t("settings_integrations_planned")
+      animeskip: `${onOff(model.animeSkip.enabled)} · ${
+        model.animeSkip.clientId
+          ? t("settings_animeskip_client_id_set", {}, "Client ID set")
+          : t("settings_animeskip_client_id_not_set", {}, "Client ID not set")
+      }`
     };
     INTEGRATION_SERVICES.forEach((id) => {
       const key = `integration:service:${id}`;

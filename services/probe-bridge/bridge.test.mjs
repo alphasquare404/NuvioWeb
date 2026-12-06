@@ -56,7 +56,8 @@ test("ffprobe output is reduced to the facts the decision needs", () => {
     hasAudio: true,
     width: 1920,
     height: 800,
-    durationSeconds: 3120.4
+    durationSeconds: 3120.4,
+    chapters: []
   });
 });
 

@@ -71,7 +71,7 @@ test("Debrid retains every existing rule, gated row and future control exactly o
   assert.equal(debridRuleGroups(rules).find((g) => g.attribute === "ReleaseGroups").keys.length, 2);
 });
 
-test("Metadata controls keep their connection, usage and planned groups without mutations", () => {
+test("Metadata controls keep their connection, usage and other groups without mutations", () => {
   for (const [service, suffixes, expected] of [
     [
       "tmdb",
@@ -111,7 +111,7 @@ test("Metadata controls keep their connection, usage and planned groups without 
       ],
       ["connection", "ratings"]
     ],
-    ["animeskip", ["enabled", "id"], ["planned"]]
+    ["animeskip", ["enabled", "id"], ["connection"]]
   ]) {
     const keys = suffixes.map((s) => `integration:${service}:${s}`),
       before = [...keys],

@@ -136,6 +136,7 @@ export const BrowserPlayerPresentationScreen = {
         next: t("next_episode_label", "Next episode"),
         subtitle: t("player_caption_subtitle", "Subtitle"),
         audio: t("audio_dialog_title", "Audio"),
+        chapters: t("player_chapters", "Chapters"),
         episode: t("player_caption_episode", "Episode"),
         stream: t("player_caption_stream", "Stream"),
         file: t("player_local_file", "File"),
@@ -395,11 +396,43 @@ export const BrowserPlayerPresentationScreen = {
     panel.classList.add("nv-panel");
     panel.classList.toggle("hidden", !this.moreActionsVisible);
     if (!this.moreActionsVisible) {
+      this.moreChaptersVisible = false;
       panel.innerHTML = "";
       return;
     }
     const row = (action, label, value = "", icon = "") =>
       `<button type="button" class="nv-choice player-control-btn" data-action="${action}">${icon ? playerDesignIcon(icon) : ""}<span class="nv-copy">${playerText(label)}</span>${value ? `<span class="nv-value">${playerText(value)}</span>` : ""}</button>`;
+    if (this.moreChaptersVisible) {
+      const chapters = this.getProbeChapters();
+      const position = this.getPlaybackCurrentSeconds();
+      const state = String(this.chaptersProbeState || "");
+      const message =
+        state === "probing"
+          ? t("player_chapters_probing", "Reading chapters from the stream…")
+          : state === "unavailable"
+            ? t(
+                "player_chapters_unavailable",
+                "Chapter lookup needs stream probing, which is off here."
+              )
+            : state === "failed"
+              ? t("player_chapters_failed", "The stream's chapters could not be read.")
+              : t("player_chapters_empty", "This stream reports no chapters");
+      const chapterRows = chapters.length
+        ? chapters
+            .map((chapter, index) => {
+              const start = Number(chapter.startTime);
+              const end = Number(chapter.endTime);
+              const active = position >= start && position < end;
+              return `<button type="button" class="nv-choice player-control-btn${active ? " is-selected" : ""}" data-action="chapterSeek" data-chapter-index="${index}"><span class="nv-copy">${playerText(chapter.title || `${t("player_chapters", "Chapters")} ${index + 1}`)}<small>${playerText(this.formatPlaybackTime(start))}</small></span>${active ? playerDesignIcon("check") : ""}</button>`;
+            })
+            .join("")
+        : `<div class="nv-panel-body nv-muted">${playerText(message)}</div>`;
+      panel.innerHTML =
+        playerPanelHead(t("player_chapters", "Chapters"), "backFromMore") +
+        `<div class="nv-panel-body nv-chapter-list">${chapterRows}</div>` +
+        `<button type="button" class="nv-choice nv-subtle-action player-control-btn" data-action="moreChaptersBack">${playerDesignIcon("chevron-left")} ${playerText(t("common.back", "Back"))}</button>`;
+      return;
+    }
     if (this.playbackInfoVisible) {
       const rows = this.getProposalPlaybackInfoRows();
       panel.innerHTML =
@@ -414,6 +447,7 @@ export const BrowserPlayerPresentationScreen = {
       `<div class="nv-panel-body">
       ${this.getProposalLayout().rotate ? row("rotate", t("player_rotate", "Rotate"), "", "rotate-cw") : ""}
       ${this.getPlaybackSpeedOptions().length > 1 ? row("speed", t("player_playback_speed", "Speed"), this.getPlaybackSpeed() + "×") : ""}
+      ${this.getProbeChapterCount?.() ? row("chapters", t("player_chapters", "Chapters"), String(this.getProbeChapterCount())) : row("chapters", t("player_chapters", "Chapters"))}
       ${row("aspect", t("player_more_aspect_ratio", "Aspect ratio"), aspect)}
       ${this.isDesktopPictureInPictureSupported() ? row("presentationPip", "Picture-in-Picture", "", "picture-in-picture-2") : ""}
       ${this.isPlayerAirPlaySupported?.() ? row("airplay", "AirPlay", this.getDesktopPlaybackVideo()?.webkitCurrentPlaybackTargetIsWireless ? t("player_airplay_connected", "Connected") : "", "airplay") : ""}

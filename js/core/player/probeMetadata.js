@@ -44,6 +44,23 @@ export function normalizeProbe(probeJson) {
     ) || null;
   const audio = streams.find((stream) => stream?.codec_type === "audio") || null;
   const formatName = String(probeJson?.format?.format_name || "");
+  // Chapters are the only source that travels with the file itself, so they are read
+  // here with every other fact and then survive the probe cache. ffprobe reports
+  // times as strings in seconds; a chapter without a usable span is not shown at all.
+  const chapters = (Array.isArray(probeJson?.chapters) ? probeJson.chapters : [])
+    .map((chapter) => {
+      const startTime = Number(chapter?.start_time);
+      const endTime = Number(chapter?.end_time);
+      if (!Number.isFinite(startTime) || startTime < 0) return null;
+      if (!Number.isFinite(endTime) || endTime <= startTime) return null;
+      const title = String(chapter?.tags?.title || "")
+        .trim()
+        .slice(0, 256);
+      return { startTime, endTime, ...(title ? { title } : {}) };
+    })
+    .filter(Boolean)
+    .sort((left, right) => left.startTime - right.startTime)
+    .slice(0, 200);
 
   const container = /^webm$/i.test(formatName)
     ? "webm"
@@ -125,6 +142,9 @@ export function normalizeProbe(probeJson) {
     hasAudio: Boolean(audio),
     width: Number(video?.width) || 0,
     height: Number(video?.height) || 0,
-    durationSeconds: Number(probeJson?.format?.duration) || 0
+    durationSeconds: Number(probeJson?.format?.duration) || 0,
+    // Always an array: empty means "this file really has no chapters", which is
+    // different from a cached fact written before chapters were read at all.
+    chapters
   };
 }

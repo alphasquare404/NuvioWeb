@@ -9,12 +9,17 @@ test("stored facts exclude credentials, URLs and device predictions", () => {
     videoTag: "hev1",
     hasAudio: true,
     audioStreams: [{ codec: "aac", channels: 6, url: "secret", apiKey: "secret" }],
+    chapters: [
+      { startTime: 0, endTime: 30, title: "Opening" },
+      { startTime: 30, endTime: 30, title: "empty" }
+    ],
     playbackCapabilities: { video: false },
     url: "secret",
     apiKey: "secret"
   });
   assert.equal(result.videoTag, "hev1");
   assert.equal(result.audioStreams[0].channels, 6);
+  assert.deepEqual(result.chapters, [{ startTime: 0, endTime: 30, title: "Opening" }]);
   assert.equal(JSON.stringify(result).includes("secret"), false);
   assert.equal("playbackCapabilities" in result, false);
   assert.equal(storedProbeFacts({ container: "unknown", videoCodec: "unknown" }), null);

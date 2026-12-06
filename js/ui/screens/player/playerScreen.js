@@ -124,6 +124,11 @@ import { scraperIdFromPluginBingeGroup } from "../../../core/streams/pluginBinge
 import { addonRepository } from "../../../data/repository/addonRepository.js";
 import { parentalGuideRepository } from "../../../data/repository/parentalGuideRepository.js";
 import { skipIntroRepository } from "../../../data/repository/skipIntroRepository.js";
+import {
+  findActiveSkipInterval,
+  mapChaptersToSkipIntervals,
+  skipIntervalAutoSkipCategory
+} from "../../../core/player/skipIntervals.js";
 import { PlayerSettingsStore } from "../../../data/local/playerSettingsStore.js";
 import { StreamBadgeSettingsStore } from "../../../data/local/streamBadgeSettingsStore.js";
 import { matchStreamBadges } from "../../../core/streams/streamBadgeRules.js";
@@ -2409,6 +2414,13 @@ export const PlayerScreen = {
     this.skipIntroRenderedKey = "";
     this.skipIntroSuppressedKey = "";
     this.skipIntroSuppressedUntil = 0;
+    // Chapters live inside the More panel as its own sub-view: the same panel that
+    // opened them shows the list, so nothing new flashes over the video.
+    this.moreChaptersVisible = false;
+    this.chapterPanelIndex = 0;
+    this.chapterMarkersSignature = "";
+    this.chaptersProbeStarted = false;
+    this.chaptersProbeState = "";
     this.lastActionOverlayBottomPx = null;
     this.subtitleSelectionTimer = null;
     this.subtitleSelectionToken = 0;
@@ -2531,6 +2543,7 @@ export const PlayerScreen = {
       this.applySubtitlePresentationSettings();
       void this.fetchParentalGuide();
       void this.fetchSkipIntervals();
+      void this.probePlaybackChapters();
       void this.hydratePauseOverlayMeta();
       void this.loadPlaybackOriginalLanguage(mountToken, playerSettings);
     }
@@ -3031,8 +3044,21 @@ export const PlayerScreen = {
       this.renderSkipIntroButton();
       return;
     }
-    const { imdbId, season, episode } = this.buildPlaybackIdentityContext();
-    if (!imdbId || !season || !episode) {
+    const identity = this.buildPlaybackIdentityContext();
+    const isMovie = identity.itemType === "movie";
+    const durationSeconds = Number(this.getPlaybackDurationSeconds()) || 0;
+    const chapterIntervals = this.getProbeChapterSkipIntervals();
+    const contentId = String(this.params?.itemId || "");
+    const videoId = String(this.params?.videoId || "");
+    // A film needs an id or a local chapter; an episode needs its identity. Chapters
+    // alone still count, and so does an anime id the add-on already published, which
+    // is normal for anime add-ons that never carry an IMDb id.
+    const hasIdentity = isMovie
+      ? Boolean(identity.imdbId || contentId || videoId || chapterIntervals.length)
+      : Boolean(identity.imdbId && identity.season && identity.episode) ||
+        chapterIntervals.length > 0 ||
+        /^(?:mal|anilist|kitsu):\d+/i.test(contentId || videoId);
+    if (!hasIdentity) {
       this.skipIntervals = [];
       this.activeSkipInterval = null;
       this.skipIntervalDismissed = false;
@@ -3046,11 +3072,29 @@ export const PlayerScreen = {
       this.renderSkipIntroButton();
       return;
     }
-    const intervals = await skipIntroRepository.getSkipIntervals(imdbId, season, episode);
+    const intervals = isMovie
+      ? await skipIntroRepository.getMovieSkipIntervals({
+          imdbId: identity.imdbId,
+          contentId,
+          videoId,
+          chapterIntervals,
+          durationSeconds
+        })
+      : await skipIntroRepository.getSkipIntervals(
+          identity.imdbId,
+          identity.season,
+          identity.episode,
+          { contentId, videoId, chapterIntervals, durationSeconds }
+        );
     if (this.skipIntervalsRequestToken !== requestToken) {
       return;
     }
-    this.skipIntervals = Array.isArray(intervals) ? intervals : [];
+    const knownDuration = Number(this.getPlaybackDurationSeconds());
+    this.skipIntervals = (Array.isArray(intervals) ? intervals : []).map((interval) =>
+      knownDuration > 0 && Number.isFinite(knownDuration)
+        ? { ...interval, endTime: Math.min(Number(interval.endTime), knownDuration) }
+        : interval
+    );
     this.skipIntervalDismissed = false;
     this.skipIntroAutoHidden = false;
     this.skipIntroCountdownProgress = 0;
@@ -3059,6 +3103,7 @@ export const PlayerScreen = {
     this.skipIntroSuppressedKey = "";
     this.skipIntroSuppressedUntil = 0;
     this.stopSkipIntroCountdownAnimation();
+    this.renderChapterMarkers();
     this.updateActiveSkipInterval(this.getPlaybackCurrentSeconds());
   },
 
@@ -3070,17 +3115,7 @@ export const PlayerScreen = {
       return;
     }
     const previous = this.activeSkipInterval;
-    let active =
-      (Array.isArray(this.skipIntervals) ? this.skipIntervals : []).find((interval) => {
-        const start = Number(interval?.startTime);
-        const end = Number(interval?.endTime);
-        return (
-          Number.isFinite(start) &&
-          Number.isFinite(end) &&
-          currentTime >= start &&
-          currentTime < end - 0.5
-        );
-      }) || null;
+    let active = findActiveSkipInterval(this.skipIntervals, currentTime);
     const candidateKey = getSkipIntervalKey(active);
     const suppressedKey = String(this.skipIntroSuppressedKey || "");
     const suppressionActive =
@@ -3105,15 +3140,11 @@ export const PlayerScreen = {
     }
     this.activeSkipInterval = active;
     if (previousKey !== nextKey) {
-      const intervalType = String(active?.type || "")
-        .trim()
-        .toLowerCase();
-      const autoSkipType = ["outro", "ed", "mixed-ed"].includes(intervalType)
-        ? "outro"
-        : intervalType === "recap"
-          ? "recap"
-          : "intro";
-      if (active && PlayerSettingsStore.get().autoSkipSegmentTypes?.includes(autoSkipType)) {
+      // The category comes from the shared rule set, so a chapter, IntroDB, AniSkip
+      // or Anime-Skip segment is auto-skipped by the same setting. Post-credits has
+      // no category and is therefore never skipped over.
+      const autoSkipType = skipIntervalAutoSkipCategory(active);
+      if (autoSkipType && PlayerSettingsStore.get().autoSkipSegmentTypes?.includes(autoSkipType)) {
         this.skipActiveInterval();
         return;
       }
@@ -5074,6 +5105,7 @@ export const PlayerScreen = {
                 <div id="playerProgressHover" class="player-progress-hover hidden" aria-hidden="true"></div>
                 <div class="player-progress-track">
                   <div id="playerProgressBuffered" class="player-progress-buffered"></div>
+                  <div id="playerProgressChapters" class="player-progress-chapters" aria-hidden="true"></div>
                   <div id="playerProgressFill" class="player-progress-fill"></div>
                 </div>
               </div>
@@ -5709,7 +5741,7 @@ export const PlayerScreen = {
       const actionTarget = target.closest(
         ".player-control-btn[data-action], [data-player-loading-back], [data-player-pointer-action], [data-player-error-action], " +
           "[data-sources-zone], [data-subtitle-style-action], [data-subtitle-rail], " +
-          "[data-audio-step], [data-audio-column], [data-proposal-subtitle-language], [data-speed-index], [data-episode-action], " +
+          "[data-audio-step], [data-audio-column], [data-proposal-subtitle-language], [data-speed-index], [data-chapter-index], [data-episode-action], " +
           "[data-episode-stream-action], [data-episode-stream-filter-index], " +
           "[data-episode-stream-index], [data-player-download-index], [data-episode-season-index], [data-episode-index], " +
           "[data-player-desktop-action], [data-player-desktop-volume]"
@@ -6570,6 +6602,7 @@ export const PlayerScreen = {
           clock: uiRoot.querySelector("#playerClock"),
           endsAt: uiRoot.querySelector("#playerEndsAt"),
           progressBuffered: uiRoot.querySelector("#playerProgressBuffered"),
+          progressChapters: uiRoot.querySelector("#playerProgressChapters"),
           progressFill: uiRoot.querySelector("#playerProgressFill"),
           controlButtons: uiRoot.querySelector("#playerControlButtons"),
           timeLabel: uiRoot.querySelector("#playerTimeLabel"),
@@ -12481,6 +12514,7 @@ export const PlayerScreen = {
       }
     }
     this.syncSkipIntroButtonProgress();
+    this.renderChapterMarkers();
     this.renderSkipIntroButton();
     this.syncPlayerOverlayLayoutState();
     this.maybeAutoplayNextEpisode();
@@ -17900,6 +17934,171 @@ export const PlayerScreen = {
     this.resetControlsAutoHide();
   },
 
+  /**
+   * Chapters come from the probe of the stream that is playing, not from the add-on.
+   * Only a probed stream has them, so an unprobed Direct title simply has no chapter
+   * button; there is no second request spent only to fill this panel.
+   */
+  getProbeChapters() {
+    const candidate = this.getCurrentStreamCandidate?.();
+    const probe = candidate ? this.getPlayerStreamProbe(candidate) : null;
+    return Array.isArray(probe?.chapters) ? probe.chapters : [];
+  },
+
+  getProbeChapterCount() {
+    return this.getProbeChapters().length;
+  },
+
+  // "known" means the probe that produced these facts already read chapters, so an
+  // empty list is the answer. "legacy" and "missing" still deserve one attempt.
+  getProbeChapterState() {
+    const candidate = this.getCurrentStreamCandidate?.();
+    const probe = candidate ? this.getPlayerStreamProbe(candidate) : null;
+    if (!probe) return "missing";
+    return Array.isArray(probe.chapters) ? "known" : "legacy";
+  },
+
+  formatPlaybackTime(seconds) {
+    return formatTime(seconds);
+  },
+
+  // The chapter under the cursor, for the seek-bar hover label. Position, not title
+  // alone, decides it: a chapter title is only meaningful where the chapter plays.
+  getChapterAtSeconds(seconds) {
+    const time = Number(seconds);
+    const chapters = this.getProbeChapters();
+    if (!Number.isFinite(time) || !chapters.length) return null;
+    const index = chapters.findIndex(
+      (chapter) => time >= Number(chapter.startTime) && time < Number(chapter.endTime)
+    );
+    return index < 0 ? null : { chapter: chapters[index], index };
+  },
+
+  getProbeChapterSkipIntervals() {
+    const chapters = this.getProbeChapters();
+    if (!chapters.length) return [];
+    const identity = this.buildPlaybackIdentityContext();
+    return mapChaptersToSkipIntervals(chapters, {
+      durationSeconds: this.getPlaybackDurationSeconds(),
+      isMovie: identity.itemType === "movie"
+    });
+  },
+
+  openMoreChapters() {
+    this.playbackInfoVisible = false;
+    this.moreActionsVisible = true;
+    this.moreChaptersVisible = true;
+    const chapters = this.getProbeChapters();
+    const position = this.getPlaybackCurrentSeconds();
+    const activeIndex = chapters.findIndex(
+      (chapter) => position >= Number(chapter.startTime) && position < Number(chapter.endTime)
+    );
+    this.chapterPanelIndex = activeIndex >= 0 ? activeIndex : 0;
+    this.setControlsVisible(true, { focus: false });
+    this.renderCompactBrowserMorePanel?.();
+    this.updateModalBackdrop();
+    if (!chapters.length) void this.probePlaybackChapters();
+  },
+
+  closeMoreChapters() {
+    this.moreChaptersVisible = false;
+    this.renderCompactBrowserMorePanel?.();
+  },
+
+  /**
+   * Reads the chapters of the playing stream when the stored facts do not carry
+   * them: cached probe rows written before chapters existed, or a stream the probe
+   * setting skipped. One attempt per playback, and the panel reports the outcome
+   * instead of silently showing an empty list.
+   */
+  async probePlaybackChapters() {
+    if (this.chaptersProbeStarted) return;
+    this.chaptersProbeStarted = true;
+    const candidate = this.getCurrentStreamCandidate?.();
+    if (!candidate || this.getProbeChapters().length) return;
+    if (this.getProbeChapterState() === "known") {
+      this.chaptersProbeState = "none";
+      this.renderCompactBrowserMorePanel?.();
+      return;
+    }
+    if (PROBE_MODE === "off" || !/^https?:\/\//i.test(candidate.url || "")) {
+      this.chaptersProbeState = "unavailable";
+      this.renderCompactBrowserMorePanel?.();
+      return;
+    }
+    this.chaptersProbeState = "probing";
+    this.renderCompactBrowserMorePanel?.();
+    const prober = (this._chapterProber ||= createStreamProber({
+      endpoint: PROBE_ENDPOINT,
+      mode: PROBE_MODE,
+      clientConcurrency: PROBE_CLIENT_CONCURRENCY,
+      timeoutMs: 15000,
+      assess: (facts) => assessPlaybackCapabilities(facts)
+    }));
+    try {
+      const probe = await prober.probe(candidate.url, {
+        reason: "playback-chapters",
+        identity: streamProbeIdentity(candidate),
+        timeoutMs: 15000
+      });
+      if (probe) {
+        (this._playerListProbeResults ||= new Map()).set(playerStreamProbeKey(candidate), probe);
+        this.chaptersProbeState =
+          Array.isArray(probe.chapters) && probe.chapters.length ? "done" : "none";
+      } else {
+        this.chaptersProbeState = "failed";
+      }
+    } catch {
+      this.chaptersProbeState = "failed";
+    }
+    this.renderChapterMarkers();
+    if (this.moreChaptersVisible) this.renderCompactBrowserMorePanel?.();
+  },
+
+  seekToChapter(index) {
+    const chapters = this.getProbeChapters();
+    const chapter = chapters[index];
+    if (!chapter) return;
+    this.chapterPanelIndex = index;
+    this.moreChaptersVisible = false;
+    this.moreActionsVisible = false;
+    this.renderCompactBrowserMorePanel?.();
+    this.updateModalBackdrop();
+    this.seekPlaybackSeconds(Number(chapter.startTime));
+  },
+
+  renderChapterMarkers() {
+    const layer = this.uiRefs?.progressChapters;
+    if (!layer) return;
+    const chapters = this.getProbeChapters();
+    const duration = this.getPlaybackDurationSeconds();
+    if (!chapters.length || !(duration > 0)) {
+      if (layer.childElementCount || this.chapterMarkersSignature) {
+        layer.innerHTML = "";
+        this.chapterMarkersSignature = "";
+      }
+      return;
+    }
+    const signature = `${Math.round(duration)}:${chapters
+      .map((chapter) => Math.round(Number(chapter.startTime) * 1000))
+      .join(",")}`;
+    if (signature === this.chapterMarkersSignature) return;
+    this.chapterMarkersSignature = signature;
+    layer.innerHTML = chapters
+      .filter(
+        (chapter) => Number(chapter.startTime) > 0.5 && Number(chapter.startTime) < duration - 0.5
+      )
+      .map(
+        (chapter) =>
+          `<span class="player-progress-chapter-tick" style="left:${clamp(
+            (Number(chapter.startTime) / duration) * 100,
+            0,
+            100
+          ).toFixed(3)}%" title="${escapeAttribute(chapter.title || "")}"></span>`
+      )
+      .join("");
+  },
+
   applyAudioTrack(index, { automaticFallback = false, rememberSelection = false } = {}) {
     const entries = this.getAudioEntries();
     const selectedEntry = entries[index] || null;
@@ -20621,6 +20820,20 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       return;
     }
 
+    if (action === "chapters") {
+      if (this.moreChaptersVisible) {
+        this.closeMoreChapters();
+      } else {
+        this.openMoreChapters();
+      }
+      return;
+    }
+
+    if (action === "moreChaptersBack") {
+      this.closeMoreChapters();
+      return;
+    }
+
     if (action === "source") {
       if (this.sourcesPanelVisible) {
         this.closeSourcesPanel();
@@ -20713,6 +20926,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     if (action === "backFromMore") {
       this.stickyProgressFocus = false;
       this.moreActionsVisible = false;
+      this.moreChaptersVisible = false;
       this.controlFocusZone = "buttons";
       this.controlFocusIndex = Math.max(
         0,
@@ -20821,6 +21035,12 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     const speedNode = target?.closest?.("[data-speed-index]");
     if (speedNode && this.speedDialogVisible) {
       this.speedDialogIndex = Number(speedNode.dataset.speedIndex || 0);
+      return;
+    }
+
+    const chapterNode = target?.closest?.("[data-chapter-index]");
+    if (chapterNode && this.moreChaptersVisible) {
+      this.chapterPanelIndex = Number(chapterNode.dataset.chapterIndex || 0);
       return;
     }
 
@@ -20941,9 +21161,22 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     if (!point) {
       this.seekThumbnails?.clear();
       if (canvas) canvas.hidden = true;
+      const hiddenChapter = preview.querySelector(".player-progress-hover-chapter");
+      if (hiddenChapter) hiddenChapter.hidden = true;
       return;
     }
     preview.querySelector(".player-progress-hover-time").textContent = formatTime(point.seconds);
+    // The chapter the cursor is over sits above the timestamp, inside the same
+    // preview, so the hover answers "where am I" and "what is this" at once.
+    const chapterLabel = preview.querySelector(".player-progress-hover-chapter");
+    if (chapterLabel) {
+      const found = this.getChapterAtSeconds(point.seconds);
+      const label = found
+        ? found.chapter.title || `${t("player_chapters", {}, "Chapters")} ${found.index + 1}`
+        : "";
+      chapterLabel.textContent = label;
+      chapterLabel.hidden = !label;
+    }
     const inset = Math.min(86, point.width / 2);
     preview.style.left = clamp(point.x, inset, point.width - inset) + "px";
     if (!canvas) return;
@@ -21216,6 +21449,12 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
 
     if (target.closest?.(".player-progress-shell")) {
       return this.seekProgressFromPointer(event, target);
+    }
+
+    const chapterNode = target.closest?.("[data-chapter-index]");
+    if (chapterNode && this.moreChaptersVisible) {
+      this.seekToChapter(Number(chapterNode.dataset.chapterIndex || 0));
+      return true;
     }
 
     const controlButton = target.closest?.(".player-control-btn[data-action]");
