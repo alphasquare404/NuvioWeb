@@ -5057,6 +5057,10 @@ export const PlayerScreen = {
         <div id="playerSkipIntro" class="player-skip-intro hidden"></div>
 
         <div id="playerAspectToast" class="player-aspect-toast hidden" role="status" aria-live="polite"></div>
+        <div id="playerSwipeSeekPreview" class="player-swipe-seek-preview hidden" aria-hidden="true">
+          <canvas width="240" height="135" hidden></canvas>
+          <span class="player-swipe-seek-chapter" hidden></span>
+        </div>
         <div id="playerGestureFeedback" class="player-gesture-feedback hidden" aria-live="polite"></div>
 
         <div id="playerHtmlSubtitles" class="player-html-subtitles hidden" aria-hidden="true"></div>
@@ -5756,6 +5760,16 @@ export const PlayerScreen = {
     this.container.addEventListener("pointerleave", this.boundDesktopPlayerPointerLeaveHandler);
     this.container.addEventListener("pointermove", this.boundDesktopPlayerPointerMoveHandler);
     this.container.addEventListener("pointerdown", this.boundDesktopPlayerPointerDownHandler);
+    this.boundDesktopPlayerSeekPreviewPrewarmHandler = (event) => {
+      if (event.isPrimary === false) return;
+      if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+      this.prewarmSeekThumbnails();
+    };
+    this.container.addEventListener(
+      "pointerdown",
+      this.boundDesktopPlayerSeekPreviewPrewarmHandler,
+      { passive: true }
+    );
     this.container.addEventListener("pointerup", this.boundDesktopPlayerPointerUpHandler);
     this.container.addEventListener("pointercancel", this.boundDesktopPlayerPointerCancelHandler);
     this.container.addEventListener("click", this.boundDesktopPlayerClickHandler);
@@ -5862,6 +5876,10 @@ export const PlayerScreen = {
     this.container.removeEventListener("pointerleave", this.boundDesktopPlayerPointerLeaveHandler);
     this.container.removeEventListener("pointermove", this.boundDesktopPlayerPointerMoveHandler);
     this.container.removeEventListener("pointerdown", this.boundDesktopPlayerPointerDownHandler);
+    this.container.removeEventListener(
+      "pointerdown",
+      this.boundDesktopPlayerSeekPreviewPrewarmHandler
+    );
     this.container.removeEventListener("pointerup", this.boundDesktopPlayerPointerUpHandler);
     this.container.removeEventListener(
       "pointercancel",
@@ -6007,6 +6025,7 @@ export const PlayerScreen = {
     if (!Number.isFinite(duration) || duration <= 0) return false;
     const start = this.getPlaybackCurrentSeconds();
     this.browserSwipeSeek = { start, target: start, duration, timelineStart: timeline.start };
+    this.renderSwipeSeekPreview(start);
     return true;
   },
 
@@ -6029,6 +6048,8 @@ export const PlayerScreen = {
       "center",
       { persistent: true }
     );
+    // A frame and the chapter at the target sit above the toast while the finger moves.
+    this.renderSwipeSeekPreview(state.target);
     this.resetControlsAutoHide();
   },
 
@@ -6062,8 +6083,24 @@ export const PlayerScreen = {
     }
     const previous = this.browserGesturePreviousPlaybackRate;
     this.browserGesturePreviousPlaybackRate = null;
-    if (previous != null) void this.applyPlaybackSpeed(previous);
+    // Hide first: restoring the rate can touch the UI, and a persistent toast must
+    // not stay on screen if that path fails.
     this.hideBrowserPlayerGestureFeedback();
+    if (previous != null) void this.applyPlaybackSpeed(previous);
+  },
+
+  /**
+   * Opens the thumbnail decoder on the first touch, before the gesture has decided
+   * between tap, hold and drag. The swipe preview then has a warm source and can show
+   * a frame during the drag instead of paying the whole decoder startup inside it.
+   */
+  prewarmSeekThumbnails() {
+    const url = PlayerController.currentPlaybackUrl;
+    if (!url || this.seekThumbnailsPrewarmUrl === url) return;
+    this.seekThumbnailsPrewarmUrl = url;
+    const thumbnails = this.getSeekThumbnailSource();
+    if (!thumbnails) return;
+    thumbnails.request(Number(this.getPlaybackCurrentSeconds()) || 0, () => {});
   },
 
   showBrowserPlayerGestureFeedback(label, side = "center", { persistent = false } = {}) {
@@ -6086,6 +6123,7 @@ export const PlayerScreen = {
     this.browserGestureFeedbackTimer = null;
     const feedback = this.uiRefs?.gestureFeedback;
     if (feedback) feedback.classList.add("hidden");
+    this.renderSwipeSeekPreview(0, { visible: false });
   },
 
   getDesktopPlaybackVideo() {
@@ -6582,6 +6620,7 @@ export const PlayerScreen = {
           skipIntro: uiRoot.querySelector("#playerSkipIntro"),
           aspectToast: uiRoot.querySelector("#playerAspectToast"),
           gestureFeedback: uiRoot.querySelector("#playerGestureFeedback"),
+          swipeSeekPreview: uiRoot.querySelector("#playerSwipeSeekPreview"),
           htmlSubtitles: uiRoot.querySelector("#playerHtmlSubtitles"),
           nativeSubtitles: uiRoot.querySelector("#playerNativeSubtitles"),
           seekOverlay: uiRoot.querySelector("#playerSeekOverlay"),
@@ -21141,7 +21180,88 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     content.style.transform = scale < 1 ? "scale(" + scale + ")" : "none";
   },
 
+  /**
+   * One thumbnail pipeline for the playing source, shared by the seek hover and the
+   * swipe preview. Returns null for sources a frame cannot be read from (DASH, HLS
+   * over a blob), which the caller renders as "no thumbnail" rather than a guess.
+   */
+  getSeekThumbnailSource() {
+    const url = PlayerController.currentPlaybackUrl;
+    const mediaType = PlayerController.currentPlaybackMediaSourceType;
+    const urlMimeType = PlayerController.guessMediaMimeType(url);
+    const hls =
+      PlayerController.isLikelyHlsMimeType(mediaType) ||
+      PlayerController.isLikelyHlsMimeType(urlMimeType);
+    if (
+      !url ||
+      !/^(https?:|blob:)/i.test(url) ||
+      (hls && !/^https?:/i.test(url)) ||
+      PlayerController.isLikelyDashMimeType(mediaType) ||
+      PlayerController.isLikelyDashMimeType(urlMimeType)
+    ) {
+      return null;
+    }
+    if (this.seekThumbnailUrl !== url) {
+      this.seekThumbnails?.dispose();
+      this.seekThumbnailUrl = url;
+      this.seekThumbnails = createSeekThumbnails(url, PlayerController.currentPlaybackHeaders, {
+        hls
+      });
+    }
+    return this.seekThumbnails;
+  },
+
+  /**
+   * The swipe preview: a frame and the chapter at the target position, drawn above
+   * the gesture toast. It shares the hover pipeline, so both surfaces show the same
+   * frames and neither creates a second decoder.
+   */
+  renderSwipeSeekPreview(seconds, { visible = true } = {}) {
+    const preview = this.uiRefs?.swipeSeekPreview;
+    if (!preview) return;
+    preview.classList.toggle("hidden", !visible);
+    const canvas = preview.querySelector("canvas");
+    const chapterNode = preview.querySelector(".player-swipe-seek-chapter");
+    if (!visible) {
+      if (canvas) canvas.hidden = true;
+      if (chapterNode) chapterNode.hidden = true;
+      return;
+    }
+    const found = this.getChapterAtSeconds(seconds);
+    const label = found
+      ? found.chapter.title || `${t("player_chapters", {}, "Chapters")} ${found.index + 1}`
+      : "";
+    if (chapterNode) {
+      chapterNode.textContent = label;
+      chapterNode.hidden = !label;
+    }
+    if (!canvas) return;
+    const thumbnails = this.getSeekThumbnailSource();
+    if (!thumbnails) {
+      canvas.hidden = true;
+      return;
+    }
+    if (Math.abs(Number(canvas.dataset.time ?? Infinity) - Number(seconds)) > 1) {
+      canvas.hidden = true;
+    }
+    thumbnails.request(Number(seconds), (frame, time) => {
+      if (!preview.isConnected || preview.classList.contains("hidden")) return;
+      if (!canvas.hidden && canvas.dataset.time === String(time)) return;
+      const context = canvas.getContext("2d");
+      canvas.hidden = !frame || !context;
+      if (!canvas.hidden) {
+        context.drawImage(frame, 0, 0, canvas.width, canvas.height);
+        canvas.dataset.time = String(time);
+      }
+    });
+  },
+
   updateProgressHover(event) {
+    // A swipe-seek owns the thumbnail pipeline while the finger is down. The same
+    // pointermove events also reach this hover path, and without the guard it sees
+    // "not over the seek bar", clears the shared request queue, and the swipe
+    // preview never receives a frame.
+    if (this.browserSwipeSeek) return;
     const preview = this.container?.querySelector("#playerProgressHover");
     if (!preview) {
       this.touchSeekPreviewSeconds = null;
@@ -21159,7 +21279,10 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     this.touchSeekPreviewSeconds = captured?.touch ? (point?.seconds ?? null) : null;
     preview.classList.toggle("hidden", !point);
     if (!point) {
-      this.seekThumbnails?.clear();
+      const swipePreview = this.uiRefs?.swipeSeekPreview;
+      if (!swipePreview || swipePreview.classList.contains("hidden")) {
+        this.seekThumbnails?.clear();
+      }
       if (canvas) canvas.hidden = true;
       const hiddenChapter = preview.querySelector(".player-progress-hover-chapter");
       if (hiddenChapter) hiddenChapter.hidden = true;
@@ -21180,35 +21303,15 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     const inset = Math.min(86, point.width / 2);
     preview.style.left = clamp(point.x, inset, point.width - inset) + "px";
     if (!canvas) return;
-
-    const url = PlayerController.currentPlaybackUrl;
-    const mediaType = PlayerController.currentPlaybackMediaSourceType;
-    const urlMimeType = PlayerController.guessMediaMimeType(url);
-    const hls =
-      PlayerController.isLikelyHlsMimeType(mediaType) ||
-      PlayerController.isLikelyHlsMimeType(urlMimeType);
-    if (
-      !url ||
-      !/^(https?:|blob:)/i.test(url) ||
-      (hls && !/^https?:/i.test(url)) ||
-      PlayerController.isLikelyDashMimeType(mediaType) ||
-      PlayerController.isLikelyDashMimeType(urlMimeType)
-    ) {
+    const thumbnails = this.getSeekThumbnailSource();
+    if (!thumbnails) {
       canvas.hidden = true;
       return;
     }
-    if (this.seekThumbnailUrl !== url) {
-      this.seekThumbnails?.dispose();
-      canvas.hidden = true;
-      this.seekThumbnailUrl = url;
-      this.seekThumbnails = createSeekThumbnails(url, PlayerController.currentPlaybackHeaders, {
-        hls
-      });
-    }
-    if (Math.abs(Number(canvas.dataset.time ?? Infinity) - point.seconds) > 10) {
+    if (Math.abs(Number(canvas.dataset.time ?? Infinity) - point.seconds) > 1) {
       canvas.hidden = true;
     }
-    this.seekThumbnails.request(point.seconds, (frame, time) => {
+    thumbnails.request(point.seconds, (frame, time) => {
       if (!preview.isConnected || preview.classList.contains("hidden")) return;
       if (!canvas.hidden && canvas.dataset.time === String(time)) return;
       const context = canvas.getContext("2d");
@@ -21226,6 +21329,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     this.seekThumbnails?.dispose();
     this.seekThumbnails = null;
     this.seekThumbnailUrl = null;
+    this.seekThumbnailsPrewarmUrl = "";
   },
 
   getProgressPointerPosition(event, shell) {

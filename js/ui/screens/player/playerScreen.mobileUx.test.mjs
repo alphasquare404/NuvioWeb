@@ -310,7 +310,11 @@ test("touch drag seeks once on release while mouse drag seeks during movement", 
   const ctx = {
     container: {
       contains: () => true,
-      addEventListener: (type, handler) => handlers.set(type, handler)
+      addEventListener: (type, handler) => {
+        const list = handlers.get(type) || [];
+        list.push(handler);
+        handlers.set(type, list);
+      }
     },
     getDesktopPlaybackVideo: () => null,
     updateProgressHover: () => {},
@@ -318,6 +322,7 @@ test("touch drag seeks once on release while mouse drag seeks during movement", 
     revealDesktopPlayerControls: () => {},
     clearControlsAutoHide: () => {},
     resetControlsAutoHide: () => {},
+    prewarmSeekThumbnails: () => {},
     seekProgressFromPointer: ({ clientX }) => seeks.push(clientX)
   };
   const bind = method("bindDesktopPlayerPointerBridge()", {
@@ -333,7 +338,9 @@ test("touch drag seeks once on release while mouse drag seeks during movement", 
   }).bindDesktopPlayerPointerBridge;
   bind.call(ctx);
   const send = (type, pointerType, clientX) =>
-    handlers.get(type)({ pointerType, clientX, button: 0, pointerId: 1, target: shell });
+    (handlers.get(type) || []).forEach((handler) =>
+      handler({ pointerType, clientX, button: 0, pointerId: 1, target: shell })
+    );
   send("pointerdown", "touch", 30);
   send("pointermove", "touch", 60);
   assert.deepEqual(seeks, []);
@@ -494,10 +501,12 @@ test("pause cast retains portraits and roles supplied by detail metadata", () =>
 });
 
 test("swipe preview clamps to duration and only release seeks", () => {
+  const previews = [];
   const ctx = {
     getPlaybackDurationSeconds: () => 100,
     getPlaybackCurrentSeconds: () => 30,
     showBrowserPlayerGestureFeedback() {},
+    renderSwipeSeekPreview: (seconds, options) => previews.push({ seconds, options }),
     resetControlsAutoHide() {},
     hideBrowserPlayerGestureFeedback() {},
     seekPlaybackSeconds: (target) => {
@@ -512,8 +521,11 @@ test("swipe preview clamps to duration and only release seeks", () => {
   }).updateBrowserSwipeSeek;
   const end = method("finishBrowserSwipeSeek({ cancelled = false } = {})").finishBrowserSwipeSeek;
   assert.equal(begin.call(ctx), true);
+  // The frame preview starts at the playhead, then follows the drag target.
+  assert.deepEqual(previews.at(-1), { seconds: 30, options: undefined });
   move.call(ctx, { deltaX: 100, width: 100 });
   assert.equal(ctx.browserSwipeSeek.target, 100);
+  assert.deepEqual(previews.at(-1), { seconds: 100, options: undefined });
   assert.equal(ctx.committed, undefined);
   assert.equal(end.call(ctx), true);
   assert.equal(ctx.committed, 100);
@@ -521,8 +533,36 @@ test("swipe preview clamps to duration and only release seeks", () => {
   begin.call(ctx);
   move.call(ctx, { deltaX: -100, width: 100 });
   assert.equal(ctx.browserSwipeSeek.target, 0);
+  assert.deepEqual(previews.at(-1), { seconds: 0, options: undefined });
   end.call(ctx, { cancelled: true });
   assert.equal(ctx.committed, undefined);
+});
+test("an active swipe keeps the shared thumbnail request alive", () => {
+  let cleared = 0;
+  const hoverPreview = {
+    classList: { toggle() {}, contains: () => true },
+    querySelector: () => null
+  };
+  const swipePreview = { classList: { contains: () => false } };
+  const ctx = {
+    browserSwipeSeek: { start: 0, target: 0 },
+    container: { querySelector: () => hoverPreview, contains: () => false },
+    uiRefs: { swipeSeekPreview: swipePreview },
+    seekThumbnails: {
+      clear: () => {
+        cleared += 1;
+      }
+    }
+  };
+  const run = method("updateProgressHover(event)").updateProgressHover;
+  run.call(ctx, { pointerType: "touch", target: { closest: () => null } });
+  // Off the seek bar there is no hover point, but the swipe is still using the
+  // pipeline: its pending frame must not be canceled.
+  assert.equal(cleared, 0);
+  ctx.browserSwipeSeek = null;
+  swipePreview.classList.contains = () => true;
+  run.call(ctx, { pointerType: "touch", target: { closest: () => null } });
+  assert.equal(cleared, 1);
 });
 test("mute displays zero volume while preserving the underlying unmuted volume", () => {
   let muted = true;
