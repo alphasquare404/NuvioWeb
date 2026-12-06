@@ -6823,6 +6823,12 @@ button:focus-visible {
   transition: opacity 200ms ease;
 }
 
+/* A released GIF has no source; hide it explicitly so no browser paints its
+   broken-image placeholder through the fade-out. */
+.home-screen-shell .home-poster-focus-gif[hidden] {
+  display: none;
+}
+
 .home-screen-shell .home-collection-card.is-focus-gif-active .home-poster-focus-gif {
   opacity: 1;
 }

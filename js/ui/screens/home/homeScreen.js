@@ -2683,7 +2683,7 @@ export function createPosterCardMarkup(
           : " is-landscape is-collection-landscape";
     const focusGifOverlay =
       collectionItem.focusGifEnabled && collectionItem.focusGifUrl
-        ? `<img class="home-poster-focus-gif" data-src="${escapeAttribute(capTmdbImageSize(collectionItem.focusGifUrl, "backdrop"))}" alt="" aria-hidden="true" />`
+        ? `<img class="home-poster-focus-gif" data-src="${escapeAttribute(capTmdbImageSize(collectionItem.focusGifUrl, "backdrop"))}" alt="" aria-hidden="true" onerror="this.removeAttribute('src'); this.hidden = true;" />`
         : "";
     const contentMarkup = visualSrc
       ? `<img class="content-poster" ${homeArtworkLoadingAttributes} ${buildLazyImageAttributes(visualSrc, { defer: deferImages })} alt="${escapeAttribute(collectionItem.name || collectionItem.heroTitle || collectionItem.collectionTitle || "collection")}" onerror="this.dataset.artworkState='error';" />`
@@ -6354,10 +6354,14 @@ export const HomeScreen = {
       if (src && !gifNode.getAttribute("src")) {
         gifNode.setAttribute("src", src);
       }
+      if (src) gifNode.hidden = false;
       node.classList.add("is-focus-gif-active");
       return;
     }
     node.classList.remove("is-focus-gif-active");
+    // An <img> without a usable source draws the broken-image placeholder in some
+    // browsers while the opacity transition is still running. Hidden means hidden.
+    gifNode.hidden = true;
     gifNode.removeAttribute("src");
   },
 
@@ -8826,10 +8830,12 @@ export const HomeScreen = {
         if (!card || card.contains(event.relatedTarget)) return;
         // Restore through NuvioWeb's own focus model rather than
         // document.activeElement: spatial focus is tracked by currentFocusedNode
-        // and the .focused class, and the two can diverge.
-        this.syncFocusedCollectionCardState(
-          event.type === "focusout" ? event.relatedTarget : this.getCurrentFocusedNode()
-        );
+        // and the .focused class, and the two can diverge. If that card is the one
+        // the pointer just left, it must not keep animating: its finished GIF frame
+        // stayed over the static cover and read as a broken image.
+        const focused =
+          event.type === "focusout" ? event.relatedTarget : this.getCurrentFocusedNode();
+        this.syncFocusedCollectionCardState(focused === card ? null : focused);
       };
     }
     if (!this.boundHomeWheelHandler) {
