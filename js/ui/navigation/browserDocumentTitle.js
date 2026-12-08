@@ -26,6 +26,7 @@ const ROUTE_TITLES = {
   licensesAttributions: "About",
   debugConsole: "Console Debug",
   trakt: "Tracking",
+  watchParty: "Watch party",
   stream: "Select Stream",
   detail: "Details",
   player: ""

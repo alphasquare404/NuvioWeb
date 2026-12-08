@@ -408,11 +408,21 @@ export const BrowserPlayerPresentationScreen = {
     panel.classList.toggle("hidden", !this.moreActionsVisible);
     if (!this.moreActionsVisible) {
       this.moreChaptersVisible = false;
+      this.partyPanelVisible = false;
+      this.partyDialogVisible = false;
       panel.innerHTML = "";
       return;
     }
     const row = (action, label, value = "", icon = "") =>
       `<button type="button" class="nv-choice player-control-btn" data-action="${action}">${icon ? playerDesignIcon(icon) : ""}<span class="nv-copy">${playerText(label)}</span>${value ? `<span class="nv-value">${playerText(value)}</span>` : ""}</button>`;
+    if (this.partyPanelVisible) {
+      panel.innerHTML =
+        playerPanelHead(t("party_title", "Watch party"), "backFromMore") +
+        `<div class="nv-panel-body player-party-panel">${this.partyPanelMarkup?.() || ""}</div>` +
+        `<button type="button" class="nv-choice nv-subtle-action player-control-btn" data-action="partyPanelBack">${playerDesignIcon("chevron-left")} ${playerText(t("common.back", "Back"))}</button>`;
+      this.renderPartyQr?.(panel);
+      return;
+    }
     if (this.moreChaptersVisible) {
       const chapters = this.getProbeChapters();
       const position = this.getPlaybackCurrentSeconds();
@@ -458,6 +468,7 @@ export const BrowserPlayerPresentationScreen = {
       `<div class="nv-panel-body">
       ${this.getProposalLayout().rotate ? row("rotate", t("player_rotate", "Rotate"), "", "rotate-cw") : ""}
       ${this.getPlaybackSpeedOptions().length > 1 ? row("speed", t("player_playback_speed", "Speed"), this.getPlaybackSpeed() + "×") : ""}
+      ${row("watchParty", t("party_title", "Watch party"))}
       ${this.getProbeChapterCount?.() ? row("chapters", t("player_chapters", "Chapters"), String(this.getProbeChapterCount())) : row("chapters", t("player_chapters", "Chapters"))}
       ${row("aspect", t("player_more_aspect_ratio", "Aspect ratio"), aspect)}
       ${this.isDesktopPictureInPictureSupported() ? row("presentationPip", "Picture-in-Picture", "", "picture-in-picture-2") : ""}

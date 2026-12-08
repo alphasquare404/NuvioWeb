@@ -23,6 +23,8 @@ import { announceBuildUpdate, markBuildUpdateApplied } from "./core/update/build
 import { Platform } from "./platform/index.js";
 import { LocalStore } from "./core/storage/localStore.js";
 import { I18n } from "./i18n/index.js";
+import { maybeOpenPartyJoinPrompt } from "./ui/components/partyJoinPrompt.js";
+import { installPartyEffects } from "./ui/components/partyEffects.js";
 import { resolveExperienceRoute } from "./core/profile/experienceModeRouting.js";
 import { initializeBrowserOfflineDownloadQueue } from "./core/offline/browserOfflineDownloadQueue.js";
 import { installExternalPlaybackReturnCoordinator } from "./ui/components/browserExternalPlaybackHandoff.js";
@@ -327,6 +329,18 @@ async function bootstrapApp() {
   markBootStage("Initializing navigation");
   Router.init();
   PlayerController.init();
+  // Party toasts outside the player and an availability refresh when the app
+  // becomes visible again (Android PartyEffects).
+  installPartyEffects();
+  // A party invite link is a query parameter, so it is handled by the overlay and
+  // not by a route: the prompt can appear before the shell decides where to go.
+  setTimeout(() => {
+    try {
+      maybeOpenPartyJoinPrompt();
+    } catch (error) {
+      console.warn("Watch party invite failed", error);
+    }
+  }, 0);
   if (isDesktopBrowser) {
     void initializeBrowserOfflineDownloadQueue().catch(() => {});
   }

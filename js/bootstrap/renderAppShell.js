@@ -22,6 +22,7 @@ const APP_SHELL = `
     <div id="plugin" class="screen"></div>
     <div id="plugins" class="screen"></div>
     <div id="catalogOrder" class="screen"></div>
+    <div id="watchParty" class="screen"></div>
     <div id="player" class="screen">
       <video id="videoPlayer" autoplay playsinline webkit-playsinline preload="auto"></video>
     </div>

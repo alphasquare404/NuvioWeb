@@ -30,6 +30,7 @@ import { classifyStreamFilename } from "../../../core/streams/streamCompatibilit
 import { autoplayDiscovery } from "../../../core/streams/autoplayDiscovery.js";
 import { selectedPlaybackTask } from "../../../core/player/selectedPlaybackTask.js";
 import { PlayerStartupWatchdog } from "./playerStartupWatchdog.js";
+import { createPlayerPartyMethods } from "./playerParty.js";
 import {
   isTranscodeEnabled,
   prepareMeasuredTranscode,
@@ -2538,6 +2539,7 @@ export const PlayerScreen = {
     this.pauseOverlayMeta = this.buildPauseOverlayMeta();
     if (!this.isExternalFrameMode()) {
       this.bindVideoEvents();
+      this.initPartyController?.();
       this.bindMediaSessionHandlers();
       this.applyAudioAmplification();
       this.applySubtitlePresentationSettings();
@@ -5057,6 +5059,7 @@ export const PlayerScreen = {
         <div id="playerSkipIntro" class="player-skip-intro hidden"></div>
 
         <div id="playerAspectToast" class="player-aspect-toast hidden" role="status" aria-live="polite"></div>
+        <div id="playerPartyPill" class="player-party-pill hidden" role="status" aria-live="polite"></div>
         <div id="playerSwipeSeekPreview" class="player-swipe-seek-preview hidden" aria-hidden="true">
           <canvas width="240" height="135" hidden></canvas>
           <span class="player-swipe-seek-chapter" hidden></span>
@@ -5082,6 +5085,7 @@ export const PlayerScreen = {
         <div id="playerSubtitleDialog" class="player-modal player-subtitle-modal hidden"></div>
         <div id="playerAudioDialog" class="player-modal player-audio-modal hidden"></div>
         <div id="playerSpeedDialog" class="player-modal player-speed-modal hidden"></div>
+        <div id="playerPartyDialog" class="player-modal player-party-modal hidden"></div>
         <div id="playerMobileMorePanel" class="player-mobile-more-panel hidden"></div>
         <div id="playerSourcesPanel" class="player-sources-panel hidden"></div>
 
@@ -5153,6 +5157,7 @@ export const PlayerScreen = {
       this.renderSubtitleDialog();
       this.renderAudioDialog();
       this.renderSpeedDialog();
+      this.renderPartyDialog();
       this.renderSourcesPanel();
       this.renderParentalGuideOverlay();
       this.renderSkipIntroButton();
@@ -5748,7 +5753,7 @@ export const PlayerScreen = {
           "[data-audio-step], [data-audio-column], [data-proposal-subtitle-language], [data-speed-index], [data-chapter-index], [data-episode-action], " +
           "[data-episode-stream-action], [data-episode-stream-filter-index], " +
           "[data-episode-stream-index], [data-player-download-index], [data-episode-season-index], [data-episode-index], " +
-          "[data-player-desktop-action], [data-player-desktop-volume]"
+          "[data-player-desktop-action], [data-player-desktop-volume], [data-party-action]"
       );
       if (actionTarget && this.container.contains(actionTarget)) {
         void this.onPointerActivate(actionTarget, event);
@@ -6633,6 +6638,8 @@ export const PlayerScreen = {
           subtitleDialog: uiRoot.querySelector("#playerSubtitleDialog"),
           audioDialog: uiRoot.querySelector("#playerAudioDialog"),
           speedDialog: uiRoot.querySelector("#playerSpeedDialog"),
+          partyDialog: uiRoot.querySelector("#playerPartyDialog"),
+          partyPill: uiRoot.querySelector("#playerPartyPill"),
           mobileMorePanel: uiRoot.querySelector("#playerMobileMorePanel"),
           sourcesPanel: uiRoot.querySelector("#playerSourcesPanel"),
           controlsOverlay: uiRoot.querySelector("#playerControlsOverlay"),
@@ -10578,6 +10585,7 @@ export const PlayerScreen = {
       this.sourcesPanelVisible ||
       this.episodePanelVisible ||
       this.speedDialogVisible ||
+      this.partyDialogVisible ||
       (Environment.isBrowser() && this.moreActionsVisible);
     if (hasModal && (this.pauseOverlayVisible || this.pauseOverlayTimer))
       this.dismissPauseOverlay();
@@ -10995,9 +11003,19 @@ export const PlayerScreen = {
       [
         "playbackautoplayblocked",
         () => {
-          if (!this.startupReadiness || !this.loadingVisible) return;
-          this.startupReadiness.browserAutoplayRejected = true;
-          this.showClientRemuxPlayAfterAutoplayBlock({ autoplayBlocked: true });
+          if (this.startupReadiness && this.loadingVisible) {
+            this.startupReadiness.browserAutoplayRejected = true;
+            this.showClientRemuxPlayAfterAutoplayBlock({ autoplayBlocked: true });
+            // A party guest that cannot autoplay needs the party's own tap-to-play
+            // affordance too: without it the player stays paused and the host's
+            // resume looks ignored.
+            this.partyOnAutoplayBlocked?.();
+            return;
+          }
+          // Mid-playback block (party resume, tab restored): the video is paused even
+          // though playback was wanted. Let the party controller show the play
+          // affordance and stop publishing a paused state that would move the party.
+          this.partyOnAutoplayBlocked?.();
         }
       ],
       ["error", onError],
@@ -11009,6 +11027,20 @@ export const PlayerScreen = {
       ["loadeddata", onPlayable],
       ["canplay", onPlayable],
       ["seeked", onSeeked],
+      [
+        "play",
+        () => {
+          this.paused = false;
+          this.partyOnPlayStarted?.();
+          this.partyOnLocalEvent?.("play");
+        }
+      ],
+      ["pause", () => this.partyOnLocalEvent?.("pause")],
+      ["seeked", () => this.partyOnLocalEvent?.("seeked")],
+      ["ratechange", () => this.partyOnLocalEvent?.("ratechange")],
+      ["waiting", () => this.partyOnBuffering?.()],
+      ["playing", () => this.partyOnReady?.()],
+      ["canplay", () => this.partyOnReady?.()],
       ["hlstrackschanged", onTrackListChanged],
       ["dashtrackschanged", onTrackListChanged],
       ["audiotrackschanged", onTrackListChanged],
@@ -11163,6 +11195,12 @@ export const PlayerScreen = {
       title: t("sources_title", {}, "Sources")
     });
 
+    base.push({
+      action: "watchParty",
+      icon: "assets/icons/ic_player_party.svg",
+      title: t("party_title", {}, "Watch party")
+    });
+
     if (Array.isArray(uiState.episodesAll) && uiState.episodesAll.length) {
       base.push({
         action: "episodes",
@@ -11244,6 +11282,13 @@ export const PlayerScreen = {
     ].filter(Boolean);
   },
   renderCompactBrowserMorePanel() {
+    // Playback/control updates call this directly (not through renderPartyDialog).
+    // Rebuilding the panel while the chat input is focused dropped the typed draft,
+    // so the web->official chat send went out empty.
+    if (this.partyChatInputFocused?.()) {
+      this.refreshPartyChatList?.();
+      return;
+    }
     this.renderProposalMore();
   },
 
@@ -11478,6 +11523,7 @@ export const PlayerScreen = {
       this.sourcesPanelVisible ||
       this.episodePanelVisible ||
       this.speedDialogVisible ||
+      this.partyDialogVisible ||
       (Environment.isBrowser() && this.moreActionsVisible)
     );
   },
@@ -12164,13 +12210,25 @@ export const PlayerScreen = {
     this.skipIntroSuppressedUntil = 0;
   },
 
-  seekPlaybackSeconds(seconds, { preserveSkipIntroSuppression = false } = {}) {
+  seekPlaybackSeconds(
+    seconds,
+    { preserveSkipIntroSuppression = false, ignorePartyLock = false } = {}
+  ) {
     if (!preserveSkipIntroSuppression) {
       this.clearSkipIntroSeekSuppression();
     }
     const video = PlayerController.video;
     seconds = Number(seconds);
     if (!video || !Number.isFinite(seconds)) return false;
+    // In a watch party a locked member may not move the shared position: the party
+    // rules decide whether the seek is allowed (Android ownSeekTarget). Restores and
+    // party-applied seeks pass ignorePartyLock so they are never blocked.
+    if (!ignorePartyLock && typeof this.partyUserSeekTarget === "function") {
+      const partyTargetMs = this.partyUserSeekTarget(Math.round(seconds * 1000));
+      if (partyTargetMs == null) return false;
+      seconds = Number(partyTargetMs) / 1000;
+      if (!Number.isFinite(seconds)) return false;
+    }
     const timeline = this.getPlaybackTimeline?.();
     if (timeline?.end > timeline.start)
       seconds = clamp(
@@ -12231,6 +12289,9 @@ export const PlayerScreen = {
       return;
     }
     this.pendingPlaybackRestore = null;
+    // A restore seek lands on the position captured before the player was ready; the
+    // party has to re-apply its current position instead of keeping the stale one.
+    this.partyOnPlaybackRestored?.();
     const currentSeconds = this.getPlaybackCurrentSeconds();
     this.startupPlaybackBaselineSeconds = Number.isFinite(currentSeconds) ? currentSeconds : null;
     this.startupPlaybackHasAdvanced = false;
@@ -12304,7 +12365,7 @@ export const PlayerScreen = {
     restore.lastAttemptAt = now;
     restore.attempts = Number(restore.attempts || 0) + 1;
 
-    const didSeek = this.seekPlaybackSeconds(targetSeconds);
+    const didSeek = this.seekPlaybackSeconds(targetSeconds, { ignorePartyLock: true });
     if (!didSeek && restore.attempts >= 8) {
       this.finalizePendingPlaybackRestore(restore);
     }
@@ -12489,6 +12550,7 @@ export const PlayerScreen = {
   },
 
   updateUiTick() {
+    this.partyTick?.();
     if (this.isExternalFrameMode()) {
       return;
     }
@@ -20873,6 +20935,21 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       return;
     }
 
+    if (action === "watchParty") {
+      // Only close when the party view is actually showing: after Back the dialog
+      // flag used to stay true and the row silently closed instead of reopening.
+      if (this.partyDialogVisible && this.partyPanelVisible) this.closePartyDialog();
+      else this.openPartyDialog();
+      return;
+    }
+
+    if (action === "partyPanelBack") {
+      this.partyPanelVisible = false;
+      this.partyDialogVisible = false;
+      this.renderCompactBrowserMorePanel?.();
+      return;
+    }
+
     if (action === "source") {
       if (this.sourcesPanelVisible) {
         this.closeSourcesPanel();
@@ -20951,6 +21028,11 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       this.stickyProgressFocus = false;
       const compactBrowserToolbar = this.isCompactBrowserPlayerToolbar();
       this.moreActionsVisible = compactBrowserToolbar ? !this.moreActionsVisible : true;
+      if (!this.moreActionsVisible) {
+        this.moreChaptersVisible = false;
+        this.partyPanelVisible = false;
+        this.partyDialogVisible = false;
+      }
       this.controlFocusZone = "buttons";
       this.controlFocusIndex = Math.max(
         0,
@@ -20959,6 +21041,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
         )
       );
       this.renderControlButtons();
+      this.updateModalBackdrop?.();
       return;
     }
 
@@ -20966,12 +21049,15 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       this.stickyProgressFocus = false;
       this.moreActionsVisible = false;
       this.moreChaptersVisible = false;
+      this.partyPanelVisible = false;
+      this.partyDialogVisible = false;
       this.controlFocusZone = "buttons";
       this.controlFocusIndex = Math.max(
         0,
         this.getControlDefinitions().findIndex((entry) => entry.action === "more")
       );
       this.renderControlButtons();
+      this.updateModalBackdrop?.();
       return;
     }
 
@@ -21558,6 +21644,13 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     const chapterNode = target.closest?.("[data-chapter-index]");
     if (chapterNode && this.moreChaptersVisible) {
       this.seekToChapter(Number(chapterNode.dataset.chapterIndex || 0));
+      return true;
+    }
+
+    const partyAction = target.closest?.("[data-party-action]");
+    // The status pill's "catch up" lives outside the party dialog.
+    if (partyAction && (this.partyDialogVisible || partyAction.dataset.partyAction === "catchUp")) {
+      void this.handlePartyAction(partyAction.dataset.partyAction, partyAction);
       return true;
     }
 
@@ -22848,8 +22941,14 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
           this.container.querySelector("#episodeSidePanel")?.remove();
         }
       } catch (_) {}
+      this.disposePartyController?.();
       this.uiRefs = null;
       this.lastUiTickState = null;
     }
   }
 };
+
+Object.assign(
+  PlayerScreen,
+  createPlayerPartyMethods({ t, escapeHtml, escapeAttribute, PlayerController })
+);

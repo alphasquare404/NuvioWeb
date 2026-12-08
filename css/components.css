@@ -7418,10 +7418,7 @@ button:focus-visible {
   border-color: rgba(var(--focus-color-rgb), 0.18);
 }
 
-.trakt-route-shell
-  .settings-tracking-panel
-  .settings-trakt-scroll-area
-  > .settings-trakt-card {
+.trakt-route-shell .settings-tracking-panel .settings-trakt-scroll-area > .settings-trakt-card {
   height: auto;
   max-height: none;
   flex: 0 0 auto;
@@ -10274,7 +10271,9 @@ button:focus-visible {
 .media-connections :is(button, summary),
 .autoplay-source-handle,
 .autoplay-source-switch {
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
 }
 
 .media-connections :is(button, input, select, summary):focus-visible {
@@ -10466,7 +10465,9 @@ button:focus-visible {
 
 @media (max-width: 600px) {
   .settings-shell .settings-dialog-backdrop:has(> .settings-autoplay-sources-dialog),
-  .desktop-browser .settings-shell .settings-dialog-backdrop:has(> .settings-autoplay-sources-dialog) {
+  .desktop-browser
+    .settings-shell
+    .settings-dialog-backdrop:has(> .settings-autoplay-sources-dialog) {
     padding: 12px;
   }
 }
@@ -11904,14 +11905,6 @@ button:focus-visible {
   background: #000;
 }
 
-
-
-
-
-
-
-
-
 #playerUiRoot {
   --player-secondary: var(--secondary-color);
   --player-on-secondary: var(--on-secondary);
@@ -12122,14 +12115,13 @@ html[data-card-depth="true"][data-card-depth-cast="true"] .movie-cast-card,
 html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-card {
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, var(--card-depth-edge, 0.28)),
-    inset 0 var(--card-depth-coverage-size, 12px) 28px rgba(255, 255, 255, var(--card-depth-sheen, 0.1));
+    inset 0 var(--card-depth-coverage-size, 12px) 28px
+      rgba(255, 255, 255, var(--card-depth-sheen, 0.1));
 }
 
 .home-classic-focus-gradient .home-screen-main {
   background: linear-gradient(90deg, transparent 52%, rgba(255, 255, 255, 0.045) 100%);
 }
-
-
 
 .player-loading-overlay {
   position: absolute;
@@ -13287,48 +13279,6 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
 .no-flex-gap .player-pause-cast-chip + .player-pause-cast-chip {
   margin-left: 14px;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 .player-skip-intro {
   position: absolute;
@@ -18328,120 +18278,6 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   overflow: hidden;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /* Player episode management mirrors the Android TV 520dp side panel.
    Keep these values in CSS pixels: TV browsers already expose a TV-sized
    viewport, so the previous 2x conversion made the panel and cards oversized. */
@@ -18736,16 +18572,6 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   line-height: 24px;
   text-align: center;
 }
-
-
-
-
-
-
-
-
-
-
 
 .no-flex-gap .home-track > .home-content-card,
 .no-flex-gap .home-modern-row .home-track > .home-content-card {
@@ -19875,120 +19701,6 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   .home-poster-expanded-backdrop {
   transition: opacity 180ms cubic-bezier(0.2, 0, 0, 1) !important;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 .stream-route-card.focused {
   transform: scale(1.005);
@@ -21721,35 +21433,19 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
    rgb(var(--color-rgb) / alpha) can become invalid only after var() is
    resolved; that also discards earlier declarations from the same cascade. */
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 .experience-mode-screen,
 .licenses-screen {
   min-height: 100vh;
   box-sizing: border-box;
   padding: 7vh 8vw;
   color: var(--color-text, #fff);
-  background: radial-gradient(circle at 50% 0%, rgba(var(--accent-rgb, 255, 255, 255), 0.12), transparent 45%), var(--color-background, #090909);
+  background:
+    radial-gradient(
+      circle at 50% 0%,
+      rgba(var(--accent-rgb, 255, 255, 255), 0.12),
+      transparent 45%
+    ),
+    var(--color-background, #090909);
 }
 
 .experience-mode-screen {
@@ -21760,21 +21456,79 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   text-align: center;
 }
 
-.experience-mode-logo { width: min(22vw, 360px); margin-bottom: 4vh; }
-.experience-mode-screen h1, .licenses-screen h1 { font-size: 3rem; margin: 0 0 1rem; }
-.experience-mode-screen > p, .licenses-screen header p { color: var(--color-text-secondary, #aaa); font-size: 1.2rem; max-width: 54rem; }
-.experience-mode-options { display: grid; grid-template-columns: repeat(2, minmax(18rem, 28rem)); gap: 1.4rem; margin-top: 3rem; }
-.experience-mode-options.is-layout { grid-template-columns: repeat(3, minmax(13rem, 20rem)); }
-.experience-mode-card, .license-row { border: 1px solid rgba(255,255,255,.16); border-radius: 1rem; color: inherit; background: rgba(255,255,255,.06); text-align: left; padding: 1.5rem; }
-.experience-mode-card strong, .license-row strong { display: block; font-size: 1.35rem; margin-bottom: .55rem; }
-.experience-mode-card span, .license-row span { color: var(--color-text-secondary, #aaa); line-height: 1.45; }
-.experience-mode-card.focused, .license-row.focused { border-color: var(--color-accent, #fff); transform: scale(1.025); background: rgba(255,255,255,.12); }
-.licenses-screen { overflow-y: auto; }
-.licenses-screen header { max-width: 64rem; margin-bottom: 2rem; }
-.licenses-list { max-width: 72rem; }
-.licenses-list section { margin-bottom: 2rem; }
-.licenses-list h2 { font-size: .95rem; letter-spacing: .12em; color: var(--color-text-secondary, #aaa); }
-.license-row { display: block; width: 100%; margin: .65rem 0; }
+.experience-mode-logo {
+  width: min(22vw, 360px);
+  margin-bottom: 4vh;
+}
+.experience-mode-screen h1,
+.licenses-screen h1 {
+  font-size: 3rem;
+  margin: 0 0 1rem;
+}
+.experience-mode-screen > p,
+.licenses-screen header p {
+  color: var(--color-text-secondary, #aaa);
+  font-size: 1.2rem;
+  max-width: 54rem;
+}
+.experience-mode-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(18rem, 28rem));
+  gap: 1.4rem;
+  margin-top: 3rem;
+}
+.experience-mode-options.is-layout {
+  grid-template-columns: repeat(3, minmax(13rem, 20rem));
+}
+.experience-mode-card,
+.license-row {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 1rem;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.06);
+  text-align: left;
+  padding: 1.5rem;
+}
+.experience-mode-card strong,
+.license-row strong {
+  display: block;
+  font-size: 1.35rem;
+  margin-bottom: 0.55rem;
+}
+.experience-mode-card span,
+.license-row span {
+  color: var(--color-text-secondary, #aaa);
+  line-height: 1.45;
+}
+.experience-mode-card.focused,
+.license-row.focused {
+  border-color: var(--color-accent, #fff);
+  transform: scale(1.025);
+  background: rgba(255, 255, 255, 0.12);
+}
+.licenses-screen {
+  overflow-y: auto;
+}
+.licenses-screen header {
+  max-width: 64rem;
+  margin-bottom: 2rem;
+}
+.licenses-list {
+  max-width: 72rem;
+}
+.licenses-list section {
+  margin-bottom: 2rem;
+}
+.licenses-list h2 {
+  font-size: 0.95rem;
+  letter-spacing: 0.12em;
+  color: var(--color-text-secondary, #aaa);
+}
+.license-row {
+  display: block;
+  width: 100%;
+  margin: 0.65rem 0;
+}
 /* Compact external-player return dialogs must also be styled in installed PWAs,
    where the desktop-browser selector is intentionally absent. */
 .desktop-external-player-dialog {
@@ -21921,12 +21675,14 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
     outline-offset: 1px;
   }
 
-  .nuvio-dialog-actions.desktop-external-player-manual-actions .nuvio-dialog-button:last-child:nth-child(3) {
+  .nuvio-dialog-actions.desktop-external-player-manual-actions
+    .nuvio-dialog-button:last-child:nth-child(3) {
     grid-column: 1 / -1;
     width: 100%;
   }
 
-  .nuvio-dialog-actions.desktop-external-player-manual-actions .desktop-external-player-manual-keep {
+  .nuvio-dialog-actions.desktop-external-player-manual-actions
+    .desktop-external-player-manual-keep {
     grid-column: 1;
   }
 
@@ -21950,7 +21706,8 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
     gap: 8px;
   }
 
-  .nuvio-dialog-actions.desktop-external-player-manual-actions .nuvio-dialog-button:last-child:nth-child(3) {
+  .nuvio-dialog-actions.desktop-external-player-manual-actions
+    .nuvio-dialog-button:last-child:nth-child(3) {
     width: 100%;
   }
 }
@@ -21972,7 +21729,9 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
   opacity: 0;
   transform: scale(0.98);
-  transition: opacity 110ms ease, transform 110ms ease;
+  transition:
+    opacity 110ms ease,
+    transform 110ms ease;
 }
 .nuvio-context-menu.is-open {
   opacity: 1;
@@ -22307,7 +22066,6 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   outline-offset: 2px;
 }
 
-
 .unified-startup-overlay.player-loading-overlay {
   position: fixed;
   z-index: 2000;
@@ -22370,7 +22128,11 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   cursor: pointer;
   pointer-events: auto;
 }
-.startup-loading-back .player-desktop-back-icon { display: block; width: 24px; height: 24px; }
+.startup-loading-back .player-desktop-back-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
 .startup-loading-back:focus-visible {
   outline: 3px solid white;
 }
@@ -22408,21 +22170,54 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
 }
 
 /* Filename estimates share the badge row and always precede imported/size badges. */
-.filename-playback-badge { display: inline-flex; align-items: center; padding: .25em .55em; border: 1px solid currentColor; border-radius: .4em; font-size: .75em; line-height: 1.2; white-space: nowrap; }
-.filename-playback-badge.tone-green { color: #73df9c; background: #102e20; }
-.filename-playback-badge.tone-blue { color: #0867ea; }
-.filename-playback-badge.tone-orange { color: #ffb46b; background: #382413; }
-.filename-playback-badge.tone-purple { color: #be9aff; background: #2c2040; }
-.filename-playback-badge.tone-red { color: #ff9999; background: #351c1c; }
-.filename-playback-badge.tone-neutral { color: #c1c7d0; background: #24272c; }
-.filename-playback-badge.has-artwork { padding: 0; border: 0; background: transparent; }
-.filename-playback-badge.has-artwork img { display: block; width: auto; height: 30px; }
+.filename-playback-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25em 0.55em;
+  border: 1px solid currentColor;
+  border-radius: 0.4em;
+  font-size: 0.75em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.filename-playback-badge.tone-green {
+  color: #73df9c;
+  background: #102e20;
+}
+.filename-playback-badge.tone-blue {
+  color: #0867ea;
+}
+.filename-playback-badge.tone-orange {
+  color: #ffb46b;
+  background: #382413;
+}
+.filename-playback-badge.tone-purple {
+  color: #be9aff;
+  background: #2c2040;
+}
+.filename-playback-badge.tone-red {
+  color: #ff9999;
+  background: #351c1c;
+}
+.filename-playback-badge.tone-neutral {
+  color: #c1c7d0;
+  background: #24272c;
+}
+.filename-playback-badge.has-artwork {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.filename-playback-badge.has-artwork img {
+  display: block;
+  width: auto;
+  height: 30px;
+}
 .settings-single-choice-subtitle {
   display: block;
   font-weight: 400;
-  opacity: .75;
+  opacity: 0.75;
 }
-
 
 /* The loading canvas follows the requested player orientation from its first paint. */
 .unified-startup-overlay.browser-player-rotated {
@@ -22434,10 +22229,1961 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   transform-origin: 0 0;
   transform: rotate(var(--player-canvas-rotation));
 }
-.unified-startup-overlay .player-loading-center { width: 80%; max-width: 900px; }
-.unified-startup-overlay .player-loading-identity { opacity: 1; animation: none; }
-.unified-startup-overlay .player-loading-logo { max-width: 100%; max-height: min(24vh, 170px); }
-.unified-startup-overlay[data-player-orientation] .player-loading-logo { max-height: min(calc(var(--player-canvas-height) * .24), 170px); }
-.unified-startup-overlay .player-loading-title { max-width: 100%; font-size: clamp(22px, 3vw, 44px); }
-.unified-startup-overlay .player-loading-status { margin-top: 16px; font-size: clamp(13px, 1.2vw, 18px); }
-.unified-startup-overlay .player-loading-detail { margin-top: 8px; color: rgba(255,255,255,.7); font-size: clamp(12px, 1vw, 15px); }
+.unified-startup-overlay .player-loading-center {
+  width: 80%;
+  max-width: 900px;
+}
+.unified-startup-overlay .player-loading-identity {
+  opacity: 1;
+  animation: none;
+}
+.unified-startup-overlay .player-loading-logo {
+  max-width: 100%;
+  max-height: min(24vh, 170px);
+}
+.unified-startup-overlay[data-player-orientation] .player-loading-logo {
+  max-height: min(calc(var(--player-canvas-height) * 0.24), 170px);
+}
+.unified-startup-overlay .player-loading-title {
+  max-width: 100%;
+  font-size: clamp(22px, 3vw, 44px);
+}
+.unified-startup-overlay .player-loading-status {
+  margin-top: 16px;
+  font-size: clamp(13px, 1.2vw, 18px);
+}
+.unified-startup-overlay .player-loading-detail {
+  margin-top: 8px;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: clamp(12px, 1vw, 15px);
+}
+
+/* Watch party panel in the player. The modal uses the player dialog palette so it
+   reads as part of the controls, not a separate screen. */
+.player-party-modal {
+  left: 50%;
+  top: 50%;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  transform: translate(-50%, -50%);
+  padding: 20px;
+  background: var(--player-background-elevated);
+  color: #fff;
+}
+
+.player-party-modal .player-dialog-title {
+  font-size: 22px;
+  padding-right: 32px;
+}
+
+.player-party-modal .player-dialog-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.player-party-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.player-party-message,
+.player-party-hint {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.player-party-message {
+  color: #ffb4ab;
+}
+
+.player-party-primary,
+.player-party-secondary,
+.player-party-toggle,
+.player-party-danger,
+.player-party-remove {
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 13px;
+}
+
+.player-party-primary {
+  background: var(--player-secondary, #e50914);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.player-party-danger {
+  border-color: rgba(255, 120, 110, 0.45);
+  background: rgba(255, 120, 110, 0.14);
+}
+
+.player-party-join {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.player-party-code-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-size: 16px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.player-party-code-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.player-party-code {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.player-party-seats {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+}
+
+.player-party-qr {
+  width: 148px;
+  height: 148px;
+  margin: 2px auto;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.player-party-members {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.player-party-member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+}
+
+.player-party-member-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-party-member-status {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 11px;
+}
+
+.player-party-remove {
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.player-party-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.player-party-shared {
+  color: #9fd8a2;
+  font-size: 12px;
+}
+
+.player-party-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+/* Watch party invite prompt: standalone overlay so a scanned QR works on load. */
+.party-join-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.party-join-card {
+  width: min(380px, 100%);
+  padding: 22px;
+  border-radius: 14px;
+  background: #14161c;
+  color: #fff;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+
+.party-join-card h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+
+.party-join-description {
+  margin: 0 0 12px;
+  color: rgba(255, 255, 255, 0.68);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.party-join-code {
+  margin: 0 0 12px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-align: center;
+}
+
+.party-join-preview {
+  margin: 0 0 10px;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.party-join-error {
+  margin: 0 0 10px;
+  color: #ffb4ab;
+  font-size: 12px;
+}
+
+.party-join-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.party-join-button {
+  flex: 1;
+  min-height: 38px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--secondary-color, #e50914);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.party-join-button.is-secondary {
+  background: rgba(255, 255, 255, 0.1);
+}
+.party-join-input {
+  width: 100%;
+  height: 44px;
+  margin: 0 0 12px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-size: 18px;
+  letter-spacing: 0.16em;
+  text-align: center;
+  text-transform: uppercase;
+}
+/* Watch party panel layout: one clear action per row, code card first. */
+.player-party-panel {
+  margin-top: 0;
+  gap: 12px;
+}
+
+.player-party-code-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.player-party-code-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.player-party-code-label {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.player-party-code {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+}
+
+.player-party-btn {
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.player-party-btn.is-primary {
+  background: var(--player-secondary, #e50914);
+  border-color: transparent;
+}
+
+.player-party-btn.is-secondary {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.player-party-btn.is-danger {
+  background: rgba(255, 110, 100, 0.16);
+  border-color: rgba(255, 110, 100, 0.5);
+}
+
+.player-party-btn.is-block {
+  width: 100%;
+}
+
+.player-party-actions.is-stacked {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.player-party-qr-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.player-party-qr-wrap .player-party-qr {
+  width: 168px;
+  height: 168px;
+  margin: 0;
+}
+
+.player-party-hint-sub {
+  opacity: 0.65;
+}
+
+.player-party-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.player-party-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.player-party-setting-label {
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.player-party-switch {
+  min-width: 54px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.player-party-switch.is-on {
+  background: var(--player-secondary, #e50914);
+  border-color: transparent;
+}
+
+.player-party-shared-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(120, 200, 140, 0.12);
+}
+
+.player-party-shared-text {
+  font-size: 12px;
+  color: #c9f3cf;
+}
+
+.player-party-section-title {
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+}
+/* Watch party status pill over the player (Android PartyStatusPill). */
+.player-party-pill {
+  position: absolute;
+  left: 16px;
+  bottom: 96px;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.68);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  font-size: 13px;
+  pointer-events: auto;
+}
+
+.player-party-pill.hidden {
+  display: none;
+}
+
+.player-party-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-party-pill-action {
+  min-height: 26px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Watch party route: join, overview, members and host settings. */
+.party-screen {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 24px;
+  gap: 16px;
+  overflow: hidden;
+}
+
+.party-screen-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+
+.party-screen-header h1 {
+  font-size: 24px;
+  margin: 0;
+}
+
+.party-screen-back {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border-color);
+  background: var(--bg-elevated);
+  color: var(--text-color);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.party-screen-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  padding-bottom: 24px;
+}
+
+.party-screen-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-elevated);
+}
+
+.party-screen-card h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.party-screen-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.party-screen-alert {
+  margin: 0;
+  color: var(--error-color);
+  font-size: 13px;
+}
+
+.party-screen-media {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+}
+
+.party-screen-poster {
+  flex: none;
+  width: 64px;
+  height: 96px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.party-screen-media-copy {
+  min-width: 0;
+}
+
+.party-screen-media-copy h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.party-screen-sub {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.party-screen-code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.party-join-button.is-danger {
+  background: rgba(255, 110, 100, 0.18);
+  border-color: rgba(255, 110, 100, 0.5);
+}
+
+.player-party-setting-label small {
+  display: block;
+  margin-top: 2px;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* App-wide party toast (partyEffects). */
+.party-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 4000;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.84);
+  color: #fff;
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 12px);
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
+}
+
+.party-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Watch party code card: the code stays readable and the two actions stay aligned
+   (desktop showed the code, Copy code and Copy link squeezed into one row). */
+.player-party-code-card {
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+
+.player-party-code-block {
+  flex: 1 1 140px;
+}
+
+.party-screen-code-actions {
+  margin-left: auto;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+
+.party-screen-code-actions .player-party-btn {
+  flex: none;
+}
+
+@media (max-width: 460px) {
+  .party-screen-code-actions {
+    width: 100%;
+    margin-left: 0;
+    justify-content: stretch;
+  }
+
+  .party-screen-code-actions .player-party-btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* Watch party chat: route card and the compact player-panel variant. */
+.party-chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 8px 0;
+  padding-right: 2px;
+}
+
+.party-chat-list.is-compact {
+  max-height: 140px;
+}
+
+.party-chat-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.party-chat-row.is-mine {
+  background: rgba(74, 222, 128, 0.12);
+}
+
+.party-chat-row.is-failed {
+  border: 1px solid rgba(248, 113, 113, 0.5);
+}
+
+.party-chat-name {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.8;
+}
+
+.party-chat-body {
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.party-chat-pending {
+  opacity: 0.55;
+}
+
+.party-chat-retry {
+  margin-left: auto;
+  border: 0;
+  border-radius: 8px;
+  padding: 4px 8px;
+  background: rgba(248, 113, 113, 0.18);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.party-chat-empty {
+  margin: 6px 0;
+  font-size: 12px;
+  opacity: 0.6;
+}
+
+.party-chat-compose {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.party-chat-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+}
+
+.party-chat-input:focus {
+  outline: 2px solid var(--nv-accent, #4ade80);
+  outline-offset: 1px;
+}
+
+.player-party-panel .party-chat-list {
+  max-height: 130px;
+}
+.party-chat-failed {
+  font-size: 12px;
+  color: #fca5a5;
+}
+
+/* Watch party panel refresh: single invite card, card-less members, Settings-style
+   toggles and a dedicated Chat tab. */
+.player-party-panel.is-tabbed {
+  gap: 10px;
+}
+
+.player-party-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 2px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.player-party-tab {
+  flex: 1;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.player-party-tab.is-active {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+.player-party-tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.player-party-tabpanel.is-hidden {
+  display: none;
+}
+
+.player-party-invite-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  text-align: center;
+}
+
+.player-party-invite-card .player-party-qr {
+  width: 168px;
+  height: 168px;
+  margin: 0;
+}
+
+.player-party-invite-card .player-party-code-block {
+  align-items: center;
+}
+
+.player-party-invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.player-party-members {
+  gap: 0;
+}
+
+.player-party-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 2px;
+  border-radius: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: none;
+  font-size: 13px;
+}
+
+.player-party-member:last-child {
+  border-bottom: 0;
+}
+
+.player-party-avatar {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  object-fit: cover;
+}
+
+.player-party-avatar.is-host {
+  background: var(--player-secondary, #e50914);
+}
+
+.player-party-member-who {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.player-party-member-tag {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--player-secondary, #e50914);
+}
+
+.player-party-member-who .player-party-member-name {
+  flex: 0 0 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-party-member-you {
+  color: rgba(255, 255, 255, 0.62);
+  font-weight: 500;
+}
+
+.player-party-member-status {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.player-party-settings {
+  gap: 0;
+}
+
+.player-party-settings .player-party-setting {
+  width: 100%;
+  padding: 10px 2px;
+  border-radius: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.player-party-settings .settings-toggle-pill {
+  width: 46px;
+  height: 26px;
+  padding: 3px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.player-party-settings .settings-toggle-pill.is-checked {
+  background: var(--player-secondary, #e50914);
+}
+
+.player-party-settings .settings-toggle-thumb {
+  width: 20px;
+  height: 20px;
+}
+
+.player-party-tabpanel.is-chat .party-chat-list.is-scrollable {
+  max-height: min(46vh, 360px);
+  margin: 0;
+  overflow-y: auto;
+}
+
+.party-chat-send.is-icon {
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.party-chat-send.is-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Panel layout fixes: keep the invite card content tight, pin the chat composer
+   to the bottom of the tab, and render messages as bubbles. */
+.player-party-invite-card > * {
+  flex: 0 0 auto;
+}
+
+.nv-panel-body.player-party-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+}
+
+.player-party-panel.is-tabbed {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.player-party-tabpanel.is-party {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.player-party-tabpanel.is-party > * + * {
+  margin-top: 10px;
+}
+
+.player-party-invite-card {
+  flex: 0 0 auto;
+}
+
+.player-party-tabpanel.is-chat {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.player-party-tabpanel.is-chat .party-chat-list.is-scrollable {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+}
+
+.player-party-tabpanel.is-chat .party-chat-compose {
+  flex: 0 0 auto;
+}
+
+.player-party-panel .party-chat-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.player-party-panel .party-chat-row.is-mine {
+  align-items: flex-end;
+  background: none;
+}
+
+.player-party-panel .party-chat-body {
+  max-width: 85%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.player-party-panel .party-chat-row.is-mine .party-chat-body {
+  background: rgba(74, 222, 128, 0.14);
+}
+
+.player-party-panel .party-chat-name {
+  padding: 0 2px;
+}
+
+/* The two host settings toggle rows are click targets, not focusable controls:
+   no hover/focus highlight, the pill carries the state. */
+.player-party-settings .player-party-setting,
+.player-party-settings .player-party-setting:hover,
+.player-party-settings .player-party-setting:focus,
+.player-party-settings .player-party-setting:focus-visible {
+  background: none;
+  outline: none;
+  box-shadow: none;
+}
+
+/* Must outrank the tab-panel display rules above: only the active tab renders. */
+.player-party-panel .player-party-tabpanel.is-hidden {
+  display: none;
+}
+
+/* Watch party route (Settings → Watch party): Library-style tabs, party grid,
+   join form with six code slots, and a full-height chat tab. */
+.party-screen-status {
+  margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.party-screen-status.is-active {
+  background: rgba(74, 222, 128, 0.14);
+  color: #86efac;
+}
+
+.party-screen-tabs {
+  display: inline-flex;
+  width: fit-content;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.14));
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.party-screen-tab {
+  min-height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary, rgba(255, 255, 255, 0.65));
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.party-screen-tab.is-active {
+  background: rgb(var(--secondary-color-rgb, 229 9 20) / 0.35);
+  color: var(--text-color, #fff);
+}
+
+.party-screen-tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.party-screen-tabpanel.is-hidden {
+  display: none;
+}
+
+.party-screen-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.party-screen-grid > .party-screen-media,
+.party-screen-grid > .party-screen-members-card,
+.party-screen-grid > .party-screen-settings-card {
+  grid-column: 1;
+}
+
+.party-screen-grid > .party-screen-invite,
+.party-screen-grid > .party-screen-shared,
+.party-screen-grid > .party-screen-actions-card {
+  grid-column: 2;
+}
+
+.party-screen-invite {
+  align-items: center;
+  text-align: center;
+}
+
+.party-screen-qr {
+  width: 168px;
+  height: 168px;
+  border-radius: 10px;
+  background: #fff;
+  padding: 6px;
+}
+
+.party-screen-invite-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.party-screen-join {
+  align-items: center;
+  text-align: center;
+  max-width: 480px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.party-code-slots {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.party-code-slot {
+  width: 44px;
+  height: 52px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.16));
+  border-bottom: 2px solid var(--text-secondary, #9aa3b2);
+  background: var(--bg-elevated, #1a1a1d);
+  color: var(--text-color, #fff);
+  text-align: center;
+  font-size: 22px;
+  font-weight: 800;
+  text-transform: uppercase;
+  outline: none;
+}
+
+.party-code-slot:focus {
+  border-color: var(--secondary-color, #e50914);
+}
+
+.party-screen-join-button {
+  min-height: 44px;
+  width: min(240px, 100%);
+}
+
+.party-screen-chat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 300px;
+  height: min(56vh, 520px);
+}
+
+.party-screen-chat-card .party-chat-list {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+}
+
+.party-screen-chat-card .party-chat-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.party-screen-chat-card .party-chat-row.is-mine {
+  align-items: flex-end;
+  background: none;
+}
+
+.party-screen-chat-card .party-chat-body {
+  max-width: 85%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.party-screen-chat-card .party-chat-row.is-mine .party-chat-body {
+  background: rgba(74, 222, 128, 0.14);
+}
+
+@media (max-width: 860px) {
+  .party-screen-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .party-screen-grid > .party-screen-media,
+  .party-screen-grid > .party-screen-members-card,
+  .party-screen-grid > .party-screen-settings-card,
+  .party-screen-grid > .party-screen-invite,
+  .party-screen-grid > .party-screen-shared,
+  .party-screen-grid > .party-screen-actions-card {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Watch party settings section (inside the Settings content column). */
+.settings-content-header .settings-subtitle:empty {
+  display: none;
+}
+
+.settings-party-join {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(10px, 1.6vh, 18px);
+  width: 100%;
+  max-width: min(720px, 100%);
+  margin: clamp(18px, 4vh, 48px) auto 0;
+  padding: 0 clamp(12px, 3vw, 24px);
+  text-align: center;
+}
+
+.settings-party-join-avatars {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 1vw, 14px);
+  margin-bottom: clamp(2px, 0.6vh, 8px);
+}
+
+.settings-party-join-avatar {
+  width: clamp(56px, 6vw, 88px);
+  height: clamp(56px, 6vw, 88px);
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: clamp(20px, 2.6vw, 32px);
+  font-weight: 800;
+  overflow: hidden;
+  object-fit: cover;
+}
+
+.settings-party-join-avatar.is-empty {
+  background: transparent;
+  border: 2px dashed var(--text-secondary);
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.settings-party-join-avatar.is-initial {
+  background: var(--secondary-color, #e50914);
+}
+
+.settings-party-join-title {
+  margin: 0;
+  font-size: clamp(24px, 2.6vw, 34px);
+  font-weight: 700;
+}
+
+.settings-party-join-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: clamp(14px, 1.3vw, 17px);
+  line-height: 1.45;
+}
+
+.settings-party-join-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: clamp(12px, 1.05vw, 14px);
+  line-height: 1.5;
+}
+
+.settings-party-join-button {
+  width: 100%;
+  max-width: min(640px, 100%);
+  min-height: clamp(48px, 5.6vh, 64px);
+  margin-top: clamp(2px, 0.8vh, 10px);
+  border: 0;
+  border-radius: clamp(12px, 1.2vw, 16px);
+  background: var(--secondary-color, #e50914);
+  color: #fff;
+  font-size: clamp(15px, 1.3vw, 18px);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.settings-party-code-slots {
+  display: flex;
+  gap: clamp(8px, 1.4vw, 22px);
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: clamp(4px, 1vh, 12px) 0 clamp(2px, 0.5vh, 6px);
+}
+
+.settings-party-code-slot {
+  width: clamp(44px, 5vw, 72px);
+  height: clamp(46px, 5.4vh, 64px);
+  border: 0;
+  border-bottom: 2px solid var(--text-secondary);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-color, #fff);
+  text-align: center;
+  font-size: clamp(24px, 2.6vw, 34px);
+  font-weight: 700;
+  text-transform: uppercase;
+  outline: none;
+}
+
+.settings-party-code-slot:focus {
+  border-bottom-color: var(--secondary-color, #e50914);
+}
+
+.settings-party-button {
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.18));
+  background: var(--card-bg, #202124);
+  color: var(--text-color, #fff);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings-party-button.is-primary {
+  border-color: transparent;
+  background: var(--secondary-color, #e50914);
+  color: #fff;
+}
+
+.settings-party-button.is-danger {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(248, 113, 113, 0.08);
+  color: #fca5a5;
+}
+
+.settings-party-action-button {
+  width: 100%;
+  min-height: 46px;
+}
+
+.settings-party-actions-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-party-alert {
+  margin: 0;
+  color: var(--error-color, #ffb4ab);
+  font-size: 12px;
+}
+
+.settings-party-tabs {
+  display: inline-flex;
+  width: fit-content;
+  align-self: flex-start;
+  gap: 2px;
+  margin: 12px 0;
+  padding: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.settings-party-tab {
+  min-height: 32px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary, rgba(255, 255, 255, 0.65));
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings-party-tab.is-active {
+  background: rgb(var(--secondary-color-rgb, 229 9 20) / 0.35);
+  color: var(--text-color, #fff);
+}
+
+.settings-party-panel.is-hidden {
+  display: none;
+}
+
+.settings-party-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.settings-party-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.settings-party-grid .settings-group-card {
+  min-width: 0;
+}
+
+.settings-party-media {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.settings-party-media-card {
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    filter 120ms ease;
+}
+
+.settings-party-media-card:hover,
+.settings-party-media-card.focused {
+  border-color: rgb(var(--secondary-color-rgb, 229 9 20) / 0.5);
+  filter: brightness(1.12);
+}
+
+.settings-party-poster {
+  width: 64px;
+  height: 96px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex: none;
+}
+
+.settings-party-media-copy {
+  min-width: 0;
+}
+
+.settings-party-media-copy h2 {
+  margin: 0 0 2px;
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-party-media-logo {
+  display: block;
+  max-width: 260px;
+  max-height: 44px;
+  object-fit: contain;
+}
+
+.settings-party-media-episode {
+  margin: 0 0 2px;
+  color: var(--text-color, #fff);
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.settings-party-media-copy .settings-party-media-episode {
+  margin: 0 0 2px;
+  color: var(--text-color, #fff);
+}
+
+.settings-party-media-synopsis {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 6px 0 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.settings-party-media-copy .settings-party-media-synopsis {
+  margin: 6px 0 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.settings-party-members-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.settings-party-members-head h2 {
+  margin: 0;
+}
+
+.settings-party-seats {
+  color: var(--text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.settings-party-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--secondary-color, #e50914);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.settings-party-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.settings-party-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.settings-party-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: rgb(var(--secondary-color-rgb, 229 9 20));
+}
+
+.settings-party-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+
+.settings-party-media-copy p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.settings-party-invite {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.settings-party-qr {
+  width: 168px;
+  height: 168px;
+  border-radius: 10px;
+  background: #fff;
+  padding: 6px;
+}
+
+.settings-party-code-label {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.settings-party-code {
+  font-family: var(--ui-mono, ui-monospace, monospace);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.settings-party-invite-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.settings-party-members {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-party-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
+}
+
+.settings-party-member:last-child {
+  border-bottom: 0;
+}
+
+.settings-party-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  object-fit: cover;
+}
+
+.settings-party-avatar.is-host {
+  background: var(--secondary-color, #e50914);
+}
+
+.settings-party-member-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-party-member-tag {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--secondary-color, #e50914);
+}
+
+.settings-party-member-name {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-party-member-you {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.settings-party-member-status {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.settings-party-remove {
+  border: 0;
+  background: none;
+  color: #fca5a5;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 6px;
+}
+
+.settings-party-chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 340px;
+  overflow-y: auto;
+  margin: 8px 0;
+}
+
+.settings-party-chat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: min(56vh, 520px);
+  min-height: 320px;
+}
+
+.settings-party-chat-card .settings-party-chat-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  overflow-y: auto;
+}
+
+.settings-party-chat-card .settings-party-chat-list > :first-child {
+  margin-top: auto;
+}
+
+.settings-party-chat-card .settings-party-chat-list > * {
+  flex: 0 0 auto;
+}
+
+.settings-party-chat-group {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.settings-party-chat-group.is-mine {
+  justify-content: flex-end;
+}
+
+.settings-party-chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 78%;
+  min-width: 0;
+  align-items: flex-start;
+}
+
+.settings-party-chat-messages.is-mine {
+  align-items: flex-end;
+}
+
+.settings-party-chat-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.settings-party-chat-row.is-continuation {
+  margin-top: -4px;
+}
+
+.settings-party-chat-spacer {
+  width: 28px;
+  flex: none;
+}
+
+.settings-party-chat-row.is-mine {
+  justify-content: flex-end;
+}
+
+.settings-party-chat-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  object-fit: cover;
+}
+
+.settings-party-chat-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 78%;
+  min-width: 0;
+  align-items: flex-start;
+}
+
+.settings-party-chat-row.is-mine .settings-party-chat-stack {
+  align-items: flex-end;
+}
+
+.settings-party-chat-name {
+  padding: 0 2px;
+  color: var(--text-color, #fff);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.settings-party-chat-bubble {
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-color, #fff);
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.settings-party-chat-row.is-mine .settings-party-chat-bubble {
+  background: rgba(74, 222, 128, 0.22);
+}
+
+.settings-party-chat-time {
+  margin: 2px 0;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+
+.settings-party-chat-empty {
+  margin: auto;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.settings-party-chat-card .settings-party-compose {
+  flex: none;
+}
+
+.settings-party-chat-list .party-chat-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.settings-party-chat-list .party-chat-row.is-mine {
+  align-items: flex-end;
+  background: none;
+}
+
+.settings-party-chat-list .party-chat-body {
+  max-width: 85%;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.settings-party-chat-list .party-chat-row.is-mine .party-chat-body {
+  background: rgba(74, 222, 128, 0.14);
+}
+
+.settings-party-compose {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-party-chat-input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.16));
+  background: var(--card-bg, #202124);
+  color: var(--text-color, #fff);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.settings-party-send {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--secondary-color, #e50914);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+}
+
+@media (max-width: 900px) {
+  .settings-party-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-party-tabs {
+    display: flex;
+    width: 100%;
+    align-self: stretch;
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--border-color, rgba(255, 255, 255, 0.14));
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  .settings-party-tab {
+    flex: 1;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary, rgba(255, 255, 255, 0.65));
+    font-size: 14px;
+  }
+
+  .settings-party-tab.is-active {
+    background: rgb(var(--secondary-color-rgb, 229 9 20) / 0.35);
+    color: var(--text-color, #fff);
+  }
+
+  .settings-party-col {
+    display: contents;
+  }
+
+  .settings-party-media-card {
+    order: 1;
+  }
+
+  .settings-party-invite-card {
+    order: 2;
+  }
+
+  .settings-party-members-card {
+    order: 3;
+  }
+
+  .settings-party-settings-card {
+    order: 4;
+  }
+
+  .settings-party-actions-card {
+    order: 5;
+  }
+}
