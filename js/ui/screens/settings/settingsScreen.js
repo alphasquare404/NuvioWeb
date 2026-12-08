@@ -2,6 +2,7 @@ import { renderAutoplaySources, bindAutoplaySources } from "./autoplaySourcesDia
 import { listAutoplayStreamAddons } from "./autoplayAddonSelection.js";
 import { bindMediaConnections, renderMediaConnections } from "./mediaConnectionsPanel.js";
 import { MediaConnectionsStore } from "../../../core/media/mediaConnections.js";
+import { WatchProgressStore } from "../../../data/local/watchProgressStore.js";
 import { normalizeAccentColor, accentTextColor } from "../../../core/theme/accentColor.js";
 import {
   INTEGRATION_SERVICES,
@@ -2608,6 +2609,10 @@ export const SettingsScreen = {
     if (!this.watchPartyStateSubscribed) {
       this.watchPartyStateSubscribed = true;
       PartyRepository.subscribeState(() => this.refreshWatchPartyMembers());
+    }
+    if (!this.watchPartyPlaybackSubscribed) {
+      this.watchPartyPlaybackSubscribed = true;
+      PartyRepository.subscribePlayback(() => this.refreshWatchPartyProgress());
     }
     if (PartyRepository.getState().party) {
       void PartyRepository.loadMessages?.().catch?.(() => {});
@@ -6025,26 +6030,13 @@ export const SettingsScreen = {
       ? `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`
       : "";
     const playback = PartyRepository.getPlayback();
-    const durationMs =
-      Number(
-        playback?.duration_ms ||
-          party.media?.duration_ms ||
-          (Number(party.media?.runtime) > 0 ? Number(party.media.runtime) * 60000 : 0)
-      ) || 0;
+    const durationMs = this.watchPartyDurationMs(party, playback);
     const positionMs = playback
       ? PartySync.expectedPositionMs(playback, Number(PartyRepository.nowMs?.() || Date.now()), 0)
       : 0;
     const progressPercent =
       durationMs > 0 ? Math.min(100, Math.max(0, Math.round((positionMs / durationMs) * 100))) : 0;
-    const formatClock = (ms) => {
-      const total = Math.max(0, Math.floor(Number(ms) / 1000));
-      const hours = Math.floor(total / 3600);
-      const minutes = Math.floor((total % 3600) / 60);
-      const seconds = total % 60;
-      return hours > 0
-        ? `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
-        : `${minutes}:${String(seconds).padStart(2, "0")}`;
-    };
+    const formatClock = (ms) => this.watchPartyClock(ms);
     const seats = t(
       "party_seats",
       [party.members.length, party.maxMembers || party.members.length],
@@ -6393,6 +6385,65 @@ export const SettingsScreen = {
         return `${time}<div class="settings-party-chat-group" data-chat-key="${escapeAttribute(groupKey)}">${avatar}<div class="settings-party-chat-messages"><span class="settings-party-chat-name">${escapeHtml(group.name)}</span>${bubbles}</div></div>`;
       })
       .join("");
+  },
+
+  watchPartyDurationMs(party, playback = PartyRepository.getPlayback()) {
+    const direct =
+      Number(
+        playback?.duration_ms ||
+          party?.media?.duration_ms ||
+          (Number(party?.media?.runtime) > 0 ? Number(party.media.runtime) * 60000 : 0)
+      ) || 0;
+    if (direct > 0) return direct;
+    const media = party?.media || {};
+    const contentId = String(media.meta_id || "").trim();
+    if (!contentId) return 0;
+    const videoId = String(media.video_id || "").trim();
+    const season = Number(media.season);
+    const episode = Number(media.episode);
+    // Runtime is media metadata, not personal data: any profile's recorded
+    // duration for the same episode is valid here.
+    const match = WatchProgressStore.listAll().find((item) => {
+      if (!(Number(item.durationMs) > 0)) return false;
+      if (videoId && String(item.videoId || "") === videoId) return true;
+      return (
+        String(item.contentId || "") === contentId &&
+        Number(item.season) === season &&
+        Number(item.episode) === episode
+      );
+    });
+    return Number(match?.durationMs) || 0;
+  },
+
+  watchPartyClock(ms) {
+    const total = Math.max(0, Math.floor(Number(ms) / 1000));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const seconds = total % 60;
+    return hours > 0
+      ? `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
+      : `${minutes}:${String(seconds).padStart(2, "0")}`;
+  },
+
+  refreshWatchPartyProgress() {
+    const fill = this.container?.querySelector?.(".settings-party-progress-fill");
+    if (!fill) return;
+    const party = PartyRepository.getState().party;
+    const playback = PartyRepository.getPlayback();
+    if (!party || !playback) return;
+    const durationMs = this.watchPartyDurationMs(party, playback);
+    if (!(durationMs > 0)) return;
+    const positionMs = PartySync.expectedPositionMs(playback, Number(PartyRepository.nowMs()), 0);
+    const percent = Math.min(100, Math.max(0, Math.round((positionMs / durationMs) * 100)));
+    fill.style.width = `${percent}%`;
+    const progress = fill.closest(".settings-party-progress");
+    progress?.setAttribute("aria-valuenow", String(percent));
+    const meta = progress?.querySelector(".settings-party-progress-meta");
+    if (meta && meta.children.length >= 3) {
+      meta.children[0].textContent = this.watchPartyClock(positionMs);
+      meta.children[1].textContent = `${percent}%`;
+      meta.children[2].textContent = this.watchPartyClock(durationMs);
+    }
   },
 
   watchPartyMemberStatus(member) {
