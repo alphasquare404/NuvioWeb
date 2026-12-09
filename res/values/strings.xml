@@ -3503,4 +3503,15 @@
     <string name="party_members_title">Members</string>
     <string name="party_host_settings">Host settings</string>
     <string name="party_joining">Joining…</string>
+    <string name="subtitle_style_font">Font</string>
+    <string name="subtitle_style_font_default">Default</string>
+    <string name="subtitle_style_font_serif">Serif</string>
+    <string name="subtitle_style_font_mono">Monospace</string>
+    <string name="subtitle_style_outline_width">Outline Width</string>
+    <string name="subtitle_style_shadow">Drop Shadow</string>
+    <string name="subtitle_style_shadow_size">Shadow Size</string>
+    <string name="subtitle_style_background_radius">Corner Roundness</string>
+    <string name="subtitle_style_sdh_filter">SDH Filter</string>
+    <string name="subtitle_style_hdr">HDR Subtitle Style</string>
+    <string name="subtitle_style_hdr_brightness">HDR Brightness</string>
 </resources>

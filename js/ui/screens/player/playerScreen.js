@@ -66,6 +66,24 @@ import {
   nearestSubtitleManualSyncCueIndex,
   selectSubtitleManualSyncCues
 } from "../../../core/player/subtitleManualSync.js";
+import {
+  normalizeSubtitleAppearance,
+  subtitleBackgroundRadiusCss,
+  subtitleDropShadowCss,
+  subtitleFontFamilyCss,
+  SUBTITLE_BACKGROUND_RADIUS_MAX,
+  SUBTITLE_BACKGROUND_RADIUS_STEP,
+  SUBTITLE_BUILT_IN_FONTS,
+  SUBTITLE_OUTLINE_WIDTH_MAX,
+  SUBTITLE_SHADOW_SIZE_MAX,
+  SUBTITLE_SHADOW_SIZE_MIN,
+  normalizeSubtitleFontId
+} from "../../../core/player/subtitleAppearance.js";
+import { stripSubtitleSdh } from "../../../core/player/subtitleSdhFilter.js";
+import {
+  normalizeSubtitleHdrBrightness,
+  resolveHdrSubtitleStyle
+} from "../../../core/player/hdrSubtitleStyle.js";
 import { secureMediaUrl } from "../../../core/streams/secureMediaUrl.js";
 
 import {
@@ -9947,49 +9965,107 @@ export const PlayerScreen = {
     this.relayTextSubtitles?.setDelay(Number(this.subtitleDelayMs || 0) / 1000);
     const style = this.subtitleStyleSettings || {};
     const verticalOffset = splitSubtitleVerticalOffset(style.verticalOffset);
-    const subtitleColor = String(style.textColor || "#FFFFFF");
+    const appearance = normalizeSubtitleAppearance(style);
+    const outlineWidth = Math.min(
+      SUBTITLE_OUTLINE_WIDTH_MAX,
+      Math.max(0, Math.round(Number(style.outlineThickness ?? 2)) || 0)
+    );
+    const subtitleFontFamily = subtitleFontFamilyCss(appearance.fontId) || "";
+    const subtitleDropShadow = subtitleDropShadowCss(style);
+    const subtitleBackgroundRadius = subtitleBackgroundRadiusCss(style);
+    const hdrSubtitle = resolveHdrSubtitleStyle(style);
+    const subtitleColor = hdrSubtitle.active
+      ? hdrSubtitle.textColor
+      : String(style.textColor || "#FFFFFF");
     const outlineColor = String(style.outlineColor || "#000000");
     const subtitleFontWeight = style.bold ? "800" : "500";
     const boldShadow = style.bold
       ? `0.45px 0 0 ${subtitleColor}, -0.45px 0 0 ${subtitleColor}, 0 0.45px 0 ${subtitleColor}, 0 -0.45px 0 ${subtitleColor}`
       : "";
-    const outlineShadow = style.outlineEnabled
-      ? `0 0 2px ${outlineColor}, 0 0 4px ${outlineColor}`
-      : "";
-    const subtitleShadow = [outlineShadow, boldShadow].filter(Boolean).join(", ") || "none";
+    const outlineShadow =
+      style.outlineEnabled && outlineWidth > 0
+        ? `0 0 ${outlineWidth * 2}px ${outlineColor}, 0 0 ${outlineWidth * 4}px ${outlineColor}`
+        : "";
+    const subtitleShadow =
+      [outlineShadow, boldShadow, subtitleDropShadow].filter(Boolean).join(", ") || "none";
     const subtitleFontSize = normalizeSubtitleFontSize(style.fontSize);
     const htmlSubtitleFontSize = formatHtmlSubtitleFontSize(subtitleFontSize);
-    uiRoot.style.setProperty("--player-subtitle-color", String(style.textColor || "#FFFFFF"));
+    uiRoot.style.setProperty("--player-subtitle-color", subtitleColor);
     uiRoot.style.setProperty(
       "--player-subtitle-background",
       String(style.backgroundColor || "#00000000")
     );
     uiRoot.style.setProperty("--player-subtitle-outline-color", outlineColor);
+    uiRoot.style.setProperty("--player-subtitle-outline-width", `${outlineWidth}px`);
     uiRoot.style.setProperty("--player-subtitle-font-size", `${subtitleFontSize}%`);
     uiRoot.style.setProperty("--player-html-subtitle-font-size", htmlSubtitleFontSize);
     uiRoot.style.setProperty("--player-subtitle-font-weight", subtitleFontWeight);
+    uiRoot.style.setProperty("--player-subtitle-font-family", subtitleFontFamily);
+    uiRoot.style.setProperty("--player-html-subtitle-font-family", subtitleFontFamily);
     uiRoot.style.setProperty("--player-subtitle-shadow", subtitleShadow);
+    uiRoot.style.setProperty("--player-subtitle-background-radius", subtitleBackgroundRadius);
+    uiRoot.style.setProperty("--player-subtitle-hdr-brightness", String(hdrSubtitle.brightness));
+    uiRoot.classList.toggle("player-subtitles-hdr", hdrSubtitle.active);
     uiRoot.style.setProperty(
       "--player-subtitle-offset",
       `${(verticalOffset.value * -2).toFixed(2)}vh`
     );
-    video.style.setProperty("--player-subtitle-color", String(style.textColor || "#FFFFFF"));
+    video.style.setProperty("--player-subtitle-color", subtitleColor);
     video.style.setProperty(
       "--player-subtitle-background",
       String(style.backgroundColor || "#00000000")
     );
     video.style.setProperty("--player-subtitle-outline-color", outlineColor);
+    video.style.setProperty("--player-subtitle-outline-width", `${outlineWidth}px`);
     video.style.setProperty("--player-subtitle-font-size", `${subtitleFontSize}%`);
     video.style.setProperty("--player-subtitle-font-weight", subtitleFontWeight);
+    video.style.setProperty("--player-subtitle-font-family", subtitleFontFamily);
+    video.style.setProperty("--player-html-subtitle-font-family", subtitleFontFamily);
     video.style.setProperty("--player-subtitle-shadow", subtitleShadow);
     video.style.setProperty(
       "--player-subtitle-offset",
       `${(verticalOffset.residualOffset * -2).toFixed(2)}vh`
     );
+    this.applySubtitleSdhFilter();
     this.updateBrowserNativeSubtitleOffset();
     this.refreshSubtitleCueStyles();
     if (refreshTrackRendering) {
       this.refreshSubtitleTrackRendering();
+    }
+  },
+
+  // SDH filtering rewrites the cue text in place; the original is kept so the
+  // filter can be turned off without reloading the subtitle.
+  applySubtitleSdhFilter() {
+    const video = PlayerController.video;
+    if (!video || !video.textTracks) {
+      return;
+    }
+    const enabled = this.subtitleStyleSettings?.sdhFilterEnabled === true;
+    if (!this.subtitleSdhTexts) {
+      this.subtitleSdhTexts = new WeakMap();
+    }
+    for (const track of Array.from(video.textTracks)) {
+      const cues = track?.cues ? Array.from(track.cues) : [];
+      for (const cue of cues) {
+        if (!cue || typeof cue.text !== "string") {
+          continue;
+        }
+        const original = this.subtitleSdhTexts.get(cue);
+        if (enabled) {
+          if (original === undefined) {
+            this.subtitleSdhTexts.set(cue, cue.text);
+          }
+          const source = original === undefined ? cue.text : original;
+          const filtered = stripSubtitleSdh(source);
+          if (filtered !== cue.text) {
+            cue.text = filtered || " ";
+          }
+        } else if (original !== undefined) {
+          cue.text = original;
+          this.subtitleSdhTexts.delete(cue);
+        }
+      }
     }
   },
 
@@ -15248,9 +15324,16 @@ export const PlayerScreen = {
             if (!cleanLine) {
               return;
             }
+            const displayLine =
+              this.subtitleStyleSettings?.sdhFilterEnabled === true
+                ? stripSubtitleSdh(cleanLine)
+                : cleanLine;
+            if (!displayLine.trim()) {
+              return;
+            }
             const lineNode = document.createElement("span");
             lineNode.className = "player-html-subtitle-line";
-            lineNode.textContent = cleanLine;
+            lineNode.textContent = displayLine;
             cueNode.appendChild(lineNode);
           })
       );
@@ -16899,6 +16982,72 @@ export const PlayerScreen = {
         value: style.bold ? t("subtitle_style_on", {}, "On") : t("subtitle_style_off", {}, "Off")
       },
       {
+        id: "font",
+        label: t("subtitle_style_font", {}, "Font"),
+        value: t(
+          normalizeSubtitleFontId(style.fontId) === "serif"
+            ? "subtitle_style_font_serif"
+            : normalizeSubtitleFontId(style.fontId) === "mono"
+              ? "subtitle_style_font_mono"
+              : "subtitle_style_font_default",
+          {},
+          normalizeSubtitleFontId(style.fontId) === "serif"
+            ? "Serif"
+            : normalizeSubtitleFontId(style.fontId) === "mono"
+              ? "Monospace"
+              : "Default"
+        )
+      },
+      {
+        id: "outlineThickness",
+        label: t("subtitle_style_outline_width", {}, "Outline Width"),
+        value: `${Math.min(4, Math.max(0, Math.round(Number(style.outlineThickness ?? 2)) || 0))}px`
+      },
+      {
+        id: "shadowEnabled",
+        label: t("subtitle_style_shadow", {}, "Drop Shadow"),
+        value: style.shadowEnabled
+          ? t("subtitle_style_on", {}, "On")
+          : t("subtitle_style_off", {}, "Off")
+      },
+      ...(style.shadowEnabled
+        ? [
+            {
+              id: "shadowSize",
+              label: t("subtitle_style_shadow_size", {}, "Shadow Size"),
+              value: `${normalizeSubtitleAppearance(style).shadowSize}`
+            }
+          ]
+        : []),
+      {
+        id: "backgroundRadius",
+        label: t("subtitle_style_background_radius", {}, "Corner Roundness"),
+        value: `${normalizeSubtitleAppearance(style).backgroundRadius}`
+      },
+      {
+        id: "sdhFilter",
+        label: t("subtitle_style_sdh_filter", {}, "SDH Filter"),
+        value: style.sdhFilterEnabled
+          ? t("subtitle_style_on", {}, "On")
+          : t("subtitle_style_off", {}, "Off")
+      },
+      {
+        id: "hdrStyle",
+        label: t("subtitle_style_hdr", {}, "HDR Subtitle Style"),
+        value: style.hdrStyleEnabled
+          ? t("subtitle_style_on", {}, "On")
+          : t("subtitle_style_off", {}, "Off")
+      },
+      ...(style.hdrStyleEnabled
+        ? [
+            {
+              id: "hdrBrightness",
+              label: t("subtitle_style_hdr_brightness", {}, "HDR Brightness"),
+              value: `${normalizeSubtitleHdrBrightness(style.hdrBrightness)}%`
+            }
+          ]
+        : []),
+      {
         id: "textColor",
         label: t("subtitle_style_text_color", {}, "Text Color"),
         value: styleChipLabel(style.textColor || "#FFFFFF")
@@ -17095,6 +17244,44 @@ export const PlayerScreen = {
       );
     } else if (controlId === "bold" && delta !== 0) {
       style.bold = !style.bold;
+    } else if (controlId === "font" && delta !== 0) {
+      const currentIndex = Math.max(
+        0,
+        SUBTITLE_BUILT_IN_FONTS.indexOf(normalizeSubtitleFontId(style.fontId))
+      );
+      style.fontId =
+        SUBTITLE_BUILT_IN_FONTS[
+          (currentIndex + delta + SUBTITLE_BUILT_IN_FONTS.length) % SUBTITLE_BUILT_IN_FONTS.length
+        ];
+    } else if (controlId === "outlineThickness") {
+      style.outlineThickness = clamp(
+        Math.round(Number(style.outlineThickness ?? 2)) + delta,
+        0,
+        SUBTITLE_OUTLINE_WIDTH_MAX
+      );
+    } else if (controlId === "shadowEnabled" && delta !== 0) {
+      style.shadowEnabled = !style.shadowEnabled;
+    } else if (controlId === "shadowSize") {
+      style.shadowSize = clamp(
+        normalizeSubtitleAppearance(style).shadowSize + delta,
+        SUBTITLE_SHADOW_SIZE_MIN,
+        SUBTITLE_SHADOW_SIZE_MAX
+      );
+    } else if (controlId === "backgroundRadius") {
+      style.backgroundRadius = clamp(
+        normalizeSubtitleAppearance(style).backgroundRadius +
+          delta * SUBTITLE_BACKGROUND_RADIUS_STEP,
+        0,
+        SUBTITLE_BACKGROUND_RADIUS_MAX
+      );
+    } else if (controlId === "sdhFilter" && delta !== 0) {
+      style.sdhFilterEnabled = !style.sdhFilterEnabled;
+    } else if (controlId === "hdrStyle" && delta !== 0) {
+      style.hdrStyleEnabled = !style.hdrStyleEnabled;
+    } else if (controlId === "hdrBrightness") {
+      style.hdrBrightness = normalizeSubtitleHdrBrightness(
+        Number(style.hdrBrightness || 0) + delta * 5
+      );
     } else if (controlId === "textColor" && delta !== 0) {
       const currentIndex = Math.max(
         0,
@@ -17126,6 +17313,16 @@ export const PlayerScreen = {
         bold: defaults.bold,
         outlineEnabled: defaults.outlineEnabled,
         outlineColor: defaults.outlineColor,
+        outlineThickness: defaults.outlineThickness,
+        fontId: defaults.fontId,
+        backgroundRadius: defaults.backgroundRadius,
+        shadowEnabled: defaults.shadowEnabled,
+        shadowOpacity: defaults.shadowOpacity,
+        shadowSize: defaults.shadowSize,
+        sdhFilterEnabled: defaults.sdhFilterEnabled,
+        hdrStyleEnabled: defaults.hdrStyleEnabled,
+        hdrTextColor: defaults.hdrTextColor,
+        hdrBrightness: defaults.hdrBrightness,
         verticalOffset: defaults.verticalOffset,
         verticalOffsetContract: defaults.verticalOffsetContract
       };
@@ -17136,6 +17333,11 @@ export const PlayerScreen = {
     }
     this.schedulePersistPlayerPresentationSettings();
     this.applySubtitlePresentationSettings({ refreshTrackRendering: !isRepeat });
+    // These rows add or remove a dependent row, so the whole rail is rebuilt.
+    if (controlId === "shadowEnabled" || controlId === "hdrStyle" || controlId === "reset") {
+      this.renderSubtitleDialog();
+      return true;
+    }
     if (!this.renderSubtitleStyleControlInPlace(controlId)) {
       this.renderSubtitleDialog();
     }

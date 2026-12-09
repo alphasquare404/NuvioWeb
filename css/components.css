@@ -11922,6 +11922,10 @@ button:focus-visible {
   --player-html-subtitle-font-size: clamp(30px, 4.4vh, 82px);
   --player-subtitle-font-weight: 500;
   --player-subtitle-shadow: 0 0 2px #000000, 0 0 4px #000000;
+  --player-subtitle-font-family: inherit;
+  --player-subtitle-background-radius: 0em;
+  --player-subtitle-outline-width: 2px;
+  --player-subtitle-hdr-brightness: 1;
   --player-subtitle-offset: 0vh;
   --player-controls-x: 32px;
   --player-controls-y: 24px;
@@ -11932,6 +11936,7 @@ button:focus-visible {
 
 #videoPlayer::cue {
   color: var(--player-subtitle-color);
+  font-family: var(--player-subtitle-font-family, inherit);
   font-size: var(--player-subtitle-font-size);
   font-weight: var(--player-subtitle-font-weight) !important;
   text-shadow: var(--player-subtitle-shadow);
@@ -11941,6 +11946,7 @@ button:focus-visible {
 #videoPlayer::-webkit-media-text-track-display,
 #videoPlayer::-webkit-media-text-track-container {
   font-size: var(--player-subtitle-font-size);
+  font-family: var(--player-subtitle-font-family, inherit);
   font-weight: var(--player-subtitle-font-weight);
   text-shadow: var(--player-subtitle-shadow);
 }
@@ -11952,6 +11958,7 @@ button:focus-visible {
 
 .player-html-subtitles {
   position: absolute;
+  font-family: var(--player-html-subtitle-font-family, inherit);
   top: 0;
   right: 0;
   bottom: 0;
@@ -12045,6 +12052,11 @@ button:focus-visible {
   white-space: pre-wrap;
   word-break: break-word;
   background: var(--player-subtitle-background);
+  border-radius: var(--player-subtitle-background-radius, 0);
+}
+
+.player-subtitles-hdr .player-html-subtitles {
+  filter: brightness(var(--player-subtitle-hdr-brightness, 1));
 }
 
 .settings-shell[data-settings-style="classic"] .settings-workspace {

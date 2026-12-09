@@ -22,6 +22,14 @@ import {
   SUBTITLE_AUTO_SYNC_TOLERANCE_MS,
   normalizeSubtitleAutoSyncToleranceMs
 } from "../../core/player/subtitleAutoSync.js";
+import {
+  SUBTITLE_APPEARANCE_DEFAULTS,
+  normalizeSubtitleAppearance
+} from "../../core/player/subtitleAppearance.js";
+import {
+  SUBTITLE_HDR_BRIGHTNESS_DEFAULT,
+  normalizeSubtitleHdrBrightness
+} from "../../core/player/hdrSubtitleStyle.js";
 
 import { normalizeHdrPreference } from "../../core/streams/streamHdrPreference.js";
 import { streamDisplayMode } from "../../core/streams/streamLabelPolicy.js";
@@ -68,6 +76,12 @@ const DEFAULTS = {
     useForcedSubtitles: false,
     autoSyncEnabled: false,
     autoSyncToleranceMs: SUBTITLE_AUTO_SYNC_TOLERANCE_MS,
+    ...SUBTITLE_APPEARANCE_DEFAULTS,
+    outlineThickness: 2,
+    sdhFilterEnabled: false,
+    hdrStyleEnabled: false,
+    hdrTextColor: "#FFFFFF",
+    hdrBrightness: SUBTITLE_HDR_BRIGHTNESS_DEFAULT,
     showOnlyPreferredLanguages: false
   },
   audioAmplificationDb: 0,
@@ -501,6 +515,15 @@ export function normalizePlayerSettings(settings = {}) {
       useForcedSubtitles,
       autoSyncEnabled: subtitleStyle.autoSyncEnabled === true,
       autoSyncToleranceMs: normalizeSubtitleAutoSyncToleranceMs(subtitleStyle.autoSyncToleranceMs),
+      ...normalizeSubtitleAppearance(subtitleStyle),
+      outlineThickness: Math.min(
+        4,
+        Math.max(0, Math.round(Number(subtitleStyle.outlineThickness ?? 2)) || 0)
+      ),
+      sdhFilterEnabled: subtitleStyle.sdhFilterEnabled === true,
+      hdrStyleEnabled: subtitleStyle.hdrStyleEnabled === true,
+      hdrTextColor: String(subtitleStyle.hdrTextColor || "#FFFFFF"),
+      hdrBrightness: normalizeSubtitleHdrBrightness(subtitleStyle.hdrBrightness),
       showOnlyPreferredLanguages: Boolean(subtitleStyle.showOnlyPreferredLanguages)
     }
   };
