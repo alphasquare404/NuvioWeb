@@ -73,6 +73,10 @@ import {
   SUBTITLE_VERTICAL_OFFSET_MIN,
   normalizeSubtitleVerticalOffset
 } from "../../../core/player/subtitleVerticalOffset.js";
+import {
+  SUBTITLE_AUTO_SYNC_TOLERANCE_OPTIONS_MS,
+  normalizeSubtitleAutoSyncToleranceMs
+} from "../../../core/player/subtitleAutoSync.js";
 import { TorrentSettingsStore } from "../../../data/local/torrentSettingsStore.js";
 import {
   clearHeroArtworkCache,
@@ -8917,6 +8921,28 @@ export const SettingsScreen = {
           })
       })
     );
+    this.actionMap.set("playback:subtitleAutoSyncTolerance", () =>
+      this.openOptionDialog({
+        title: t("subtitle_auto_sync_tolerance_title", {}, "AutoSync tolerance"),
+        message: t(
+          "subtitle_auto_sync_tolerance_description",
+          {},
+          "Leave a subtitle alone when its timing is already this close to the embedded track."
+        ),
+        options: SUBTITLE_AUTO_SYNC_TOLERANCE_OPTIONS_MS.map((value) => ({
+          id: String(value),
+          label: `${value} ms`
+        })),
+        selectedId: String(
+          normalizeSubtitleAutoSyncToleranceMs(model.player.subtitleStyle?.autoSyncToleranceMs)
+        ),
+        returnFocusKey: "playback:subtitleAutoSyncTolerance",
+        onSelect: (option) =>
+          PlayerSettingsStore.set({
+            subtitleStyle: { autoSyncToleranceMs: normalizeSubtitleAutoSyncToleranceMs(option.id) }
+          })
+      })
+    );
     this.actionMap.set("playback:renderMode", () => {
       this.openOptionDialog({
         title: t("settings.dialogs.subtitleRenderMode"),
@@ -9810,6 +9836,20 @@ export const SettingsScreen = {
           ),
           checked: model.player.subtitleStyle?.autoSyncEnabled === true
         })}
+        ${
+          model.player.subtitleStyle?.autoSyncEnabled === true
+            ? this.renderActionRow({
+                focusKey: "playback:subtitleAutoSyncTolerance",
+                title: t("subtitle_auto_sync_tolerance_title", {}, "AutoSync tolerance"),
+                subtitle: t(
+                  "subtitle_auto_sync_tolerance_description",
+                  {},
+                  "Leave a subtitle alone when its timing is already this close to the embedded track."
+                ),
+                value: `${normalizeSubtitleAutoSyncToleranceMs(model.player.subtitleStyle?.autoSyncToleranceMs)} ms`
+              })
+            : ""
+        }
         ${this.renderActionRow({
           focusKey: "playback:subtitleSize",
           title: t("settings.playback.subtitleSize.title", {}, "Subtitle size"),

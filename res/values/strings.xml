@@ -1603,6 +1603,17 @@
     <string name="subtitle_auto_sync_select_addon_track">Select an addon subtitle track to use Auto Sync.</string>
     <string name="subtitle_auto_sync_applied">Sync applied: %1$s</string>
     <string name="subtitle_auto_sync_title">Subtitle AutoSync</string>
+    <string name="subtitle_auto_sync_switched">Switched to a better-matching subtitle</string>
+    <string name="subtitle_auto_sync_tolerance_title">AutoSync tolerance</string>
+    <string name="subtitle_sync_to_line">Sync to line</string>
+    <string name="subtitle_sync_to_line_action">Sync</string>
+    <string name="subtitle_manual_sync_title">Sync subtitle to a line</string>
+    <string name="subtitle_manual_sync_captured">Captured at {{time}}</string>
+    <string name="subtitle_manual_sync_hint">Pick the line you just heard. Enter to apply, Back to cancel.</string>
+    <string name="subtitle_manual_sync_applied">Sync applied: {{value}}</string>
+    <string name="subtitle_manual_sync_need_track">Select an addon subtitle track first.</string>
+    <string name="subtitle_manual_sync_empty">No subtitle lines around this moment.</string>
+    <string name="subtitle_auto_sync_tolerance_description">Leave a subtitle alone when its timing is already this close to the embedded track.</string>
     <string name="subtitle_auto_sync_description">Align add-on subtitles with embedded text subtitles when available.</string>
     <string name="subtitle_auto_sync_running">Syncing subtitles…</string>
     <string name="subtitle_auto_sync_synced">Subtitle synced</string>

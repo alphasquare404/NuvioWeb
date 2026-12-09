@@ -18,6 +18,10 @@ import {
   SUBTITLE_VERTICAL_OFFSET_DEFAULT,
   normalizeSubtitleVerticalOffset
 } from "../../core/player/subtitleVerticalOffset.js";
+import {
+  SUBTITLE_AUTO_SYNC_TOLERANCE_MS,
+  normalizeSubtitleAutoSyncToleranceMs
+} from "../../core/player/subtitleAutoSync.js";
 
 import { normalizeHdrPreference } from "../../core/streams/streamHdrPreference.js";
 import { streamDisplayMode } from "../../core/streams/streamLabelPolicy.js";
@@ -63,6 +67,7 @@ const DEFAULTS = {
     secondaryPreferredLanguage: "off",
     useForcedSubtitles: false,
     autoSyncEnabled: false,
+    autoSyncToleranceMs: SUBTITLE_AUTO_SYNC_TOLERANCE_MS,
     showOnlyPreferredLanguages: false
   },
   audioAmplificationDb: 0,
@@ -495,6 +500,7 @@ export function normalizePlayerSettings(settings = {}) {
       secondaryPreferredLanguage,
       useForcedSubtitles,
       autoSyncEnabled: subtitleStyle.autoSyncEnabled === true,
+      autoSyncToleranceMs: normalizeSubtitleAutoSyncToleranceMs(subtitleStyle.autoSyncToleranceMs),
       showOnlyPreferredLanguages: Boolean(subtitleStyle.showOnlyPreferredLanguages)
     }
   };

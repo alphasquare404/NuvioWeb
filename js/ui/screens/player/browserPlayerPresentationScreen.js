@@ -4,6 +4,7 @@ import {
   canQueueBrowserOfflineDownload
 } from "../../../core/offline/browserOfflineDownloads.js";
 import { I18n } from "../../../i18n/index.js";
+import { formatSubtitleManualSyncTimestamp } from "../../../core/player/subtitleManualSync.js";
 import { PlayerController } from "../../../core/player/playerController.js";
 import {
   browserPlayerChrome,
@@ -585,6 +586,32 @@ export const BrowserPlayerPresentationScreen = {
       dialog.innerHTML = "";
       return true;
     }
+    if (this.subtitleManualSync) {
+      const state = this.subtitleManualSync;
+      const capturedLabel = I18n.t(
+        "subtitle_manual_sync_captured",
+        { time: formatSubtitleManualSyncTimestamp(state.capturedMs) },
+        { fallback: "Captured at {{time}}" }
+      );
+      dialog.innerHTML =
+        playerPanelHead(
+          I18n.t("subtitle_manual_sync_title", {}, { fallback: "Sync subtitle to a line" }),
+          "subtitleDialog"
+        ) +
+        `<div class="nv-panel-body nv-subtitle-sync"><div class="nv-group">${playerText(capturedLabel)} · ${playerText(t("subtitle_manual_sync_hint", "Pick the line you just heard."))}</div>${state.cues
+          .map((cue, index) =>
+            playerChoice({
+              label: cue.text,
+              secondary: formatSubtitleManualSyncTimestamp(cue.startMs),
+              attributes: `data-action="manualSyncCue" data-manual-sync-cue="${index}"`,
+              classes: "player-dialog-item player-control-btn"
+            })
+          )
+          .join(
+            ""
+          )}<button type="button" class="nv-choice nv-subtle-action player-control-btn" data-action="manualSyncCancel">${playerDesignIcon("chevron-left")} ${playerText(t("player_subtitle_back", "Back to subtitles"))}</button></div>`;
+      return true;
+    }
     const body = dialog.querySelector(".nv-panel-body"),
       scroll = Number(body?.scrollTop || 0);
     if (this.proposalSubtitleStyleVisible) {
@@ -595,7 +622,10 @@ export const BrowserPlayerPresentationScreen = {
           .map((item, index) => {
             const attrs = `data-subtitle-rail="style" data-subtitle-index="${index}" data-style-id="${playerText(item.id)}"`;
             const reset = item.id === "reset" || item.id === "resetDelay";
-            return `<div class="nv-style-item player-dialog-style-item"><span class="nv-style-copy"><span>${playerText(item.label)}</span><small class="player-dialog-item-sub">${playerText(item.value)}</small></span><div class="nv-style-actions">${reset ? `<button type="button" class="nv-icon" data-subtitle-style-action="reset" ${attrs} aria-label="${playerText(item.label)}" ${item.disabled ? "disabled" : ""}>${playerDesignIcon("rotate-ccw")}</button>` : ["decrease", "increase"].map((action, i) => `<button type="button" class="nv-icon" data-subtitle-style-action="${action}" ${attrs} aria-label="${playerText(item.label)} ${i ? "+" : "−"}" ${item.disabled ? "disabled" : ""}>${playerDesignIcon(i ? "plus" : "minus")}</button>`).join("")}</div></div>`;
+            const manualSync = item.id === "manualSync";
+            return manualSync
+              ? `<button type="button" class="nv-style-item player-dialog-style-item nv-style-button player-control-btn" data-action="manualSyncStart"><span class="nv-style-copy"><span>${playerText(item.label)}</span></span></button>`
+              : `<div class="nv-style-item player-dialog-style-item"><span class="nv-style-copy"><span>${playerText(item.label)}</span><small class="player-dialog-item-sub">${playerText(item.value)}</small></span><div class="nv-style-actions">${reset ? `<button type="button" class="nv-icon" data-subtitle-style-action="reset" ${attrs} aria-label="${playerText(item.label)}" ${item.disabled ? "disabled" : ""}>${playerDesignIcon("rotate-ccw")}</button>` : ["decrease", "increase"].map((action, i) => `<button type="button" class="nv-icon" data-subtitle-style-action="${action}" ${attrs} aria-label="${playerText(item.label)} ${i ? "+" : "−"}" ${item.disabled ? "disabled" : ""}>${playerDesignIcon(i ? "plus" : "minus")}</button>`).join("")}</div></div>`;
           })
           .join(
             ""
@@ -726,6 +756,14 @@ export const BrowserPlayerPresentationScreen = {
     if (!this.uiRefs?.root?.classList.contains("nv-player")) return false;
     if (action === "airplay") {
       this.openPlayerAirPlayPicker();
+      return true;
+    }
+    if (action === "manualSyncStart") {
+      this.startSubtitleManualSync();
+      return true;
+    }
+    if (action === "manualSyncCancel") {
+      this.cancelSubtitleManualSync();
       return true;
     }
     if (action === "proposalSubtitleStyle" || action === "proposalSubtitleBack") {

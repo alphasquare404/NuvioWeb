@@ -60,6 +60,12 @@ import {
   SUBTITLE_AUTO_SYNC_MIN_CUES,
   SUBTITLE_AUTO_SYNC_TOLERANCE_MS
 } from "../../../core/player/subtitleAutoSync.js";
+import {
+  calculateSubtitleManualSyncDelayMs,
+  formatSubtitleManualSyncTimestamp,
+  nearestSubtitleManualSyncCueIndex,
+  selectSubtitleManualSyncCues
+} from "../../../core/player/subtitleManualSync.js";
 import { secureMediaUrl } from "../../../core/streams/secureMediaUrl.js";
 
 import {
@@ -15956,6 +15962,10 @@ export const PlayerScreen = {
       this.subtitleFocusedRail = "options";
     }
 
+    // Only a pick the app made itself may later be swapped for a better-fitting
+    // same-language subtitle; a manual pick is synced, never replaced.
+    this.addonSubtitleSelectionWasAutomatic =
+      this.startupSubtitlePreferenceApplying === true || this.subtitleAutoSyncSwitching === true;
     this.applySubtitleEntry(option.entry);
     return true;
   },
@@ -16833,6 +16843,11 @@ export const PlayerScreen = {
         value: ""
       },
       {
+        id: "manualSync",
+        label: t("subtitle_sync_to_line", {}, "Sync to line"),
+        value: ""
+      },
+      {
         id: "fontSize",
         label: t("subtitle_style_font_size", {}, "Font Size"),
         value: `${normalizeSubtitleFontSize(style.fontSize)}%`
@@ -16866,6 +16881,120 @@ export const PlayerScreen = {
       },
       { id: "reset", label: t("subtitle_style_defaults", {}, "Reset Defaults"), value: "" }
     ];
+  },
+
+  getSubtitleManualSyncCues() {
+    const toCue = (startMs, endMs, text) => ({
+      startMs: Math.max(0, Math.round(Number(startMs) || 0)),
+      endMs: Math.max(0, Math.round(Number(endMs) || 0)),
+      text: String(text || "").trim()
+    });
+    if (this.usesPlaybackSubtitleOverlay?.()) {
+      return (Array.isArray(this.htmlSubtitleCues) ? this.htmlSubtitleCues : [])
+        .map((cue) => toCue(Number(cue?.start) * 1000, Number(cue?.end) * 1000, cue?.text))
+        .filter((cue) => cue.text);
+    }
+    const trackNode = this.externalTrackNodes?.[this.externalTrackNodes.length - 1];
+    const rawCues = this.getSubtitleCueArray?.(trackNode?.track?.cues) || [];
+    return rawCues
+      .map((cue) => {
+        const snapshot = this.getSubtitleCueSnapshot?.(cue) || {};
+        return toCue(Number(snapshot.startTime) * 1000, Number(snapshot.endTime) * 1000, cue?.text);
+      })
+      .filter((cue) => cue.text);
+  },
+
+  startSubtitleManualSync() {
+    const cues = this.getSubtitleManualSyncCues();
+    if (!cues.length) {
+      this.showAspectToast?.(
+        t("subtitle_manual_sync_need_track", {}, "Select an addon subtitle track first."),
+        { durationMs: 3000 }
+      );
+      return false;
+    }
+    const capturedMs = Math.max(
+      0,
+      Math.round(Number(this.getPlaybackCurrentSeconds?.() || 0) * 1000)
+    );
+    const windowed = selectSubtitleManualSyncCues(cues, capturedMs);
+    if (!windowed.length) {
+      this.showAspectToast?.(
+        t("subtitle_manual_sync_empty", {}, "No subtitle lines around this moment."),
+        { durationMs: 3000 }
+      );
+      return false;
+    }
+    this.subtitleManualSync = {
+      capturedMs,
+      cues: windowed,
+      index: nearestSubtitleManualSyncCueIndex(windowed, capturedMs)
+    };
+    this.subtitleFocusedRail = "style";
+    this.renderSubtitleDialog();
+    return true;
+  },
+
+  applySubtitleManualSyncCue(cue) {
+    const state = this.subtitleManualSync;
+    if (!state || !cue) return false;
+    const delayMs = calculateSubtitleManualSyncDelayMs(state.capturedMs, cue.startMs, {
+      minMs: SUBTITLE_DELAY_MIN_MS,
+      maxMs: SUBTITLE_DELAY_MAX_MS
+    });
+    this.subtitleManualSync = null;
+    this.subtitleDelayMs = delayMs;
+    this.cancelAddonSubtitleAutoSync?.({ resetAlignment: false });
+    this.applySubtitlePresentationSettings({ refreshTrackRendering: true });
+    if (!this.externalTrackNodes?.length) {
+      this.renderHtmlSubtitleOverlayAtCurrentTime?.();
+    }
+    this.showAspectToast?.(
+      t(
+        "subtitle_manual_sync_applied",
+        { value: formatSubtitleDelay(delayMs) },
+        "Sync applied: {{value}}"
+      ),
+      { durationMs: 3000 }
+    );
+    this.renderSubtitleDialog();
+    return true;
+  },
+
+  cancelSubtitleManualSync() {
+    if (!this.subtitleManualSync) return false;
+    this.subtitleManualSync = null;
+    this.renderSubtitleDialog();
+    return true;
+  },
+
+  renderSubtitleManualSyncDialog(dialog) {
+    const state = this.subtitleManualSync;
+    if (!state) return;
+    const pointerMode = Environment.isBrowser() && !this.subtitleKeyboardNavigation;
+    const capturedLabel = t(
+      "subtitle_manual_sync_captured",
+      { time: formatSubtitleManualSyncTimestamp(state.capturedMs) },
+      "Captured at {{time}}"
+    );
+    dialog.innerHTML = `
+      <div class="player-dialog-title">${escapeHtml(t("subtitle_manual_sync_title", {}, "Sync subtitle to a line"))}</div>
+      <div class="player-dialog-empty">${escapeHtml(capturedLabel)} · ${escapeHtml(t("subtitle_manual_sync_hint", {}, "Pick the line you just heard. Enter to apply, Back to cancel."))}</div>
+      <div class="player-subtitle-rail player-subtitle-sync-rail">
+        ${state.cues
+          .map(
+            (cue, index) => `
+          <div class="player-dialog-item focusable${!pointerMode && index === state.index ? " focused" : ""}" data-subtitle-sync-index="${index}" tabindex="-1">
+            <div class="player-dialog-item-center">
+              <div class="player-dialog-item-main" dir="ltr">${escapeHtml(cue.text)}</div>
+              <div class="player-dialog-item-sub" dir="ltr">${escapeHtml(formatSubtitleManualSyncTimestamp(cue.startMs))}</div>
+            </div>
+          </div>
+        `
+          )
+          .join("")}
+      </div>
+    `;
   },
 
   schedulePersistPlayerPresentationSettings(delayMs = 400) {
@@ -17014,6 +17143,10 @@ export const PlayerScreen = {
   },
 
   closeSubtitleDialog() {
+    if (this.subtitleManualSync) {
+      this.cancelSubtitleManualSync();
+      return;
+    }
     this.flushPersistPlayerPresentationSettings();
     this.subtitleDialogVisible = false;
     this.cancelSubtitlePointerScrollTransaction();
@@ -17056,6 +17189,8 @@ export const PlayerScreen = {
     if (previousSelectionKey === this.getActiveSubtitleSelectionKey()) {
       return;
     }
+    // A line picked for the previous subtitle cannot sync the next one.
+    this.subtitleManualSync = null;
     if (Number(this.subtitleDelayMs || 0) === 0) {
       return;
     }
@@ -17265,6 +17400,8 @@ export const PlayerScreen = {
         return t("subtitle_auto_sync_running", {}, "Syncing subtitles…");
       case "synced":
         return t("subtitle_auto_sync_synced", {}, "Subtitle synced");
+      case "switched":
+        return t("subtitle_auto_sync_switched", {}, "Switched to a better-matching subtitle");
       case "already-synced":
         return t("subtitle_auto_sync_not_needed", {}, "Subtitle already in sync");
       case "unavailable":
@@ -17301,7 +17438,11 @@ export const PlayerScreen = {
     }
   },
 
-  async syncSelectedAddonSubtitle(subtitle, targetCues, { selectionToken, track = null }) {
+  async syncSelectedAddonSubtitle(
+    subtitle,
+    targetCues,
+    { selectionToken, track = null, auto = false } = {}
+  ) {
     if (
       !PlayerSettingsStore.get().subtitleStyle?.autoSyncEnabled ||
       targetCues.length < SUBTITLE_AUTO_SYNC_MIN_CUES ||
@@ -17311,11 +17452,60 @@ export const PlayerScreen = {
       return;
     const subtitleId = addonSubtitleSelectionId(subtitle);
     const playbackUrl = this.activePlaybackUrl;
+    const subtitleUrl = String(subtitle?.url || "");
+    // Android AutoSyncPreferences: the tolerance is a setting, so a person can
+    // keep a subtitle whose drift they consider acceptable untouched.
+    const configuredTolerance = Number(
+      PlayerSettingsStore.get().subtitleStyle?.autoSyncToleranceMs
+    );
+    const toleranceMs = Number.isFinite(configuredTolerance)
+      ? Math.max(0, Math.trunc(configuredTolerance))
+      : SUBTITLE_AUTO_SYNC_TOLERANCE_MS;
+    const matchQuality = (match) =>
+      Number(match?.activityScore || 0) - Number(match?.averageMatchCost || 0) * 0.05;
+    const isExceptional = (match) =>
+      Boolean(match && match.targetCoverage >= 0.99 && match.referenceCoverage >= 0.97);
+    const betterOf = (currentBest, candidate) => {
+      if (!candidate) return currentBest;
+      if (!currentBest) return candidate;
+      const candidateQuality = matchQuality(candidate);
+      const currentQuality = matchQuality(currentBest);
+      if (candidateQuality > currentQuality + 0.005) return candidate;
+      if (
+        Math.abs(candidateQuality - currentQuality) <= 0.005 &&
+        Number(candidate.averageMatchCost || 0) < Number(currentBest.averageMatchCost || 0)
+      ) {
+        return candidate;
+      }
+      return currentBest;
+    };
     const isSelected = () =>
       selectionToken === this.subtitleSelectionToken &&
       this.selectedAddonSubtitleId === subtitleId &&
       this.activePlaybackUrl === playbackUrl;
     if (!isSelected()) return;
+
+    const applyAlignment = (alignment) => {
+      if (alignment.maxShiftMs <= toleranceMs) {
+        this.setAddonSubtitleAutoSyncStatus("already-synced");
+        return false;
+      }
+      this.subtitleAutoSyncAlignment = { ...alignment, track };
+      this.applySubtitlePresentationSettings({ refreshTrackRendering: true });
+      if (!track) this.renderHtmlSubtitleOverlayAtCurrentTime();
+      this.setAddonSubtitleAutoSyncStatus("synced");
+      return true;
+    };
+
+    // A start-up search that chose a better same-language subtitle caches the
+    // alignment here, so the replacement's own run applies it instead of
+    // reading the embedded timeline a second time.
+    const cached = this.subtitleAutoSyncResolved;
+    if (cached && cached.sourceUrl === playbackUrl && cached.subtitleUrl === subtitleUrl) {
+      this.subtitleAutoSyncResolved = null;
+      applyAlignment(cached.alignment);
+      return;
+    }
 
     const job = new AbortController();
     this.subtitleAutoSyncJob = job;
@@ -17344,7 +17534,8 @@ export const PlayerScreen = {
       const language = normalizeSubtitleLanguageKey(subtitle.lang || subtitle.language);
       const { assetBase } = clientRemuxAssets();
       const workerUrl = new URL("subtitle-autosync-worker.js", assetBase);
-      let hadReference = false;
+      const references = [];
+      let best = null;
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const reference = await readTimeline(
           (tracks) =>
@@ -17354,7 +17545,7 @@ export const PlayerScreen = {
         if (!current() || signal.aborted || !reference) break;
         tried.add(reference.trackId);
         if (reference.cues.length < SUBTITLE_AUTO_SYNC_MIN_CUES) continue;
-        hadReference = true;
+        references.push(reference);
         const alignment = await matchSubtitleAutoSync({
           workerUrl,
           reference: reference.cues,
@@ -17362,28 +17553,119 @@ export const PlayerScreen = {
           signal
         });
         if (!current() || signal.aborted) break;
-        if (!alignment) continue;
-        if (alignment.maxShiftMs <= SUBTITLE_AUTO_SYNC_TOLERANCE_MS) {
-          this.setAddonSubtitleAutoSyncStatus("already-synced");
-          return;
-        }
-        this.subtitleAutoSyncAlignment = { ...alignment, track };
-        this.applySubtitlePresentationSettings({ refreshTrackRendering: true });
-        if (!track) this.renderHtmlSubtitleOverlayAtCurrentTime();
-        this.setAddonSubtitleAutoSyncStatus("synced");
+        if (alignment) best = betterOf(best, alignment);
+        if (isExceptional(best)) break;
+      }
+      if (!current() || signal.aborted) {
+        if (current()) this.setAddonSubtitleAutoSyncStatus("failed");
         return;
       }
-      if (current()) {
-        this.setAddonSubtitleAutoSyncStatus(
-          signal.aborted ? "failed" : hadReference ? "unmatched" : "unavailable"
-        );
+      if (!best) {
+        this.setAddonSubtitleAutoSyncStatus(references.length ? "unmatched" : "unavailable");
+        return;
       }
+
+      // Android maybeRunAutomaticSubtitleSync: when the automatic pick only
+      // fits weakly, weigh the other same-language add-on subtitles against the
+      // same embedded references and keep the one that fits best. A manual pick
+      // is only synced, never replaced.
+      if (auto && references.length && !isExceptional(best)) {
+        const alternatives = this.getAutoSyncAlternativeSubtitles?.(subtitle) || [];
+        let winner = null;
+        for (const candidate of alternatives) {
+          const cues = await this.loadAutoSyncAlternativeCues?.(candidate);
+          if (!current() || signal.aborted) return;
+          if (!Array.isArray(cues) || cues.length < SUBTITLE_AUTO_SYNC_MIN_CUES) continue;
+          let candidateMatch = null;
+          for (const reference of references) {
+            const alignment = await matchSubtitleAutoSync({
+              workerUrl,
+              reference: reference.cues,
+              target: cues,
+              signal
+            });
+            if (!current() || signal.aborted) return;
+            if (alignment) candidateMatch = betterOf(candidateMatch, alignment);
+            if (isExceptional(candidateMatch)) break;
+          }
+          if (!candidateMatch) continue;
+          if (!winner || matchQuality(candidateMatch) > matchQuality(winner.alignment) + 0.02) {
+            winner = { candidate, alignment: candidateMatch };
+          }
+          if (isExceptional(candidateMatch)) break;
+        }
+        if (
+          winner &&
+          matchQuality(winner.alignment) > matchQuality(best) + 0.02 &&
+          this.switchToAutoSyncAlternative?.(winner.candidate)
+        ) {
+          this.subtitleAutoSyncResolved = {
+            sourceUrl: playbackUrl,
+            subtitleUrl: String(winner.candidate.url || ""),
+            alignment: winner.alignment
+          };
+          this.setAddonSubtitleAutoSyncStatus("switched");
+          return;
+        }
+      }
+
+      applyAlignment(best);
     } catch {
       if (current()) this.setAddonSubtitleAutoSyncStatus("failed");
     } finally {
       clearTimeout(timeout);
       temporaryReader?.destroy();
       if (this.subtitleAutoSyncJob === job) this.subtitleAutoSyncJob = null;
+    }
+  },
+
+  /** Same-language add-on subtitles the start-up search may weigh. */
+  getAutoSyncAlternativeSubtitles(subtitle) {
+    const languageKey = normalizeSubtitleLanguageKey(
+      subtitle?.lang || subtitle?.language || subtitle?.languageCode
+    );
+    const selectedUrl = String(subtitle?.url || "");
+    if (!languageKey) return [];
+    const seen = new Set([selectedUrl]);
+    return (Array.isArray(this.subtitles) ? this.subtitles : []).filter((entry) => {
+      const url = String(entry?.url || "");
+      if (!url || seen.has(url)) return false;
+      seen.add(url);
+      return (
+        normalizeSubtitleLanguageKey(entry.lang || entry.language || entry.languageCode) ===
+        languageKey
+      );
+    });
+  },
+
+  async loadAutoSyncAlternativeCues(candidate) {
+    const url = String(candidate?.url || "");
+    if (!url) return null;
+    try {
+      const resolvedUrl = await this.resolveSubtitlePlaybackUrl(url, { timeoutMs: 10000 });
+      if (!resolvedUrl) return null;
+      const response = await fetch(resolvedUrl);
+      if (!response.ok) return null;
+      return this.parseSubtitleCues(await response.text());
+    } catch {
+      return null;
+    }
+  },
+
+  switchToAutoSyncAlternative(candidate) {
+    const url = String(candidate?.url || "");
+    if (!url) return false;
+    const option = (this.collectSubtitleOptionItems?.() || []).find(
+      (item) =>
+        item?.entry?.subtitleIndex !== undefined &&
+        String(this.subtitles?.[item.entry.subtitleIndex]?.url || "") === url
+    );
+    if (!option) return false;
+    this.subtitleAutoSyncSwitching = true;
+    try {
+      return Boolean(this.selectSubtitleOption?.(option, { focusOptions: false }));
+    } finally {
+      this.subtitleAutoSyncSwitching = false;
     }
   },
 
@@ -17429,7 +17711,10 @@ export const PlayerScreen = {
         const cues = this.parseSubtitleCues(await response.text());
         if (isCurrentSelection() && this.usesPlaybackSubtitleOverlay()) {
           this.showPlaybackSubtitleCues(cues);
-          void this.syncSelectedAddonSubtitle?.(subtitle, cues, { selectionToken });
+          void this.syncSelectedAddonSubtitle?.(subtitle, cues, {
+            selectionToken,
+            auto: this.addonSubtitleSelectionWasAutomatic === true
+          });
         }
       } catch {
         if (isCurrentSelection()) this.clearHtmlSubtitleOverlay();
@@ -17496,7 +17781,8 @@ export const PlayerScreen = {
             });
             void this.syncSelectedAddonSubtitle?.(subtitle, targetCues, {
               selectionToken,
-              track: track.track
+              track: track.track,
+              auto: this.addonSubtitleSelectionWasAutomatic === true
             });
           }
         }
@@ -17564,6 +17850,10 @@ export const PlayerScreen = {
     dialog.classList.toggle("hidden", !this.subtitleDialogVisible);
     if (!this.subtitleDialogVisible) {
       dialog.innerHTML = "";
+      return;
+    }
+    if (this.subtitleManualSync) {
+      this.renderSubtitleManualSyncDialog(dialog);
       return;
     }
 
@@ -17659,12 +17949,12 @@ export const PlayerScreen = {
               (item, index) => `
             <div class="player-dialog-item player-dialog-style-item${item.id === "reset" ? " player-dialog-style-reset" : ""}${item.disabled ? " disabled" : ""}${!pointerMode && this.subtitleFocusedRail === "style" && index === this.subtitleStyleRailIndex ? " focused" : ""}" data-subtitle-rail="style" data-subtitle-index="${index}" aria-disabled="${item.disabled ? "true" : "false"}">
               ${
-                item.id === "reset"
+                item.id === "reset" || item.id === "manualSync"
                   ? `
                     <div class="player-dialog-item-center">
                       <div class="player-dialog-item-main">${escapeHtml(item.label)}</div>
                     </div>
-                    <button class="${Environment.isBrowser() ? "player-dialog-reset-button" : "player-dialog-step player-dialog-step-plus player-dialog-reset"}${item.disabled ? "" : " focusable"}${!item.disabled && !pointerMode && this.subtitleFocusedRail === "style" && index === this.subtitleStyleRailIndex && focusedStyleSide === "reset" ? " focused" : ""}" type="button" data-subtitle-style-action="reset" data-subtitle-rail="style" data-subtitle-index="${index}" data-style-id="${escapeAttribute(item.id)}" aria-label="${escapeAttribute(t("subtitle_style_reset_action", {}, "Reset Defaults"))}"${item.disabled ? " disabled" : ""}>${escapeHtml(t("subtitle_style_reset_action", {}, "Reset Defaults"))}</button>
+                    <button class="${Environment.isBrowser() ? "player-dialog-reset-button" : "player-dialog-step player-dialog-step-plus player-dialog-reset"}${item.disabled ? "" : " focusable"}${!item.disabled && !pointerMode && this.subtitleFocusedRail === "style" && index === this.subtitleStyleRailIndex && focusedStyleSide === "reset" ? " focused" : ""}" type="button" data-subtitle-style-action="${item.id === "manualSync" ? "manualSync" : "reset"}" data-subtitle-rail="style" data-subtitle-index="${index}" data-style-id="${escapeAttribute(item.id)}" aria-label="${escapeAttribute(item.id === "manualSync" ? t("subtitle_sync_to_line_action", {}, "Sync") : t("subtitle_style_reset_action", {}, "Reset Defaults"))}"${item.disabled ? " disabled" : ""}>${escapeHtml(item.id === "manualSync" ? t("subtitle_sync_to_line_action", {}, "Sync") : t("subtitle_style_reset_action", {}, "Reset Defaults"))}</button>
                   `
                   : `
                     <button class="player-dialog-step player-dialog-step-minus${item.disabled ? "" : " focusable"}${!item.disabled && !pointerMode && this.subtitleFocusedRail === "style" && index === this.subtitleStyleRailIndex && focusedStyleSide === "minus" ? " focused" : ""}" type="button" data-subtitle-style-action="decrease" data-subtitle-rail="style" data-subtitle-index="${index}" data-style-id="${escapeAttribute(item.id)}" aria-label="${escapeAttribute(`${item.label} -`)}"${item.disabled ? " disabled" : ""}>&#8722;</button>
@@ -17723,6 +18013,26 @@ export const PlayerScreen = {
   handleSubtitleDialogKey(event) {
     this.subtitleKeyboardNavigation = !event?.fromPointer;
     const keyCode = Number(event?.keyCode || 0);
+    if (this.subtitleManualSync) {
+      const state = this.subtitleManualSync;
+      // Let Back reach the caller that closes the dialog, which cancels the pick.
+      if (keyCode === 8 || keyCode === 27 || keyCode === 461 || keyCode === 10009) {
+        return false;
+      }
+      if (keyCode === 38 || keyCode === 40) {
+        state.index = clamp(
+          Number(state.index || 0) + (keyCode === 40 ? 1 : -1),
+          0,
+          Math.max(0, state.cues.length - 1)
+        );
+        this.renderSubtitleDialog();
+        return true;
+      }
+      if (keyCode === 13) {
+        this.applySubtitleManualSyncCue(state.cues[state.index]);
+      }
+      return true;
+    }
     const languages = this.getSubtitleLanguageRailItems();
     const activeLanguage =
       languages[this.subtitleLanguageRailIndex]?.key || SUBTITLE_LANGUAGE_OFF_KEY;
@@ -17856,11 +18166,16 @@ export const PlayerScreen = {
       if (this.subtitleFocusedRail === "options") {
         const option = options[this.subtitleOptionRailIndex];
         if (option?.entry) {
+          this.addonSubtitleSelectionWasAutomatic = false;
           this.applySubtitleEntry(option.entry);
         }
         return true;
       }
       if (styleItem && !styleItem.disabled) {
+        if (styleItem.id === "manualSync") {
+          this.startSubtitleManualSync();
+          return true;
+        }
         this.adjustSubtitleStyleControl(
           styleItem.id,
           this.getSubtitleStyleControlDelta(this.subtitleStyleControlSide),
@@ -21654,6 +21969,14 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       return true;
     }
 
+    const manualSyncCue = target.closest?.("[data-manual-sync-cue]");
+    if (manualSyncCue && this.subtitleManualSync) {
+      this.applySubtitleManualSyncCue(
+        this.subtitleManualSync.cues[Number(manualSyncCue.dataset.manualSyncCue)]
+      );
+      return true;
+    }
+
     const controlButton = target.closest?.(".player-control-btn[data-action]");
     if (controlButton) {
       this.performControlAction(controlButton.dataset.action || "");
@@ -21666,6 +21989,14 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       return true;
     }
 
+    const syncCueNode = target.closest?.("[data-subtitle-sync-index]");
+    if (syncCueNode && this.subtitleManualSync) {
+      this.applySubtitleManualSyncCue(
+        this.subtitleManualSync.cues[Number(syncCueNode.dataset.subtitleSyncIndex)]
+      );
+      return true;
+    }
+
     const subtitleStep = target.closest?.("[data-subtitle-style-action]");
     if (subtitleStep && this.subtitleDialogVisible) {
       this.cancelSubtitlePointerScrollTransaction();
@@ -21675,6 +22006,10 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       if (styleItem && !styleItem.disabled) {
         this.subtitleStyleRailIndex = styleIndex;
         const action = String(subtitleStep.dataset.subtitleStyleAction || "").toLowerCase();
+        if (action === "manualsync") {
+          this.startSubtitleManualSync();
+          return true;
+        }
         const side = action === "increase" ? "plus" : action === "reset" ? "reset" : "minus";
         this.subtitleStyleControlSide = side;
         this.adjustSubtitleStyleControl(

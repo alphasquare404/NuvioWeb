@@ -1,5 +1,16 @@
 export const SUBTITLE_AUTO_SYNC_MIN_CUES = 4;
+// Android AutoSyncPreferences: the sync tolerance is a user setting, not a
+// constant, so a person can accept a few hundred milliseconds of drift instead
+// of having AutoSync retime an otherwise fine subtitle.
+export const SUBTITLE_AUTO_SYNC_TOLERANCE_OPTIONS_MS = [0, 100, 200, 300, 400, 500];
 export const SUBTITLE_AUTO_SYNC_TOLERANCE_MS = 300;
+
+export function normalizeSubtitleAutoSyncToleranceMs(value) {
+  const tolerance = Math.trunc(Number(value));
+  return SUBTITLE_AUTO_SYNC_TOLERANCE_OPTIONS_MS.includes(tolerance)
+    ? tolerance
+    : SUBTITLE_AUTO_SYNC_TOLERANCE_MS;
+}
 
 // Limit the timing payload from add-ons independently of the renderer.
 const MAX_TARGET_CUES = 16384;

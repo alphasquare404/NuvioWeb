@@ -1559,6 +1559,27 @@
   padding: 6px 0;
   border-bottom: 1px solid var(--nv-line);
 }
+.desktop-browser #player #playerUiRoot.player-presentation button.nv-style-item.nv-style-button {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--nv-line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.desktop-browser
+  #player
+  #playerUiRoot.player-presentation
+  button.nv-style-item.nv-style-button:hover,
+.desktop-browser
+  #player
+  #playerUiRoot.player-presentation
+  button.nv-style-item.nv-style-button:focus-visible {
+  background: var(--nv-hover, rgba(255, 255, 255, 0.06));
+}
 .desktop-browser #player #playerUiRoot.player-presentation .nv-style-copy small {
   display: block;
   color: var(--nv-soft);
