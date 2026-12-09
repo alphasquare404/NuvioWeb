@@ -3485,4 +3485,11 @@
     <string name="party_chat_empty">No messages yet</string>
     <string name="party_chat_failed">Not sent. Tap to retry</string>
     <string name="party_chat_retry">Retry</string>
+    <string name="party_tab_party">Party</string>
+    <string name="party_tab_chat">Chat</string>
+    <string name="party_in_party">In a party</string>
+    <string name="party_not_in_party">Not in a party</string>
+    <string name="party_members_title">Members</string>
+    <string name="party_host_settings">Host settings</string>
+    <string name="party_joining">Joining…</string>
 </resources>
