@@ -1,0 +1,107 @@
+/** HTTP range reads shared by the subtitle hash probe. */
+export function requestHeaders(headers = {}) {
+  const result = {};
+  Object.entries(headers || {}).forEach(([name, value]) => {
+    if (
+      !String(name).toLowerCase().startsWith("range") &&
+      !String(name).toLowerCase().startsWith("accept-encoding") &&
+      value != null
+    ) {
+      result[name] = String(value);
+    }
+  });
+  return result;
+}
+
+// A browser without AbortController still gets a working probe: the timer
+// settles it and cancels the bodies still being read.
+export async function runRangeProbe(timeoutMs, task) {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const probe = { signal: controller?.signal, expired: false, readers: new Set() };
+  let settle = () => {};
+  const timeout = setTimeout(() => {
+    probe.expired = true;
+    controller?.abort();
+    probe.readers.forEach((reader) => void reader.cancel().catch(() => {}));
+    settle([]);
+  }, timeoutMs);
+  try {
+    return await Promise.race([
+      Promise.resolve()
+        .then(() => task(probe))
+        .catch(() => []),
+      new Promise((resolve) => {
+        settle = resolve;
+      })
+    ]);
+  } finally {
+    clearTimeout(timeout);
+    controller?.abort();
+  }
+}
+
+// partialOnly rejects a server that ignores Range and sends the whole file.
+export async function fetchRange(
+  url,
+  headers,
+  start,
+  length,
+  probe = null,
+  { partialOnly = false, onResponse = null } = {}
+) {
+  if (probe?.expired) {
+    return null;
+  }
+  let reader;
+  try {
+    const response = await fetch(url, {
+      headers: {
+        ...requestHeaders(headers),
+        Range: `bytes=${start}-${start + length - 1}`,
+        "Accept-Encoding": "identity"
+      },
+      ...(probe?.signal ? { signal: probe.signal } : {}),
+      credentials: "omit"
+    });
+    if (probe?.expired) {
+      return null;
+    }
+    // Lets a caller read response headers (Content-Disposition) without another request.
+    onResponse?.(response);
+    const range = response.headers.get("content-range");
+    const validStatus =
+      response.status === 206 || (response.status === 200 && start === 0 && !partialOnly);
+    if (
+      !validStatus ||
+      (range && !new RegExp(`^bytes ${start}-\\d+/\\d+$`, "i").test(range)) ||
+      !response.body?.getReader
+    ) {
+      return null;
+    }
+    reader = response.body.getReader();
+    probe?.readers.add(reader);
+    const bytes = new Uint8Array(length);
+    let read = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        return bytes.subarray(0, read);
+      }
+      if (read + value.length > length) {
+        return null;
+      }
+      bytes.set(value, read);
+      read += value.length;
+      if (read === length) {
+        return bytes;
+      }
+    }
+  } catch (_) {
+    return null;
+  } finally {
+    if (reader) {
+      probe?.readers.delete(reader);
+      void reader.cancel().catch(() => {});
+    }
+  }
+}

@@ -125,6 +125,7 @@ import {
   requestAddonLogo
 } from "../../../core/media/addonLogoCache.js";
 import { subtitleRepository } from "../../../data/repository/subtitleRepository.js";
+import { computeOpenSubtitlesHash } from "../../../core/player/openSubtitlesHash.js";
 import { streamRepository } from "../../../data/repository/streamRepository.js";
 import { PluginProviderPlaysStore } from "../../../data/local/pluginProviderPlaysStore.js";
 import { scraperIdFromPluginBingeGroup } from "../../../core/streams/pluginBingeGroup.js";
@@ -2810,6 +2811,46 @@ export const PlayerScreen = {
         rawStream.filename ||
         this.params?.filename ||
         null
+    };
+  },
+
+  // Android TV parity: when the add-on did not supply a hash, compute the
+  // OpenSubtitles hash from the direct http(s) file (two range reads). Anything
+  // without a readable size or Range support keeps the lookup hints unchanged.
+  async resolveSubtitleLookupHash(lookup) {
+    if (!lookup || lookup.videoHash) {
+      return lookup;
+    }
+    const url = String(this.activePlaybackUrl || "").trim();
+    if (!/^https?:\/\//i.test(url)) {
+      return lookup;
+    }
+    const bare = url.toLowerCase().split(/[?#]/)[0];
+    if (/\.(m3u8|mpd)$/.test(bare)) {
+      return lookup;
+    }
+    if (!this.openSubtitlesHashCache) {
+      this.openSubtitlesHashCache = new Map();
+    }
+    let pending = this.openSubtitlesHashCache.get(url);
+    if (!pending) {
+      const currentStream = this.getCurrentStreamCandidate();
+      const headers = currentStream?.headers || currentStream?.raw?.headers || {};
+      pending = computeOpenSubtitlesHash(url, headers).catch(() => null);
+      if (this.openSubtitlesHashCache.size >= 8) {
+        this.openSubtitlesHashCache.clear();
+      }
+      this.openSubtitlesHashCache.set(url, pending);
+    }
+    const result = await pending;
+    if (!result?.hash) {
+      return lookup;
+    }
+    return {
+      ...lookup,
+      videoHash: lookup.videoHash || result.hash,
+      videoSize: lookup.videoSize || result.fileSize,
+      filename: lookup.filename || result.filename || null
     };
   },
 
@@ -21044,7 +21085,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     this.subtitleLoading = true;
 
     const sidecarSubtitles = this.collectStreamSidecarSubtitles();
-    const subtitleLookup = this.buildSubtitleLookupContext();
+    const subtitleLookup = await this.resolveSubtitleLookupHash(this.buildSubtitleLookupContext());
     try {
       const offlineSubtitles = await this.loadOfflineSubtitleTracks().catch(() => []);
       if (requestToken !== this.subtitleLoadToken) return;
