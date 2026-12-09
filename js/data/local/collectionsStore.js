@@ -1,5 +1,7 @@
-import { createProfileScopedStore } from "./profileScopedStore.js";
+import { LocalStore } from "../../core/storage/localStore.js";
 import { ProfileManager } from "../../core/profile/profileManager.js";
+import { registerAccountRuntimeResetHandler } from "../../core/auth/accountLocalDataReset.js";
+import { CollectionsIdb } from "./collectionsIdb.js";
 
 const KEY = "collectionsState";
 const listeners = new Set();
@@ -249,36 +251,30 @@ function normalizeState(value = {}) {
   };
 }
 
-const store = createProfileScopedStore({
-  key: KEY,
-  // Collections are user content, not a profile-1 default template.
-  seedFromPrimary: false,
-  legacyMigration: "active",
-  normalize: normalizeState,
-  merge(current, partial) {
-    const next = partial && typeof partial === "object" ? partial : {};
-    return normalizeState({
-      ...(current || {}),
-      ...next,
-      collections: Array.isArray(next.collections)
-        ? next.collections
-        : Array.isArray(current?.collections)
-          ? current.collections
-          : []
-    });
-  }
-});
+// Collection state lives in IndexedDB, keyed by profile id. The rest of the app
+// keeps its synchronous API: reads come from an in-memory cache that hydrate()
+// fills once at startup, writes update the cache first and persist after.
+// flush() is what a pull awaits to know the write actually landed.
+const LEGACY_STORAGE_VERSION_KEY = "collectionsStorageVersion";
+const STORAGE_VERSION = 2;
 
-function queueCollectionSync(profileId = null, mutation = null) {
-  import("../../core/profile/collectionSyncService.js")
-    .then(({ CollectionSyncService }) => CollectionSyncService.triggerPush(profileId, mutation))
-    .catch((error) => {
-      console.warn("Collection sync enqueue failed", error);
-    });
+let cache = null;
+let hydratePromise = null;
+const pendingWrites = new Map();
+
+function ensureCache() {
+  if (!cache) {
+    cache = new Map();
+  }
+  return cache;
 }
 
 function cloneCollections(collections = []) {
   return JSON.parse(JSON.stringify(Array.isArray(collections) ? collections : []));
+}
+
+function normalizeCollections(value) {
+  return normalizeState({ collections: value }).collections;
 }
 
 function generateId() {
@@ -288,6 +284,110 @@ function generateId() {
   return `collection_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+// The pre-IndexedDB shape: a profile-scoped envelope under localStorage, or a
+// bare array/object from before profiles existed. The bare shape belonged to
+// whichever profile was active when it was first read, and this migration keeps
+// that behaviour instead of inventing a wider distribution.
+function readLegacyCollections() {
+  const raw = LocalStore.get(KEY, null);
+  if (raw == null) {
+    return null;
+  }
+  if (raw && typeof raw === "object" && raw.__profileScoped === true && raw.profiles) {
+    const profiles = {};
+    Object.entries(raw.profiles || {}).forEach(([profileId, slice]) => {
+      profiles[String(profileId)] = normalizeCollections(slice?.collections || slice || []);
+    });
+    return { profiles };
+  }
+  return { profiles: { [resolveProfileId(null)]: normalizeCollections(raw) } };
+}
+
+function clearLegacyCollections() {
+  try {
+    LocalStore.remove(KEY);
+    LocalStore.set(LEGACY_STORAGE_VERSION_KEY, STORAGE_VERSION);
+  } catch (_error) {
+    // Diagnostic marker only.
+  }
+}
+
+// Browsers without IndexedDB fall back to one localStorage envelope. That can
+// fail for size, and the failure is reported rather than ignored so a pull is
+// never recorded as persisted when it was not.
+function persistLegacyEnvelope() {
+  const envelope = { __profileScoped: true, version: 1, profiles: {} };
+  ensureCache().forEach((collections, profileId) => {
+    envelope.profiles[String(profileId)] = { collections };
+  });
+  return LocalStore.set(KEY, envelope) !== false;
+}
+
+function persistProfile(profileId, collections) {
+  const write = CollectionsIdb.save(profileId, collections).then((saved) => {
+    if (saved) {
+      return true;
+    }
+    return CollectionsIdb.isAvailable() ? false : persistLegacyEnvelope();
+  });
+  pendingWrites.set(String(profileId), write);
+  return write;
+}
+
+async function hydrateInternal() {
+  const memory = ensureCache();
+  const fromIdb = await CollectionsIdb.loadAll();
+  if (fromIdb) {
+    Object.entries(fromIdb).forEach(([profileId, collections]) => {
+      memory.set(String(profileId), normalizeCollections(collections));
+    });
+  }
+  const legacy = readLegacyCollections();
+  if (legacy) {
+    Object.entries(legacy.profiles).forEach(([profileId, collections]) => {
+      if (!memory.has(String(profileId)) && collections.length) {
+        memory.set(String(profileId), collections);
+        void persistProfile(String(profileId), collections);
+      }
+    });
+    clearLegacyCollections();
+  }
+  const activeProfileId = resolveProfileId(null);
+  notifyListeners(activeProfileId, memory.get(activeProfileId) || []);
+  return memory;
+}
+
+function readProfile(profileId) {
+  const memory = ensureCache();
+  const resolvedProfileId = resolveProfileId(profileId);
+  if (!hydratePromise) {
+    void hydrate();
+  }
+  if (!memory.has(resolvedProfileId)) {
+    return null;
+  }
+  return memory.get(resolvedProfileId);
+}
+
+function queueCollectionSync(profileId = null, mutation = null) {
+  import("../../core/profile/collectionSyncService.js")
+    .then(({ CollectionSyncService }) => CollectionSyncService.triggerPush(profileId, mutation))
+    .catch((error) => {
+      console.warn("Collection sync enqueue failed", error);
+    });
+}
+
+export function hydrate() {
+  if (!hydratePromise) {
+    hydratePromise = hydrateInternal().catch((error) => {
+      console.warn("Collection hydration failed", error);
+      hydratePromise = null;
+      return ensureCache();
+    });
+  }
+  return hydratePromise;
+}
+
 export function buildCollectionHomeKey(collection = {}) {
   return `collection_${stringOrEmpty(collection.id)}`;
 }
@@ -295,20 +395,22 @@ export function buildCollectionHomeKey(collection = {}) {
 export const CollectionsStore = {
   generateId,
 
+  hydrate,
+
   getState() {
-    return store.get();
+    return { collections: cloneCollections(readProfile(null) || []) };
   },
 
   getStateForProfile(profileId) {
-    return store.getForProfile(profileId);
+    return { collections: cloneCollections(readProfile(profileId) || []) };
   },
 
   get() {
-    return cloneCollections(this.getState().collections);
+    return cloneCollections(readProfile(null) || []);
   },
 
   getForProfile(profileId) {
-    return cloneCollections(this.getStateForProfile(profileId).collections);
+    return cloneCollections(readProfile(profileId) || []);
   },
 
   subscribe(listener) {
@@ -320,13 +422,18 @@ export const CollectionsStore = {
   },
 
   replaceForProfile(profileId, collections = [], { silentSync = false } = {}) {
+    const memory = ensureCache();
     const resolvedProfileId = resolveProfileId(profileId);
-    const previous = this.getForProfile(resolvedProfileId);
-    const normalized = normalizeState({ collections }).collections;
-    store.replaceForProfile(resolvedProfileId, { collections: normalized }, { silentSync: true });
+    const previous = memory.get(resolvedProfileId) || [];
+    const normalized = normalizeCollections(collections);
+    memory.set(resolvedProfileId, normalized);
     notifyListeners(resolvedProfileId, normalized);
+    void persistProfile(resolvedProfileId, normalized);
     if (!silentSync) {
-      queueCollectionSync(resolvedProfileId, { before: previous, after: normalized });
+      queueCollectionSync(resolvedProfileId, {
+        before: cloneCollections(previous),
+        after: cloneCollections(normalized)
+      });
     }
     return cloneCollections(normalized);
   },
@@ -336,7 +443,7 @@ export const CollectionsStore = {
   },
 
   exportToJson(collections = []) {
-    return JSON.stringify(normalizeState({ collections }).collections);
+    return JSON.stringify(normalizeCollections(collections));
   },
 
   importFromJson(json = "") {
@@ -370,5 +477,47 @@ export const CollectionsStore = {
     const id = stringOrEmpty(collectionId);
     const next = this.getForProfile(options.profileId).filter((entry) => entry.id !== id);
     return this.replaceForProfile(options.profileId, next, options);
+  },
+
+  /** Settle every queued write. False when one of them did not land. */
+  async flush() {
+    const writes = Array.from(pendingWrites.values());
+    pendingWrites.clear();
+    if (!writes.length) {
+      return true;
+    }
+    const settled = await Promise.allSettled(writes);
+    return settled.every((entry) => entry.status === "fulfilled" && entry.value !== false);
+  },
+
+  async removeProfile(profileId) {
+    const resolvedProfileId = resolveProfileId(profileId);
+    ensureCache().delete(resolvedProfileId);
+    pendingWrites.delete(resolvedProfileId);
+    notifyListeners(resolvedProfileId, []);
+    if (CollectionsIdb.isAvailable()) {
+      await CollectionsIdb.remove(resolvedProfileId);
+    } else {
+      persistLegacyEnvelope();
+    }
+  },
+
+  async resetAll() {
+    if (cache) {
+      cache.clear();
+    }
+    pendingWrites.clear();
+    try {
+      LocalStore.remove(KEY);
+      LocalStore.remove(LEGACY_STORAGE_VERSION_KEY);
+    } catch (_error) {
+      // Nothing left to clear.
+    }
+    await CollectionsIdb.clear();
+    // Signing out must leave the next account to hydrate from scratch.
+    hydratePromise = null;
+    notifyListeners(resolveProfileId(null), []);
   }
 };
+
+registerAccountRuntimeResetHandler(() => CollectionsStore.resetAll());

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { build } from "esbuild";
+
+const homeSource = readFileSync(new URL("./homeScreen.js", import.meta.url), "utf8");
+const homeCss = readFileSync(new URL("../../../../css/components.css", import.meta.url), "utf8");
 
 const bundle = await build({
   entryPoints: [fileURLToPath(new URL("./homeScreen.js", import.meta.url))],
@@ -34,6 +38,7 @@ function makeCard(animated = true) {
   const image = new globalThis.HTMLImageElement();
   Object.assign(image, {
     dataset: { src: "https://example.org/focused.webp" },
+    hidden: false,
     getAttribute: (key) => attributes.get(key) ?? null,
     setAttribute: (key, value) => attributes.set(key, value),
     removeAttribute: (key) => attributes.delete(key)
@@ -84,6 +89,9 @@ test("collection animations follow hover and keyboard focus, and release inactiv
   const active = ({ card, image }, expected) => {
     assert.equal(card.classList.contains("is-focus-gif-active"), expected);
     assert.equal(image.getAttribute("src"), expected ? image.dataset.src : null);
+    // Released images are hidden: without a source some browsers paint the
+    // broken-image placeholder through the opacity fade.
+    assert.equal(image.hidden, !expected);
   };
 
   dispatch("mouseover", first.card);
@@ -120,4 +128,24 @@ test("collection animations follow hover and keyboard focus, and release inactiv
   dispatch("mouseover", first.card);
   screen.syncFocusedCollectionCardState(null);
   active(first, false);
+
+  // Leaving the card that also owns keyboard focus stops the animation. It used to
+  // be re-hydrated from the stale focus node, so the ended GIF (a logo frame) stayed
+  // on top of the static cover and read as a broken image.
+  document.activeElement = first.card;
+  dispatch("focusin", first.card);
+  active(first, true);
+  dispatch("mouseover", first.card);
+  dispatch("mouseout", first.card);
+  active(first, false);
+});
+
+test("a failed focus GIF is hidden instead of painted as a broken image", () => {
+  // The overlay can fail (hotlink refused, expired URL). It must not leave the
+  // browser's broken-image placeholder over the card.
+  assert.match(
+    homeSource,
+    /class="home-poster-focus-gif"[\s\S]*?onerror="this\.removeAttribute\('src'\); this\.hidden = true;"/
+  );
+  assert.match(homeCss, /\.home-poster-focus-gif\[hidden\]\s*\{\s*display:\s*none;/);
 });

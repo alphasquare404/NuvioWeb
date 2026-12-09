@@ -75,6 +75,8 @@ EOF
   write_value YOUTUBE_PROXY_URL "${YOUTUBE_PROXY_URL:-youtube-proxy.html}"; printf ',\n'
   write_value TV_LOGIN_WEB_BASE_URL "${TV_LOGIN_WEB_BASE_URL:-}"; printf ',\n'
   write_value INTRODB_API_URL "${INTRODB_API_URL:-https://api.introdb.app/}"; printf ',\n'
+  write_value ANISKIP_API_URL "${ANISKIP_API_URL:-https://api.aniskip.com/v2/}"; printf ',\n'
+  write_value ANIME_SKIP_API_URL "${ANIME_SKIP_API_URL:-https://api.anime-skip.com/}"; printf ',\n'
   write_value IMDB_RATINGS_API_BASE_URL "${IMDB_RATINGS_API_BASE_URL:-}"; printf ',\n'
   write_value IMDB_TAPFRAME_API_BASE_URL "${IMDB_TAPFRAME_API_BASE_URL:-}"; printf ',\n'
   write_value AVATAR_PUBLIC_BASE_URL "${AVATAR_PUBLIC_BASE_URL:-}"; printf ',\n'

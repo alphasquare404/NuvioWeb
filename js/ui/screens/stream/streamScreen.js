@@ -16,6 +16,13 @@ import {
 import { BrowserOfflineDownloadOptions } from "../../components/browserOfflineDownloadOptions.js";
 import { filterFilenameStreams } from "../../../core/streams/filenameStreamPolicy.js";
 import { renderFilenamePlaybackBadge } from "../../components/filenamePlaybackBadge.js";
+import { PartyRepository } from "../../../core/party/partyRepository.js";
+import {
+  isPartyHost,
+  partyMediaKey,
+  partyMember,
+  partyStreamToEntry
+} from "../../../core/party/partyModels.js";
 import { resolveHdrPreference } from "../../../core/streams/streamHdrPreference.js";
 
 import {
@@ -793,6 +800,7 @@ export const StreamScreen = {
     this.addonLogoLookup = {};
     this.addonFilter = "all";
     this.hasRenderedStreamRouteShell = false;
+    this.bindStreamParty?.();
     // Returning here from the player is a back navigation, not a fresh open, so
     // do not auto-resume or auto-play again. Otherwise exiting the player drops
     // back onto the stream list and immediately relaunches, looping forever.
@@ -1774,8 +1782,80 @@ export const StreamScreen = {
       PlayerSettingsStore.get()
     );
     this._directFilterHidden = 0;
-    return filter === "all" ? ordered : ordered.filter((stream) => stream.addonName === filter);
+    const filtered =
+      filter === "all" ? ordered : ordered.filter((stream) => stream.addonName === filter);
+    const partyEntry = this.getPartySharedEntry?.();
+    if (!partyEntry) return filtered;
+    if (filter !== "all" && filter !== partyEntry.addonName) return filtered;
+    return [partyEntry, ...filtered.filter((stream) => stream.id !== partyEntry.id)];
   },
+
+  // The host's shared link for this title, as a stream entry for the list.
+  streamPartyKey() {
+    const contentId =
+      String(this.params?.itemId || "").trim() || String(this.params?.videoId || "").split(":")[0];
+    const type = String(this.params?.itemType || "").toLowerCase();
+    const metaType = type === "tv" || type === "show" ? "series" : type || "movie";
+    const season = Number(this.params?.season);
+    const episode = Number(this.params?.episode);
+    return partyMediaKey(
+      metaType,
+      contentId,
+      Number.isInteger(season) ? season : null,
+      Number.isInteger(episode) ? episode : null
+    );
+  },
+
+  getPartySharedEntry() {
+    const party = PartyRepository.getState().party;
+    const stream = PartyRepository.getSharedStream();
+    if (!party || isPartyHost(party) || !stream || stream.media_key !== this.streamPartyKey()) {
+      this.partySharedCache = null;
+      return null;
+    }
+    const hostName = partyMember(party, party.hostMemberId)?.display_name || "";
+    const cached = this.partySharedCache;
+    if (cached && cached.stream === stream && cached.hostName === hostName) return cached.entry;
+    const base = partyStreamToEntry(stream);
+    const entry = {
+      ...base,
+      addonName: t("party_shared_by", [hostName], "Shared by %1$s"),
+      badges: [...(base.badges || []), { name: t("party_source", {}, "Party's source") }],
+      partyHostName: hostName
+    };
+    this.partySharedCache = { stream, hostName, entry };
+    return entry;
+  },
+
+  bindStreamParty() {
+    this.unbindStreamParty();
+    let previousShared = this.getPartySharedEntry();
+    let previousMediaKey = PartyRepository.getState().party?.mediaKey || "";
+    const refresh = () => {
+      const shared = this.getPartySharedEntry();
+      const mediaKey = PartyRepository.getState().party?.mediaKey || "";
+      if (shared === previousShared && mediaKey === previousMediaKey) return;
+      const appeared = shared && shared !== previousShared;
+      previousShared = shared;
+      previousMediaKey = mediaKey;
+      this._filteredStreamsCache = null;
+      if (appeared && !this.streamUserMovedFocus) {
+        this.focusState = { zone: "card", row: 0, action: "play" };
+      }
+      this.requestRender?.({ delayMs: 0 });
+    };
+    this.streamPartyUnsubscribers = [
+      PartyRepository.subscribeState(refresh),
+      PartyRepository.subscribeSharedStream(refresh)
+    ];
+  },
+
+  unbindStreamParty() {
+    this.streamPartyUnsubscribers?.forEach((unsubscribe) => unsubscribe?.());
+    this.streamPartyUnsubscribers = [];
+    this.partySharedCache = null;
+  },
+
   hasPendingSourceLoads(filter = this.addonFilter) {
     if (!Array.isArray(this.sourceChips) || !this.sourceChips.length) {
       return Boolean(this.loading);
@@ -3902,6 +3982,7 @@ export const StreamScreen = {
   },
 
   cleanup() {
+    this.unbindStreamParty?.();
     if (this.params?.discoveryId && this._passingDiscoveryToPlayer !== this.params.discoveryId)
       autoplayDiscovery(this.params.discoveryId)?.cancel();
     this._passingDiscoveryToPlayer = null;

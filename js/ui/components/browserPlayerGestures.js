@@ -130,8 +130,21 @@ export function bindBrowserPlayerGestures(
   };
 
   const onPointerMove = (event) => {
-    if (!active || active.pointerId !== event.pointerId || active.holdActive) return;
+    if (!active || active.pointerId !== event.pointerId) return;
     const point = pointFor(event);
+    if (active.holdActive) {
+      const holdDeltaX = point.x - active.point.x;
+      const holdDeltaY = point.y - active.point.y;
+      if (Math.hypot(holdDeltaX, holdDeltaY) <= PLAYER_GESTURE_HOLD_MOVE_TOLERANCE_PX) return;
+      // A slow drag starts with a pause. The drag wins: release the 2x hold and
+      // anchor the seek where the finger is now instead of ignoring the movement.
+      active.holdActive = false;
+      onHoldChange(false);
+      active.point = point;
+      // The release after a hold-turned-drag is not a tap either.
+      active.moved = true;
+      clearPendingTap();
+    }
     const deltaX = point.x - active.point.x;
     const deltaY = point.y - active.point.y;
     if (!active.axis && Math.hypot(deltaX, deltaY) > PLAYER_GESTURE_HOLD_MOVE_TOLERANCE_PX) {
@@ -240,6 +253,13 @@ export function bindBrowserPlayerGestures(
   const onVisibilityChange = () => {
     if (document.hidden) cancelActive();
   };
+  // A third safety net: when pointer capture is lost (iOS does it on long presses),
+  // the release can land outside the surface. Ending the gesture here keeps a
+  // persistent preview from staying on screen without committing the seek.
+  const onWindowPointerEnd = (event) => {
+    if (!active || Number(event.pointerId) !== Number(active.pointerId)) return;
+    finishPointer(event, { cancelled: event.type === "pointercancel" });
+  };
   const onPointerCancel = (event) => finishPointer(event, { cancelled: true });
   const onLostPointerCapture = (event) => finishPointer(event, { cancelled: true });
 
@@ -251,6 +271,8 @@ export function bindBrowserPlayerGestures(
   surface.addEventListener("contextmenu", onContextMenu);
   surface.addEventListener("dblclick", onDoubleClick, true);
   surface.addEventListener("click", onClick, true);
+  window.addEventListener("pointerup", onWindowPointerEnd, true);
+  window.addEventListener("pointercancel", onWindowPointerEnd, true);
   window.addEventListener("blur", onWindowBlur);
   document.addEventListener("visibilitychange", onVisibilityChange);
 
@@ -265,6 +287,8 @@ export function bindBrowserPlayerGestures(
     surface.removeEventListener("contextmenu", onContextMenu);
     surface.removeEventListener("dblclick", onDoubleClick, true);
     surface.removeEventListener("click", onClick, true);
+    window.removeEventListener("pointerup", onWindowPointerEnd, true);
+    window.removeEventListener("pointercancel", onWindowPointerEnd, true);
     window.removeEventListener("blur", onWindowBlur);
     document.removeEventListener("visibilitychange", onVisibilityChange);
   };

@@ -10,6 +10,8 @@ services:
       TV_LOGIN_WEB_BASE_URL: ${TV_LOGIN_WEB_BASE_URL:-}
       TMDB_API_KEY: ${TMDB_API_KEY:-}
       INTRODB_API_URL: "${INTRODB_API_URL:-https://api.introdb.app/}"
+      ANISKIP_API_URL: "${ANISKIP_API_URL:-https://api.aniskip.com/v2/}"
+      ANIME_SKIP_API_URL: "${ANIME_SKIP_API_URL:-https://api.anime-skip.com/}"
       IMDB_RATINGS_API_BASE_URL: ${IMDB_RATINGS_API_BASE_URL:-}
       IMDB_TAPFRAME_API_BASE_URL: ${IMDB_TAPFRAME_API_BASE_URL:-}
       AVATAR_PUBLIC_BASE_URL: ${AVATAR_PUBLIC_BASE_URL:-}

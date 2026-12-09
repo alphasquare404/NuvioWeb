@@ -2,6 +2,7 @@ import { renderAutoplaySources, bindAutoplaySources } from "./autoplaySourcesDia
 import { listAutoplayStreamAddons } from "./autoplayAddonSelection.js";
 import { bindMediaConnections, renderMediaConnections } from "./mediaConnectionsPanel.js";
 import { MediaConnectionsStore } from "../../../core/media/mediaConnections.js";
+import { WatchProgressStore } from "../../../data/local/watchProgressStore.js";
 import { normalizeAccentColor, accentTextColor } from "../../../core/theme/accentColor.js";
 import {
   INTEGRATION_SERVICES,
@@ -205,6 +206,17 @@ import {
 } from "../supporters/supportersData.js";
 import { LICENSES_ATTRIBUTION_SECTIONS } from "./licensesAttributionsScreen.js";
 import { AvatarRepository } from "../../../data/remote/supabase/avatarRepository.js";
+import { PartyRepository } from "../../../core/party/partyRepository.js";
+import {
+  formatPartyCode,
+  isValidPartyCode,
+  normalizePartyCode
+} from "../../../core/party/partyModels.js";
+import { PartySync } from "../../../core/party/partySync.js";
+import { openPartyMedia } from "../party/partyNavigation.js";
+import { partyWebJoinLink } from "../party/partyLinks.js";
+import { partyErrorText } from "../party/partyScreenContent.js";
+import { openPartyConfirm } from "../../components/partyConfirm.js";
 import {
   deleteAllBrowserOfflineMedia,
   deleteAllBrowserOfflineSubtitles,
@@ -972,6 +984,11 @@ const SECTION_META = [
     subtitleKey: "settings.sections.integration.subtitle"
   },
   {
+    id: "watchParty",
+    labelKey: "party_title",
+    subtitleKey: "party_join_description"
+  },
+  {
     id: "playback",
     labelKey: "settings.sections.playback.label",
     subtitleKey: "settings.sections.playback.subtitle"
@@ -1018,7 +1035,7 @@ const SECTION_GROUPS = [
     key: "watching",
     labelKey: "settings_group_watching",
     fallback: "Watching",
-    ids: ["playback", "downloads"]
+    ids: ["playback", "watchParty", "downloads"]
   },
   {
     key: "system",
@@ -1036,6 +1053,7 @@ const SECTION_ACCENTS = {
   layout: "59 130 246",
   contentDiscovery: "16 185 129",
   integration: "56 189 248",
+  watchParty: "56 189 248",
   streams: "245 158 11",
   trakt: "239 68 68",
   playback: "167 139 250",
@@ -1052,6 +1070,7 @@ const SECTION_ICONS = {
   contentDiscovery: "explore",
   plugins: "build",
   integration: "link",
+  watchParty: "groups",
   streams: "style",
   downloads: "download",
   advanced: "tune",
@@ -1303,9 +1322,14 @@ function maskValue(value, fallback) {
     return fallback;
   }
   if (trimmed.length <= 4) {
-    return "â€¢â€¢â€¢â€¢";
+    return "••••";
   }
-  return `â€¢â€¢â€¢â€¢â€¢â€¢${trimmed.slice(-4)}`;
+  return `••••••${trimmed.slice(-4)}`;
+}
+
+// A client id is a credential, not a hint: show nothing of it, only that one is set.
+function maskSecret(value, fallback) {
+  return String(value || "").trim() ? "\u2022".repeat(8) : fallback;
 }
 
 function labelForFont(fontFamily) {
@@ -1784,12 +1808,6 @@ function renderModeLabel(value) {
 
 function escapeSelector(value) {
   return String(value ?? "").replace(/["\\]/g, "\\$&");
-}
-
-function plannedSubtitle(subtitle) {
-  return subtitle
-    ? t("common.comingSoonWithContext", { subject: subtitle })
-    : t("common.comingSoon");
 }
 
 function focusKeySelector(selector, key) {
@@ -2552,7 +2570,12 @@ export const SettingsScreen = {
       const listeners = {
         wheel: (event) => this.handleWheelEvent(event),
         click: (event) => this.handleClickEvent(event),
-        input: (event) => this.handleLayoutRangeInput(event),
+        input: (event) => {
+          this.handleWatchPartyInput(event);
+          this.handleLayoutRangeInput(event);
+        },
+        keydown: (event) => this.handleWatchPartyKeydown(event),
+        paste: (event) => this.handleWatchPartyPaste(event),
         change: (event) => {
           if (event.target?.matches?.("[data-appearance-color]"))
             void this.handleCustomAccentChange(event);
@@ -2564,8 +2587,35 @@ export const SettingsScreen = {
       this.container.addEventListener("wheel", listeners.wheel, { passive: false });
       this.container.addEventListener("click", listeners.click);
       this.container.addEventListener("input", listeners.input);
+      this.container.addEventListener("keydown", listeners.keydown);
+      this.container.addEventListener("paste", listeners.paste);
       this.container.addEventListener("change", listeners.change);
       this.container.addEventListener("pointercancel", listeners.pointercancel);
+    }
+    if (!this.watchPartyDelegationInstalled) {
+      this.watchPartyDelegationInstalled = true;
+      this.watchPartyDelegationHandler = (event) => this.handleWatchPartyDelegatedClick(event);
+      document.addEventListener("click", this.watchPartyDelegationHandler, true);
+    }
+    if (!this.watchPartyKeydownInstalled) {
+      this.watchPartyKeydownInstalled = true;
+      this.watchPartyKeydownHandler = (event) => this.handleWatchPartyWindowKeydown(event);
+      window.addEventListener("keydown", this.watchPartyKeydownHandler, true);
+    }
+    if (!this.watchPartyMessagesSubscribed) {
+      this.watchPartyMessagesSubscribed = true;
+      PartyRepository.subscribeMessages(() => this.handleWatchPartyMessagesChanged());
+    }
+    if (!this.watchPartyStateSubscribed) {
+      this.watchPartyStateSubscribed = true;
+      PartyRepository.subscribeState(() => this.refreshWatchPartyMembers());
+    }
+    if (!this.watchPartyPlaybackSubscribed) {
+      this.watchPartyPlaybackSubscribed = true;
+      PartyRepository.subscribePlayback(() => this.refreshWatchPartyProgress());
+    }
+    if (PartyRepository.getState().party) {
+      void PartyRepository.loadMessages?.().catch?.(() => {});
     }
     if (Platform.isBrowser()) {
       this.browserHorizontalTabScrollCleanup?.();
@@ -3728,7 +3778,7 @@ export const SettingsScreen = {
     }
     if (state.status === "starting") {
       return `<div class="settings-debrid-auth-loading">${renderLoadingIndicator({ size: "small" })}<span>${escapeHtml(
-        t("debrid_device_auth_starting", {}, `Starting ${state.provider.displayName} sign-inâ€¦`)
+        t("debrid_device_auth_starting", {}, `Starting ${state.provider.displayName} sign-in…`)
       )}</span></div>`;
     }
     if (state.status === "waiting" && state.session) {
@@ -3758,7 +3808,7 @@ export const SettingsScreen = {
             )}</button>
           </div>
           <div class="settings-debrid-auth-status">${renderLoadingIndicator({ size: "small" })}<span>${escapeHtml(
-            t("debrid_device_auth_waiting", {}, "Waiting for authorizationâ€¦")
+            t("debrid_device_auth_waiting", {}, "Waiting for authorization…")
           )}</span></div>
         </div>`;
     }
@@ -4421,7 +4471,7 @@ export const SettingsScreen = {
         ? t(
             "advanced_clear_artwork_cache_subtitle",
             { count: entries, size: kilobytes },
-            `Remembered artwork for ${entries} titles Â· ${kilobytes} KB`
+            `Remembered artwork for ${entries} titles · ${kilobytes} KB`
           )
         : t("advanced_clear_artwork_cache_empty", {}, "Nothing remembered yet");
     return this.renderActionRow({
@@ -4874,7 +4924,7 @@ export const SettingsScreen = {
           }
           const details = catalogDetails.get(key);
           const label = catalogSettings.customTitles?.[key] || details?.label || key;
-          const secondary = [details?.typeLabel, details?.addonName].filter(Boolean).join(" Â· ");
+          const secondary = [details?.typeLabel, details?.addonName].filter(Boolean).join(" · ");
           return {
             id: key,
             label,
@@ -5854,6 +5904,677 @@ export const SettingsScreen = {
       </div></div>`;
   },
 
+  renderWatchPartySection() {
+    const party = PartyRepository.getState().party;
+    const self = party?.memberId || "";
+    const host = Boolean(party && party.hostMemberId === self);
+    const tab = this.watchPartyTab === "chat" ? "chat" : "party";
+    this.watchPartyDraft = String(this.watchPartyDraft || "");
+    if (this.watchPartySeenCount == null) {
+      this.watchPartySeenCount = PartyRepository.getMessages().length;
+    }
+    if (this.watchPartyLastReadKey == null) {
+      const existingMessages = PartyRepository.getMessages();
+      const latest = existingMessages[existingMessages.length - 1];
+      this.watchPartyLastReadKey = latest ? String(latest.id || latest.client_id || "") : null;
+    }
+    if (tab === "chat") this.watchPartyUnread = 0;
+    const register = (key, handler) => {
+      this.actionMap.set(key, handler);
+      return this.registerAction(key, handler);
+    };
+    register("watchParty:tabParty", () => this.selectWatchPartyTab("party"));
+    register("watchParty:tabChat", () => this.selectWatchPartyTab("chat"));
+    register("watchParty:join", () => this.joinWatchParty());
+    register("watchParty:copyCode", () => this.copyWatchParty("code"));
+    register("watchParty:copyLink", () => this.copyWatchParty("link"));
+    register("watchParty:chatSend", () => this.sendWatchPartyChat());
+    register("watchParty:leave", async () => {
+      await PartyRepository.leave();
+      this.watchPartyTab = "party";
+      await this.render({ refreshModel: false });
+    });
+    register("watchParty:end", async () => {
+      const accepted = await openPartyConfirm({
+        title: t("party_end_title", {}, "End the watch party?"),
+        message: t("party_end_message", {}, "Everyone will be disconnected from the party."),
+        confirmLabel: t("party_end", {}, "End for everyone"),
+        danger: true
+      });
+      if (!accepted) return;
+      await PartyRepository.end();
+      this.watchPartyTab = "party";
+      await this.render({ refreshModel: false });
+    });
+    register("watchParty:hostOnly", async () => {
+      const current = PartyRepository.getState().party;
+      await PartyRepository.setHostOnly(!current?.hostOnly);
+      await this.render({ refreshModel: false });
+    });
+    register("watchParty:sharing", async () => {
+      const current = PartyRepository.getState().party;
+      PartyRepository.setSharing(!current?.sharing);
+      await this.render({ refreshModel: false });
+    });
+    register("watchParty:open", () => {
+      const current = PartyRepository.getState().party;
+      if (!current) return;
+      const playback = PartyRepository.getPlayback();
+      const resumePositionMs = playback
+        ? PartySync.expectedPositionMs(playback, Number(PartyRepository.nowMs?.() || Date.now()), 0)
+        : 0;
+      void openPartyMedia(current.media, PartyRepository.getSharedStream(), resumePositionMs);
+    });
+    for (const member of party?.members || []) {
+      if (member.id === self) continue;
+      this.actionMap.set(`watchParty:remove:${member.id}`, () =>
+        this.removeWatchPartyMember(member)
+      );
+    }
+    const sectionMeta = SECTION_META.find((item) => item.id === "watchParty");
+    const header = this.renderSectionHeader({
+      ...sectionMeta,
+      subtitleKey: undefined,
+      subtitle: ""
+    });
+    const message = this.watchPartyMessage
+      ? `<p class="settings-party-alert">${escapeHtml(this.watchPartyMessage)}</p>`
+      : "";
+    if (!party) {
+      const slots = Array.from({ length: 6 }, (_, index) => {
+        const value = this.watchPartyDraft[index] || "";
+        return `<input class="settings-party-code-slot" data-watchparty-code-slot type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="1" aria-label="${escapeAttribute(`${t("party_code_label", {}, "Party code")} ${index + 1}`)}" value="${escapeAttribute(value)}" />`;
+      }).join("");
+      const profiles = Array.isArray(this.model?.profiles) ? this.model.profiles : [];
+      const activeProfile = profiles.find(
+        (item) => String(item?.id) === String(this.model?.activeProfileId)
+      );
+      const avatarUrl =
+        String(activeProfile?.avatarUrl || "").trim() ||
+        AvatarRepository.getAvatarImageUrl(activeProfile?.avatarId) ||
+        "";
+      const initial =
+        String(activeProfile?.name || "?")
+          .trim()
+          .charAt(0)
+          .toUpperCase() || "?";
+      const avatar = avatarUrl
+        ? `<img class="settings-party-join-avatar" src="${escapeAttribute(avatarUrl)}" alt="" loading="lazy" />`
+        : `<span class="settings-party-join-avatar is-initial" aria-hidden="true">${escapeHtml(initial)}</span>`;
+      return `${header}
+        <div class="settings-party-join">
+          <div class="settings-party-join-avatars" aria-hidden="true">
+            ${avatar}
+            <span class="settings-party-join-avatar is-empty">+</span>
+            <span class="settings-party-join-avatar is-empty">+</span>
+          </div>
+          <h2 class="settings-party-join-title">${escapeHtml(t("party_join_title", {}, "Join a watch party"))}</h2>
+          <p class="settings-party-join-hint">${escapeHtml(t("party_join_description", {}, "Enter the 6-character watch party code."))}</p>
+          <div class="settings-party-code-slots" data-watchparty-code>${slots}</div>
+          <button type="button" class="settings-party-join-button settings-content-focusable focusable" data-zone="content" data-watchparty-action="join" ${this.registerAction("watchParty:join", this.actionMap.get("watchParty:join"))}>${escapeHtml(t("party_join_action", {}, "Join"))}</button>
+          ${message}
+          <p class="settings-party-join-note">${escapeHtml(t("party_experimental", {}, "Watch parties are experimental and may not work as expected."))}</p>
+          <p class="settings-party-join-note">${escapeHtml(t("party_settings_host_hint", {}, "To host, open a title in the player and choose More → Watch party."))}</p>
+        </div>`;
+    }
+    const title = String(party.media?.title || party.media?.name || "").trim();
+    const titleLogo = String(party.media?.logo || "").trim();
+    const poster = String(party.media?.poster || "").trim();
+    const season = Number(party.media?.season);
+    const episode = Number(party.media?.episode);
+    const episodeTitle = String(party.media?.episode_title || "").trim();
+    const synopsis = String(party.media?.description || "").trim();
+    const hasEpisode =
+      Number.isFinite(season) && season > 0 && Number.isFinite(episode) && episode > 0;
+    const episodeLabel = hasEpisode
+      ? `S${String(season).padStart(2, "0")}E${String(episode).padStart(2, "0")}`
+      : "";
+    const playback = PartyRepository.getPlayback();
+    const durationMs = this.watchPartyDurationMs(party, playback);
+    const positionMs = playback
+      ? PartySync.expectedPositionMs(playback, Number(PartyRepository.nowMs?.() || Date.now()), 0)
+      : 0;
+    const progressPercent =
+      durationMs > 0 ? Math.min(100, Math.max(0, Math.round((positionMs / durationMs) * 100))) : 0;
+    const formatClock = (ms) => this.watchPartyClock(ms);
+    const seats = t(
+      "party_seats",
+      [party.members.length, party.maxMembers || party.members.length],
+      `${party.members.length} of ${party.maxMembers || party.members.length} seats`
+    );
+    const statusOf = (member) => this.watchPartyMemberStatus(member);
+    const members = party.members
+      .map((member) => {
+        const isYou = member.id === self;
+        const isHost = member.id === party.hostMemberId;
+        const name = String(member.display_name || "Nuvio");
+        const initial = name.trim().charAt(0).toUpperCase() || "?";
+        const avatarUrl = /^https:\/\//i.test(String(member.avatar_url || ""))
+          ? String(member.avatar_url)
+          : "";
+        const avatar = avatarUrl
+          ? `<img class="settings-party-avatar${isHost ? " is-host" : ""}" src="${escapeAttribute(avatarUrl)}" alt="" loading="lazy" />`
+          : `<span class="settings-party-avatar${isHost ? " is-host" : ""}" aria-hidden="true">${escapeHtml(initial)}</span>`;
+        return `<div class="settings-party-member" data-watchparty-member-id="${escapeAttribute(member.id)}">
+          ${avatar}
+          <div class="settings-party-member-copy">
+            ${isHost ? `<span class="settings-party-member-tag">${escapeHtml(t("party_host", {}, "Host"))}</span>` : ""}
+            <span class="settings-party-member-name">${escapeHtml(name)}${isYou ? ` <span class="settings-party-member-you">(${escapeHtml(t("party_you", {}, "You"))})</span>` : ""}</span>
+            <span class="settings-party-member-status">${escapeHtml(statusOf(member))}</span>
+          </div>
+          ${host && !isYou ? `<button type="button" class="settings-party-remove settings-content-focusable focusable" data-zone="content" ${this.registerAction(`watchParty:remove:${member.id}`, this.actionMap.get(`watchParty:remove:${member.id}`))}>${escapeHtml(t("party_remove", {}, "Remove"))}</button>` : ""}
+        </div>`;
+      })
+      .join("");
+    const tabs = `<div class="settings-party-tabs" role="tablist" aria-label="${escapeAttribute(t("party_title", {}, "Watch party"))}">
+      <button type="button" class="settings-party-tab settings-content-focusable focusable${tab === "party" ? " is-active" : ""}" role="tab" aria-selected="${tab === "party"}" data-zone="content" data-watchparty-action="partyTab" ${this.registerAction("watchParty:tabParty", this.actionMap.get("watchParty:tabParty"))}>${escapeHtml(t("party_tab_party", {}, "Party"))}</button>
+      <button type="button" class="settings-party-tab settings-content-focusable focusable${tab === "chat" ? " is-active" : ""}" role="tab" aria-selected="${tab === "chat"}" data-zone="content" data-watchparty-action="chatTab" ${this.registerAction("watchParty:tabChat", this.actionMap.get("watchParty:tabChat"))}>${escapeHtml(t("party_tab_chat", {}, "Chat"))}${this.watchPartyUnread > 0 ? `<span class="settings-party-tab-badge">${this.watchPartyUnread}</span>` : ""}</button>
+    </div>`;
+    const settingsRows = host
+      ? `${this.renderToggleRow({
+          focusKey: "watchParty:hostOnly",
+          title: t("party_host_only_title", {}, "Only I can control playback"),
+          checked: party.hostOnly
+        })}${this.renderToggleRow({
+          focusKey: "watchParty:sharing",
+          title: t("party_share_title", {}, "Share my stream"),
+          checked: party.sharing
+        })}`
+      : "";
+    return `${header}${tabs}
+      <div class="settings-party-panel settings-party-party${tab === "party" ? "" : " is-hidden"}">
+        <div class="settings-party-grid">
+          <div class="settings-party-col">
+            <section class="settings-group-card settings-party-media-card settings-content-focusable focusable" role="button" data-zone="content" data-watchparty-action="open" aria-label="${escapeAttribute(t("party_watch_with_party", {}, "Watch with the party"))}" ${this.registerAction("watchParty:open", this.actionMap.get("watchParty:open"))}>
+              <div class="settings-party-media">
+                ${poster ? `<img class="settings-party-poster" src="${escapeAttribute(poster)}" alt="" loading="lazy" />` : ""}
+                <div class="settings-party-media-copy">
+                  <h2>${titleLogo ? `<img class="settings-party-media-logo" src="${escapeAttribute(titleLogo)}" alt="${escapeAttribute(title || t("party_title", {}, "Watch party"))}" loading="lazy" />` : escapeHtml(title || t("party_title", {}, "Watch party"))}</h2>
+                  ${episodeLabel ? `<p class="settings-party-media-episode">${escapeHtml(episodeLabel)}${episodeTitle ? ` - ${escapeHtml(episodeTitle)}` : ""}</p>` : ""}
+                  ${synopsis ? `<p class="settings-party-media-synopsis">${escapeHtml(synopsis)}</p>` : ""}
+                  ${
+                    durationMs > 0
+                      ? `<div class="settings-party-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progressPercent}">
+                          <div class="settings-party-progress-track"><div class="settings-party-progress-fill" style="width:${progressPercent}%"></div></div>
+                          <div class="settings-party-progress-meta"><span>${formatClock(positionMs)}</span><span>${progressPercent}%</span><span>${formatClock(durationMs)}</span></div>
+                        </div>`
+                      : ""
+                  }
+                </div>
+              </div>
+              ${message}
+            </section>
+            <section class="settings-group-card settings-party-members-card">
+              <div class="settings-party-members-head">
+                <h2>${escapeHtml(t("party_members_title", {}, "Members"))}</h2>
+                <span class="settings-party-seats">${escapeHtml(seats)}</span>
+              </div>
+              <div class="settings-party-members">${members}</div>
+            </section>
+            ${host ? `<section class="settings-group-card settings-party-settings-card"><div class="settings-stack">${settingsRows}</div></section>` : ""}
+          </div>
+          <div class="settings-party-col">
+            <section class="settings-group-card settings-party-invite-card">
+              <div class="settings-party-invite">
+                <canvas class="settings-party-qr" data-watchparty-qr aria-label="${escapeAttribute(t("party_invite_qr", {}, "Watch party invite QR code"))}"></canvas>
+                <span class="settings-party-code-label">${escapeHtml(t("party_code_label", {}, "Party code"))}</span>
+                <span class="settings-party-code">${escapeHtml(formatPartyCode(party.code))}</span>
+                <div class="settings-party-invite-actions">
+                  <button type="button" class="settings-party-button is-primary settings-content-focusable focusable" data-zone="content" data-watchparty-action="copyCode" ${this.registerAction("watchParty:copyCode", this.actionMap.get("watchParty:copyCode"))}>${escapeHtml(t("party_copy_code", {}, "Copy code"))}</button>
+                  <button type="button" class="settings-party-button settings-content-focusable focusable" data-zone="content" data-watchparty-action="copyLink" ${this.registerAction("watchParty:copyLink", this.actionMap.get("watchParty:copyLink"))}>${escapeHtml(t("party_copy_link", {}, "Copy link"))}</button>
+                </div>
+                <p class="settings-integration-hint">${escapeHtml(t("party_invite_scan", {}, "Scan with the Nuvio app to join"))}</p>
+              </div>
+            </section>
+            <section class="settings-group-card settings-party-actions-card">
+              <button type="button" class="settings-party-button is-primary settings-party-action-button settings-content-focusable focusable" data-zone="content" data-watchparty-action="open" ${this.registerAction("watchParty:open", this.actionMap.get("watchParty:open"))}>${escapeHtml(t("party_watch_with_party", {}, "Watch with the party"))}</button>
+              <button type="button" class="settings-party-button settings-party-action-button settings-content-focusable focusable" data-zone="content" data-watchparty-action="leave" ${this.registerAction("watchParty:leave", this.actionMap.get("watchParty:leave"))}>${escapeHtml(t("party_leave", {}, "Leave party"))}</button>
+              ${host ? `<button type="button" class="settings-party-button is-danger settings-party-action-button settings-content-focusable focusable" data-zone="content" data-watchparty-action="end" ${this.registerAction("watchParty:end", this.actionMap.get("watchParty:end"))}>${escapeHtml(t("party_end", {}, "End for everyone"))}</button>` : ""}
+            </section>
+          </div>
+        </div>
+      </div>
+      <div class="settings-party-panel settings-party-chat${tab === "chat" ? "" : " is-hidden"}">
+        <section class="settings-group-card settings-party-chat-card">
+          <div class="settings-party-chat-list">${this.renderWatchPartyChatMessages(party)}</div>
+          <div class="settings-party-compose">
+            <input class="settings-party-chat-input" data-watchparty-chat-input type="text" maxlength="500" autocomplete="off" enterkeyhint="send" placeholder="${escapeAttribute(t("party_chat_placeholder", {}, "Message"))}" aria-label="${escapeAttribute(t("party_chat_title", {}, "Chat"))}" value="${escapeAttribute(this.watchPartyChatDraft || "")}" />
+            <button type="button" class="settings-party-send settings-content-focusable focusable" data-zone="content" data-watchparty-action="chatSend" ${this.registerAction("watchParty:chatSend", this.actionMap.get("watchParty:chatSend"))} aria-label="${escapeAttribute(t("party_chat_send", {}, "Send"))}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          </div>
+        </section>
+      </div>`;
+  },
+
+  async selectWatchPartyTab(tab) {
+    const openingChat = tab === "chat";
+    const boundaryKey = openingChat ? this.watchPartyLastReadKey || null : null;
+    this.watchPartyTab = openingChat ? "chat" : "party";
+    this.watchPartyUnread = 0;
+    this.watchPartySeenCount = PartyRepository.getMessages().length;
+    this.focusZone = "content";
+    this.contentFocusKey =
+      this.watchPartyTab === "chat" ? "watchParty:tabChat" : "watchParty:tabParty";
+    await this.render({ refreshModel: false });
+    if (openingChat) {
+      this.scrollWatchPartyChat(boundaryKey);
+      const messages = PartyRepository.getMessages();
+      const last = messages[messages.length - 1];
+      this.watchPartyLastReadKey = last ? String(last.id || last.client_id || "") : null;
+    }
+  },
+
+  scrollWatchPartyChat(boundaryKey) {
+    const list = this.container?.querySelector?.(".settings-party-chat-list");
+    if (!list) return;
+    if (!boundaryKey) {
+      list.scrollTop = list.scrollHeight;
+      return;
+    }
+    const target = Array.from(list.querySelectorAll("[data-chat-key]")).find(
+      (node) => node.dataset.chatKey === boundaryKey
+    );
+    if (!target) {
+      list.scrollTop = list.scrollHeight;
+      return;
+    }
+    const listRect = list.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    list.scrollTop = Math.max(0, targetRect.top - listRect.top + list.scrollTop - 4);
+  },
+
+  handleWatchPartyWindowKeydown(event) {
+    const target = event.target;
+    if (!target || !this.container?.contains?.(target)) return;
+    if (event.key === "Enter" && target.matches?.("[data-watchparty-chat-input]")) {
+      event.preventDefault();
+      event.stopPropagation();
+      void this.sendWatchPartyChat();
+      return;
+    }
+    const slot = target.closest?.("[data-watchparty-code-slot]");
+    if (!slot) return;
+    const slots = Array.from(this.container?.querySelectorAll("[data-watchparty-code-slot]") || []);
+    const index = slots.indexOf(slot);
+    if (event.key === "Backspace" && !slot.value && index > 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      slots[index - 1].focus();
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      void this.joinWatchParty();
+    }
+  },
+
+  async joinWatchParty() {
+    const slots = Array.from(this.container?.querySelectorAll("[data-watchparty-code-slot]") || []);
+    const code = normalizePartyCode(
+      slots.length ? slots.map((node) => node.value || "").join("") : this.watchPartyDraft || ""
+    );
+    this.watchPartyDraft = code;
+    if (!isValidPartyCode(code)) {
+      this.watchPartyMessage = t("party_code_required", {}, "Enter the 6-character party code.");
+      await this.render({ refreshModel: false });
+      return;
+    }
+    this.watchPartyMessage = t("party_joining", {}, "Joining…");
+    await this.render({ refreshModel: false });
+    try {
+      await PartyRepository.refreshAvailability?.().catch?.(() => {});
+      const error = await PartyRepository.join(code);
+      this.watchPartyMessage = error
+        ? partyErrorText(error)
+        : t("party_joined_title", {}, "You're in");
+      if (!error) {
+        this.watchPartyUnread = 0;
+        this.watchPartySeenCount = PartyRepository.getMessages().length;
+        const latest = PartyRepository.getMessages().slice(-1)[0];
+        this.watchPartyLastReadKey = latest ? String(latest.id || latest.client_id || "") : null;
+      }
+    } catch {
+      this.watchPartyMessage = t(
+        "party_error_network",
+        {},
+        "Couldn't reach the watch party. Check your connection."
+      );
+    }
+    await this.render({ refreshModel: false });
+  },
+
+  async copyWatchParty(kind) {
+    const party = PartyRepository.getState().party;
+    if (!party) return;
+    const value = kind === "link" ? partyWebJoinLink(party.code) : formatPartyCode(party.code);
+    try {
+      await navigator.clipboard?.writeText(value);
+      this.watchPartyMessage = t(
+        kind === "link" ? "party_link_copied" : "party_code_copied",
+        {},
+        ""
+      );
+    } catch {
+      this.watchPartyMessage = value;
+    }
+    await this.render({ refreshModel: false });
+  },
+
+  async sendWatchPartyChat() {
+    const input = this.container?.querySelector("[data-watchparty-chat-input]");
+    const text = String(input?.value ?? this.watchPartyChatDraft ?? "");
+    if (!text.trim()) return;
+    this.watchPartyChatDraft = "";
+    const error = await PartyRepository.sendMessage(text);
+    if (error) this.watchPartyMessage = partyErrorText(error);
+    await this.render({ refreshModel: false });
+    this.scrollWatchPartyChat(null);
+  },
+
+  async removeWatchPartyMember(member) {
+    const name = String(member?.display_name || "Nuvio");
+    const accepted = await openPartyConfirm({
+      title: t("party_remove_title", [name], "Remove %1$s?"),
+      message: t("party_remove_message", {}, "They won't be able to join this party again."),
+      confirmLabel: t("party_remove", {}, "Remove"),
+      danger: true
+    });
+    if (!accepted) return;
+    await PartyRepository.removeMember(member.id);
+    await this.render({ refreshModel: false });
+  },
+
+  handleWatchPartyMessagesChanged() {
+    const messages = PartyRepository.getMessages();
+    if (this.watchPartySeenCount == null || this.watchPartySeenCount > messages.length) {
+      this.watchPartySeenCount = messages.length;
+    }
+    if (this.watchPartyTab !== "chat") {
+      const unseen = messages
+        .slice(this.watchPartySeenCount)
+        .filter((message) => message.mine !== true).length;
+      if (unseen > 0) this.watchPartyUnread = (this.watchPartyUnread || 0) + unseen;
+      this.watchPartySeenCount = messages.length;
+    } else {
+      this.watchPartyUnread = 0;
+      this.watchPartySeenCount = messages.length;
+      const last = messages[messages.length - 1];
+      this.watchPartyLastReadKey = last ? String(last.id || last.client_id || "") : null;
+    }
+    this.refreshWatchPartyChat();
+    this.updateWatchPartyChatBadge();
+  },
+
+  updateWatchPartyChatBadge() {
+    const chatTab = [...(this.container?.querySelectorAll?.(".settings-party-tab") || [])].find(
+      (node) => node.dataset.watchpartyAction === "chatTab"
+    );
+    if (!chatTab) return;
+    let badge = chatTab.querySelector(".settings-party-tab-badge");
+    if (this.watchPartyUnread > 0) {
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "settings-party-tab-badge";
+        chatTab.appendChild(badge);
+      }
+      badge.textContent = String(this.watchPartyUnread);
+    } else if (badge) {
+      badge.remove();
+    }
+  },
+
+  refreshWatchPartyChat() {
+    const list = this.container?.querySelector?.(".settings-party-chat-list");
+    if (!list) return;
+    list.innerHTML = this.renderWatchPartyChatMessages(PartyRepository.getState().party);
+    list.scrollTop = list.scrollHeight;
+  },
+
+  renderWatchPartyChatMessages(party) {
+    const messages = PartyRepository.getMessages();
+    const members = new Map((party?.members || []).map((member) => [member.id, member]));
+    if (!messages.length) {
+      return `<p class="settings-party-chat-empty">${escapeHtml(t("party_chat_empty", {}, "No messages yet"))}</p>`;
+    }
+    const groups = [];
+    for (const message of messages) {
+      const mine = message.mine === true;
+      const sender = mine ? "__self__" : String(message.member_id || message.name || "member");
+      const last = groups[groups.length - 1];
+      if (last && last.sender === sender) {
+        last.messages.push(message);
+        continue;
+      }
+      const member = members.get(message.member_id);
+      const name = String(message.name || member?.display_name || "Nuvio");
+      groups.push({ sender, mine, member, name, messages: [message] });
+    }
+    let lastTime = "";
+    return groups
+      .map((group) => {
+        const lastMessage = group.messages[group.messages.length - 1];
+        const groupKey = String(lastMessage?.id || lastMessage?.client_id || "");
+        let time = "";
+        const sentAt = Number(group.messages[0]?.sent_at) || Date.parse(group.messages[0]?.sent_at);
+        if (Number.isFinite(sentAt) && sentAt > 0) {
+          const label = new Date(sentAt).toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit"
+          });
+          if (label !== lastTime) {
+            lastTime = label;
+            time = `<div class="settings-party-chat-time">${escapeHtml(label)}</div>`;
+          }
+        }
+        const bubbles = group.messages
+          .map(
+            (message) =>
+              `<span class="settings-party-chat-bubble">${escapeHtml(message.body || "")}</span>`
+          )
+          .join("");
+        if (group.mine) {
+          return `${time}<div class="settings-party-chat-group is-mine" data-chat-key="${escapeAttribute(groupKey)}"><div class="settings-party-chat-messages is-mine">${bubbles}</div></div>`;
+        }
+        const avatarUrl = /^https:\/\//i.test(String(group.member?.avatar_url || ""))
+          ? String(group.member.avatar_url)
+          : "";
+        const initial = group.name.trim().charAt(0).toUpperCase() || "?";
+        const avatar = avatarUrl
+          ? `<img class="settings-party-chat-avatar" src="${escapeAttribute(avatarUrl)}" alt="" loading="lazy" />`
+          : `<span class="settings-party-chat-avatar" aria-hidden="true">${escapeHtml(initial)}</span>`;
+        return `${time}<div class="settings-party-chat-group" data-chat-key="${escapeAttribute(groupKey)}">${avatar}<div class="settings-party-chat-messages"><span class="settings-party-chat-name">${escapeHtml(group.name)}</span>${bubbles}</div></div>`;
+      })
+      .join("");
+  },
+
+  watchPartyDurationMs(party, playback = PartyRepository.getPlayback()) {
+    const direct =
+      Number(
+        playback?.duration_ms ||
+          party?.media?.duration_ms ||
+          (Number(party?.media?.runtime) > 0 ? Number(party.media.runtime) * 60000 : 0)
+      ) || 0;
+    if (direct > 0) return direct;
+    const media = party?.media || {};
+    const contentId = String(media.meta_id || "").trim();
+    if (!contentId) return 0;
+    const videoId = String(media.video_id || "").trim();
+    const season = Number(media.season);
+    const episode = Number(media.episode);
+    // Runtime is media metadata, not personal data: any profile's recorded
+    // duration for the same episode is valid here.
+    const match = WatchProgressStore.listAll().find((item) => {
+      if (!(Number(item.durationMs) > 0)) return false;
+      if (videoId && String(item.videoId || "") === videoId) return true;
+      return (
+        String(item.contentId || "") === contentId &&
+        Number(item.season) === season &&
+        Number(item.episode) === episode
+      );
+    });
+    return Number(match?.durationMs) || 0;
+  },
+
+  watchPartyClock(ms) {
+    const total = Math.max(0, Math.floor(Number(ms) / 1000));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const seconds = total % 60;
+    return hours > 0
+      ? `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
+      : `${minutes}:${String(seconds).padStart(2, "0")}`;
+  },
+
+  refreshWatchPartyProgress() {
+    const fill = this.container?.querySelector?.(".settings-party-progress-fill");
+    if (!fill) return;
+    const party = PartyRepository.getState().party;
+    const playback = PartyRepository.getPlayback();
+    if (!party || !playback) return;
+    const durationMs = this.watchPartyDurationMs(party, playback);
+    if (!(durationMs > 0)) return;
+    const positionMs = PartySync.expectedPositionMs(playback, Number(PartyRepository.nowMs()), 0);
+    const percent = Math.min(100, Math.max(0, Math.round((positionMs / durationMs) * 100)));
+    fill.style.width = `${percent}%`;
+    const progress = fill.closest(".settings-party-progress");
+    progress?.setAttribute("aria-valuenow", String(percent));
+    const meta = progress?.querySelector(".settings-party-progress-meta");
+    if (meta && meta.children.length >= 3) {
+      meta.children[0].textContent = this.watchPartyClock(positionMs);
+      meta.children[1].textContent = `${percent}%`;
+      meta.children[2].textContent = this.watchPartyClock(durationMs);
+    }
+  },
+
+  watchPartyMemberStatus(member) {
+    const party = PartyRepository.getState().party;
+    const status = party?.presence?.[member.id]?.status || "browsing";
+    switch (status) {
+      case "buffering":
+        return t("party_status_buffering", {}, "Buffering");
+      case "loading":
+        return t("party_status_loading", {}, "Loading");
+      case "behind":
+        return t("party_status_elsewhere", {}, "Watching something else");
+      case "browsing":
+        return t("party_status_choosing", {}, "Choosing a source");
+      default:
+        return t("party_status_ready", {}, "Watching");
+    }
+  },
+
+  refreshWatchPartyMembers() {
+    const list = this.container?.querySelector?.(".settings-party-members");
+    if (!list) return;
+    const party = PartyRepository.getState().party;
+    if (!party) return;
+    list.querySelectorAll("[data-watchparty-member-id]").forEach((node) => {
+      const member = party.members.find((item) => item.id === node.dataset.watchpartyMemberId);
+      if (!member) return;
+      const status = node.querySelector(".settings-party-member-status");
+      if (status) status.textContent = this.watchPartyMemberStatus(member);
+    });
+  },
+
+  handleWatchPartyAction(name) {
+    if (name === "join") return void this.joinWatchParty();
+    if (name === "partyTab") return void this.selectWatchPartyTab("party");
+    if (name === "chatTab") return void this.selectWatchPartyTab("chat");
+    if (name === "copyCode") return void this.copyWatchParty("code");
+    if (name === "copyLink") return void this.copyWatchParty("link");
+    if (name === "chatSend") return void this.sendWatchPartyChat();
+    if (name === "open") return void this.actionMap.get("watchParty:open")?.();
+    if (name === "leave") return void this.actionMap.get("watchParty:leave")?.();
+    if (name === "end") return void this.actionMap.get("watchParty:end")?.();
+  },
+
+  handleWatchPartyDelegatedClick(event) {
+    const node = event.target?.closest?.("[data-watchparty-action]");
+    if (!node || !this.container?.contains?.(node)) return;
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    this.handleWatchPartyAction(String(node.dataset.watchpartyAction || ""));
+  },
+
+  handleWatchPartyInput(event) {
+    const slot = event.target?.closest?.("[data-watchparty-code-slot]");
+    if (slot) {
+      slot.value = String(slot.value || "")
+        .replace(/[^a-zA-Z0-9]/g, "")
+        .toUpperCase()
+        .slice(0, 1);
+      const slots = Array.from(
+        this.container?.querySelectorAll("[data-watchparty-code-slot]") || []
+      );
+      const index = slots.indexOf(slot);
+      if (slot.value && index >= 0 && index < slots.length - 1) slots[index + 1].focus();
+      this.watchPartyDraft = slots.map((node) => node.value || "").join("");
+      return;
+    }
+    const chatInput = event.target?.closest?.("[data-watchparty-chat-input]");
+    if (chatInput) this.watchPartyChatDraft = String(chatInput.value || "");
+  },
+
+  handleWatchPartyKeydown(event) {
+    const slot = event.target?.closest?.("[data-watchparty-code-slot]");
+    if (slot) {
+      const slots = Array.from(
+        this.container?.querySelectorAll("[data-watchparty-code-slot]") || []
+      );
+      const index = slots.indexOf(slot);
+      if (event.key === "Backspace" && !slot.value && index > 0) {
+        event.preventDefault();
+        slots[index - 1].focus();
+        return;
+      }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+        void this.joinWatchParty();
+      }
+      return;
+    }
+    if (event.key === "Enter" && event.target?.matches?.("[data-watchparty-chat-input]")) {
+      event.preventDefault();
+      event.stopPropagation();
+      void this.sendWatchPartyChat();
+    }
+  },
+
+  handleWatchPartyPaste(event) {
+    const slot = event.target?.closest?.("[data-watchparty-code-slot]");
+    if (!slot) return;
+    const text = String(event.clipboardData?.getData("text") || "")
+      .replace(/[^a-zA-Z0-9]/g, "")
+      .toUpperCase()
+      .slice(0, 6);
+    if (!text) return;
+    event.preventDefault();
+    const slots = Array.from(this.container?.querySelectorAll("[data-watchparty-code-slot]") || []);
+    text.split("").forEach((char, index) => {
+      if (slots[index]) slots[index].value = char;
+    });
+    this.watchPartyDraft = slots.map((node) => node.value || "").join("");
+    slots[Math.min(text.length, slots.length - 1)]?.focus();
+  },
+
+  renderWatchPartyQr(root) {
+    const canvas = root?.querySelector?.("[data-watchparty-qr]");
+    const party = PartyRepository.getState().party;
+    if (!canvas || !party) return;
+    const inviteLink = String(party.inviteLink || "").trim();
+    if (!inviteLink) {
+      canvas.hidden = true;
+      return;
+    }
+    try {
+      QrCodeGenerator.generate(canvas, inviteLink, 320);
+      canvas.hidden = false;
+    } catch {
+      canvas.hidden = true;
+    }
+  },
+
   renderIntegrationHub() {
     this.actionMap.set("integration:hub:debrid", () => {
       this.integrationView = "debrid";
@@ -6794,6 +7515,9 @@ export const SettingsScreen = {
       this.openTextDialog({
         title: t("settings.integration.animeskip.clientId.prompt"),
         value: AnimeSkipSettingsStore.get().clientId || "",
+        // The client id is a credential: the editor masks it like a password, and the
+        // saved value is shown as dots everywhere it is only being referenced.
+        sensitive: true,
         returnFocusKey: "integration:animeskip:id",
         onSubmit: (value) => {
           AnimeSkipSettingsStore.set({ clientId: String(value).trim() });
@@ -6815,17 +7539,15 @@ export const SettingsScreen = {
           ${this.renderToggleRow({
             focusKey: "integration:animeskip:enabled",
             title: t("settings.integration.animeskip.enable.title"),
-            subtitle: plannedSubtitle(t("settings.integration.animeskip.enable.subtitle")),
-            checked: Boolean(model.animeSkip.enabled),
-            planned: true
+            subtitle: t("settings.integration.animeskip.enable.subtitle"),
+            checked: Boolean(model.animeSkip.enabled)
           })}
           ${this.renderActionRow({
             focusKey: "integration:animeskip:id",
             title: t("settings.integration.animeskip.clientId.title"),
-            subtitle: plannedSubtitle(t("settings.integration.animeskip.clientId.subtitle")),
-            value: maskValue(model.animeSkip.clientId, t("common.notSet")),
-            disabled: !model.animeSkip.enabled,
-            planned: true
+            subtitle: t("settings.integration.animeskip.clientId.subtitle"),
+            value: maskSecret(model.animeSkip.clientId, t("common.notSet")),
+            disabled: !model.animeSkip.enabled
           })}
         </div>
       </div>
@@ -6854,14 +7576,12 @@ export const SettingsScreen = {
       information: "settings_integrations_information",
       more: "settings_integrations_more",
       ratings: "settings_integrations_ratings",
-      planned: "settings_integrations_planned",
       additional: "settings_integrations_additional"
     };
     const hints = {
       accounts: t("settings_integrations_accounts_hint"),
       preferences: t("settings_integrations_preferences_hint"),
-      ratings: t("settings_integrations_ratings_hint"),
-      planned: t("settings_integrations_planned_hint")
+      ratings: t("settings_integrations_ratings_hint")
     };
     const collapsible = {
       "debrid:preferences": "debridPreferences",
@@ -6946,7 +7666,11 @@ export const SettingsScreen = {
       ),
       tmdb: `${onOff(model.tmdb.enabled)} · ${credential(model.tmdb.apiKey)}`,
       mdblist: `${onOff(model.mdbList.enabled)} · ${credential(model.mdbList.apiKey)}`,
-      animeskip: t("settings_integrations_planned")
+      animeskip: `${onOff(model.animeSkip.enabled)} · ${
+        model.animeSkip.clientId
+          ? t("settings_animeskip_client_id_set", {}, "Client ID set")
+          : t("settings_animeskip_client_id_not_set", {}, "Client ID not set")
+      }`
     };
     INTEGRATION_SERVICES.forEach((id) => {
       const key = `integration:service:${id}`;
@@ -10273,7 +10997,7 @@ export const SettingsScreen = {
       return "";
     }
     if (state.loading) {
-      return `<section class="settings-about-community-group"><h3>${escapeHtml(title)}</h3><p class="settings-about-inline-status">Loadingâ€¦</p></section>`;
+      return `<section class="settings-about-community-group"><h3>${escapeHtml(title)}</h3><p class="settings-about-inline-status">Loading…</p></section>`;
     }
     if (kind === "contributors" && (state.error === "fallback" || !state.items?.length)) {
       const fallbackKey = "about:contributors:github";
@@ -10363,7 +11087,7 @@ export const SettingsScreen = {
       this.actionMap.set("about:licenses", () => Router.navigate("licensesAttributions"));
     }
     this.actionMap.set("about:checkUpdates", async () => {
-      this.aboutUpdateStatus = t("update_checking", {}, "Checking for updatesâ€¦");
+      this.aboutUpdateStatus = t("update_checking", {}, "Checking for updates…");
       await this.render({ refreshModel: false });
       try {
         const update = await getLatestAppUpdate({ currentVersion: CURRENT_APP_VERSION });
@@ -10573,12 +11297,12 @@ export const SettingsScreen = {
       </div></div>
       <div class="settings-group-heading"><div class="settings-group-title">Library</div></div>
       <div class="settings-group-card"><div class="settings-stack settings-download-summary">
-        ${this.renderActionRow({ focusKey: "downloads:library", title: "Downloaded library", value: `${downloads.movies} Movies Â· ${downloads.series} Series Â· ${downloads.episodes} Episodes`, icon: null, disabled: true })}
+        ${this.renderActionRow({ focusKey: "downloads:library", title: "Downloaded library", value: `${downloads.movies} Movies · ${downloads.series} Series · ${downloads.episodes} Episodes`, icon: null, disabled: true })}
         ${this.renderActionRow({ focusKey: "downloads:subtitleCount", title: "Local subtitles", value: String(downloads.subtitles), icon: null, disabled: true })}
       </div></div>
       <div class="settings-group-heading"><div class="settings-group-title">Queue</div></div>
       <div class="settings-group-card"><div class="settings-stack settings-download-summary">
-        ${this.renderActionRow({ focusKey: "downloads:queue", title: "Download queue", value: `${count("downloading")} Downloading Â· ${count("queued")} Queued Â· ${count("paused") + count("interrupted")} Paused Â· ${count("failed")} Failed`, icon: null, disabled: true })}
+        ${this.renderActionRow({ focusKey: "downloads:queue", title: "Download queue", value: `${count("downloading")} Downloading · ${count("queued")} Queued · ${count("paused") + count("interrupted")} Paused · ${count("failed")} Failed`, icon: null, disabled: true })}
         ${this.renderActionRow({ focusKey: "downloads:manage", title: "Manage Downloads", subtitle: queueTotal ? "Open the Library Download Manager." : "No active downloads. Open Downloaded.", leadingIcon: "download" })}
       </div></div>
       <div class="settings-group-heading"><div class="settings-group-title">Cleanup</div></div>
@@ -10622,6 +11346,7 @@ export const SettingsScreen = {
     if (section.id === "contentDiscovery") return this.renderContentDiscoverySection();
     if (section.id === "plugins") return this.renderPluginsSection();
     if (section.id === "integration") return this.renderIntegrationSection(model);
+    if (section.id === "watchParty") return this.renderWatchPartySection();
     if (section.id === "streams") return this.renderStreamsSection(model);
     if (section.id === "playback") return this.renderPlaybackSection(model);
     if (section.id === "downloads") return this.renderDownloadsSection(model);
@@ -10776,6 +11501,9 @@ export const SettingsScreen = {
     this.renderedSectionId = renderedId;
     if (contentSlot) {
       contentSlot.innerHTML = showsSection ? this.renderSection(section, this.model) : "";
+      if (showsSection && section?.id === "watchParty") {
+        this.renderWatchPartyQr(contentSlot);
+      }
       if (usesPanels) {
         const body = document.createElement("div");
         body.className = "settings-panel-body";

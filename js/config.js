@@ -35,6 +35,15 @@ export const PARENTAL_GUIDE_API_URL = "https://api.tiffara.com/";
 export const INTRODB_API_URL = String(
   runtimeEnv.INTRODB_API_URL || "https://api.introdb.app/"
 ).trim();
+// Anime-specific skip sources. Empty means this deployment does not offer that
+// source: the player then simply has nothing to merge from it. Both APIs answer
+// with `Access-Control-Allow-Origin: *`, so the browser calls them directly.
+export const ANISKIP_API_URL = String(
+  runtimeEnv.ANISKIP_API_URL || "https://api.aniskip.com/v2/"
+).trim();
+export const ANIME_SKIP_API_URL = String(
+  runtimeEnv.ANIME_SKIP_API_URL || "https://api.anime-skip.com/"
+).trim();
 // Same-origin remux relay. Empty means the deployment does not run one, and
 // nothing about playback changes.
 // What this deployment can afford to do with a stream it cannot hand straight to

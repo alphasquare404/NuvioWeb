@@ -316,6 +316,63 @@ test("vertical motion and mouse drags do not start touch seeking; pointer cancel
   });
 });
 
+test("a drag after a hold releases the 2x and starts the seek", async () => {
+  await withGestureDom(() => {
+    const surface = new GestureTestElement();
+    const timers = createFakeTimers();
+    const holds = [];
+    const moves = [];
+    const ends = [];
+    let starts = 0;
+    const cleanup = bindBrowserPlayerGestures(surface, {
+      schedule: timers.schedule,
+      cancelScheduled: timers.cancel,
+      getNow: timers.now,
+      onHoldChange: (active) => holds.push(active),
+      onSwipeStart: () => {
+        starts += 1;
+        return true;
+      },
+      onSwipeMove: (value) => moves.push(value),
+      onSwipeEnd: (value) => ends.push(value)
+    });
+    dispatchPointer(surface, "pointerdown", 1, 100);
+    timers.advance(PLAYER_GESTURE_HOLD_MS);
+    assert.deepEqual(holds, [true]);
+    // The first move cancels the hold and anchors the drag where the finger is now.
+    dispatchPointer(surface, "pointermove", 1, 200);
+    assert.deepEqual(holds, [true, false]);
+    assert.equal(starts, 0);
+    // A second move passes the tolerance from the new anchor and becomes a swipe.
+    dispatchPointer(surface, "pointermove", 1, 260);
+    assert.equal(starts, 1);
+    assert.equal(moves.length, 1);
+    assert.equal(moves[0].deltaX, 60);
+    dispatchPointer(surface, "pointerup", 1, 260);
+    assert.deepEqual(ends, [{ cancelled: false }]);
+    cleanup();
+  });
+});
+
+test("a release delivered outside the surface still ends the active swipe", async () => {
+  await withGestureDom(() => {
+    const surface = new GestureTestElement();
+    const windowTarget = globalThis.window;
+    const ends = [];
+    const cleanup = bindBrowserPlayerGestures(surface, {
+      onSwipeStart: () => true,
+      onSwipeEnd: (value) => ends.push(value)
+    });
+    dispatchPointer(surface, "pointerdown", 1, 100);
+    dispatchPointer(surface, "pointermove", 1, 200);
+    // Pointer capture can be lost on iOS; the window listener must still finish it.
+    windowTarget.dispatch("pointerup", createGestureEvent(surface, { pointerId: 1 }));
+    assert.deepEqual(ends, [{ cancelled: false }]);
+    cleanup();
+  });
+});
+
+
 test("a second touch on a control cancels an active swipe", async () => {
   await withGestureDom(()=>{
     const surface=new GestureTestElement();const control=new GestureTestElement(surface);const ends=[];

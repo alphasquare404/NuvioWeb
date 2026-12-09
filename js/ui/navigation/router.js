@@ -20,6 +20,7 @@ import { LicensesAttributionsScreen } from "../screens/settings/licensesAttribut
 import { PluginScreen } from "../screens/plugin/pluginScreen.js";
 import { PluginsScreen } from "../screens/plugin/pluginsScreen.js";
 import { CatalogOrderScreen } from "../screens/plugin/catalogOrderScreen.js";
+import { PartyScreen } from "../screens/party/partyScreen.js";
 import { StreamScreen } from "../screens/stream/streamScreen.js";
 import { CastDetailScreen } from "../screens/cast/castDetailScreen.js";
 import { CatalogSeeAllScreen } from "../screens/catalog/catalogSeeAllScreen.js";
@@ -230,6 +231,7 @@ export const Router = {
     plugin: PluginScreen,
     plugins: PluginsScreen,
     catalogOrder: CatalogOrderScreen,
+    watchParty: PartyScreen,
     stream: StreamScreen,
     castDetail: CastDetailScreen,
     catalogSeeAll: CatalogSeeAllScreen,
