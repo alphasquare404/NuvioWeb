@@ -362,7 +362,17 @@ export const StartupSyncService = {
       const allow = (result) =>
         result?.result === SyncPullResult.SUCCESS_WITH_DATA ||
         result?.result === SyncPullResult.SUCCESS_EMPTY;
-      if (allow(pullResults.collections)) {
+      // A push sends this device's local state, so it may only run when that
+      // state is the one the pull just wrote *and* something local is waiting to
+      // go up. Without both checks, a device that could not persist the pull
+      // (Safari caps localStorage at 5 MB of UTF-16, and a large collection pack
+      // passes that on its own) answers an empty read with an empty write and
+      // erases the account's collections.
+      const collectionsPushable =
+        allow(pullResults.collections) &&
+        pullResults.collections?.persisted !== false &&
+        Boolean(CollectionSyncService.hasPendingLocalMutation?.());
+      if (collectionsPushable) {
         await CollectionSyncService.push(null, { automatic: true });
       }
       if (allow(pullResults.plugins)) {

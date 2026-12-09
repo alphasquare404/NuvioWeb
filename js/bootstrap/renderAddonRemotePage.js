@@ -291,6 +291,7 @@ const AddonRemotePage = {
     this.render();
 
     this.draftAddons = await addonRepository.getInstalledAddons({ includeDisabled: true });
+    await CollectionsStore.hydrate();
     this.collections = CollectionsStore.get();
     this.catalogPrefs = clonePrefs(HomeCatalogStore.get());
     this.rebuildCatalogItems();

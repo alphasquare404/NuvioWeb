@@ -200,3 +200,45 @@ test("a stale profile activation cannot apply its critical Home settings after a
   assert.equal(result.current, false);
   assert.deepEqual(calls, []);
 });
+
+test("collections are not pushed when nothing local is waiting to go up", async () => {
+  const { calls } = installDependencies();
+  globalThis.__startupSyncDeps__.CollectionSyncService.hasPendingLocalMutation = () => false;
+  globalThis.__startupSyncDeps__.CollectionSyncService.push = async () => {
+    calls.push("collections-push");
+    return true;
+  };
+  const { StartupSyncService } = await loadStartupSyncService();
+  await StartupSyncService.syncPush({
+    collections: { result: "SUCCESS_WITH_DATA", persisted: true }
+  });
+  assert.deepEqual(calls, []);
+});
+
+test("a collections pull that could not be persisted is never pushed back", async () => {
+  const { calls } = installDependencies();
+  globalThis.__startupSyncDeps__.CollectionSyncService.hasPendingLocalMutation = () => true;
+  globalThis.__startupSyncDeps__.CollectionSyncService.push = async () => {
+    calls.push("collections-push");
+    return true;
+  };
+  const { StartupSyncService } = await loadStartupSyncService();
+  await StartupSyncService.syncPush({
+    collections: { result: "SUCCESS_WITH_DATA", persisted: false }
+  });
+  assert.deepEqual(calls, []);
+});
+
+test("a persisted pull with a pending local change is pushed", async () => {
+  const { calls } = installDependencies();
+  globalThis.__startupSyncDeps__.CollectionSyncService.hasPendingLocalMutation = () => true;
+  globalThis.__startupSyncDeps__.CollectionSyncService.push = async () => {
+    calls.push("collections-push");
+    return true;
+  };
+  const { StartupSyncService } = await loadStartupSyncService();
+  await StartupSyncService.syncPush({
+    collections: { result: "SUCCESS_WITH_DATA", persisted: true }
+  });
+  assert.deepEqual(calls, ["collections-push"]);
+});

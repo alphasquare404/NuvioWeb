@@ -9,11 +9,16 @@ export const LocalStore = {
     }
   },
 
+  // Returns false when the write did not land. A full quota throws, and callers
+  // that persist remote data need to know that happened instead of assuming the
+  // read-back matched.
   set(key, value) {
     try {
       localStorage.setItem(key, JSON.stringify(value));
+      return true;
     } catch (e) {
       console.error("LocalStore set error:", e);
+      return false;
     }
   },
 

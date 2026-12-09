@@ -172,6 +172,11 @@ export const ProfileManager = {
     // next profile created in the slot inherits them and can push them back to
     // the cloud as its own.
     clearProfileLocalData(normalizedId);
+    // Collections live in IndexedDB now, outside that localStorage sweep. The
+    // slot is reusable, so a profile created into it must not inherit them.
+    void import("../../data/local/collectionsStore.js")
+      .then(({ CollectionsStore }) => CollectionsStore.removeProfile(normalizedId))
+      .catch((error) => console.warn("Failed to clear profile collections", error));
     LocalStore.set(PROFILES_KEY, nextProfiles);
     if (this.getActiveProfileId() === normalizedId) {
       LocalStore.set(ACTIVE_PROFILE_ID_KEY, "1");

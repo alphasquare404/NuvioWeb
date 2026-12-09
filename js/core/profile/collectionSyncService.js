@@ -133,6 +133,7 @@ export const CollectionSyncService = {
         });
       }
 
+      let persistedOk = true;
       if (stableStringify(resolvedCollections) !== stableStringify(localCollections)) {
         this.syncingFromRemoteProfiles.add(resolvedProfileId);
         try {
@@ -140,11 +141,29 @@ export const CollectionSyncService = {
         } finally {
           this.syncingFromRemoteProfiles.delete(resolvedProfileId);
         }
+        // The device write is asynchronous (IndexedDB). Wait for it: a pull only
+        // counts if the data actually landed, because reporting success over an
+        // unchanged -- possibly empty -- local state lets the next push send that
+        // state back over the account's collections.
+        persistedOk = await CollectionsStore.flush();
+      }
+      if (!persistedOk) {
+        console.warn("[Sync] collections pull could not be persisted on this device", {
+          profileId: resolvedProfileId,
+          remoteCount: remoteCollections.length,
+          localCount: CollectionsStore.getForProfile(resolvedProfileId).length
+        });
+        await SyncHydrationState.completePull(syncContext, "collections", SyncPullResult.FAILED);
+        return {
+          result: SyncPullResult.FAILED,
+          persisted: false,
+          items: CollectionsStore.getForProfile(resolvedProfileId)
+        };
       }
 
       const result = remoteCollections.length ? SyncPullResult.SUCCESS_WITH_DATA : SyncPullResult.SUCCESS_EMPTY;
       await SyncHydrationState.completePull(syncContext, "collections", result);
-      return { result, items: resolvedCollections };
+      return { result, persisted: true, items: resolvedCollections };
     } catch (error) {
       console.warn("Collection sync pull failed", error);
       await SyncHydrationState.completePull(syncContext, "collections", SyncPullResult.FAILED);

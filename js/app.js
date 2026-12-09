@@ -1,6 +1,7 @@
 import { initializeDeviceCapabilitySession } from "./core/player/deviceCapabilitySession.js";
 import "./core/diagnostics/consoleDebugBuffer.js";
 import { detailWatchedEnrichmentService } from "./data/repository/detailWatchedEnrichmentService.js";
+import { CollectionsStore } from "./data/local/collectionsStore.js";
 import { Router } from "./ui/navigation/router.js";
 import { FocusEngine } from "./ui/navigation/focusEngine.js";
 import { PlayerController } from "./core/player/playerController.js";
@@ -325,6 +326,12 @@ async function bootstrapApp() {
   applyPerformanceMode();
   markBootStage("Loading language resources");
   await I18n.init();
+
+  // Collections are read synchronously by Home and by the settings screens, and
+  // a large pack does not fit Safari's localStorage. Settle the IndexedDB read
+  // before any screen can ask for them.
+  markBootStage("Loading collections");
+  await CollectionsStore.hydrate();
 
   markBootStage("Initializing navigation");
   Router.init();
