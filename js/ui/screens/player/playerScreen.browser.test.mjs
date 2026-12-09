@@ -99,11 +99,11 @@ test("manual external playback uses a valid non-wrapping time row and responsive
   );
   assert.match(
     componentsCss,
-    /desktop-external-player-manual-actions \.desktop-external-player-manual-keep \{\s*grid-column: 1;/
+    /desktop-external-player-manual-actions\s+\.desktop-external-player-manual-keep \{\s*grid-column: 1;/
   );
   assert.match(
     componentsCss,
-    /desktop-external-player-manual-actions \.desktop-external-player-manual-set \{\s*grid-column: 2;/
+    /desktop-external-player-manual-actions\s+\.desktop-external-player-manual-set \{\s*grid-column: 2;/
   );
   assert.match(
     componentsCss,
