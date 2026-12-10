@@ -1346,7 +1346,9 @@
   left: calc(50% + (var(--nv-safe-left) - var(--nv-safe-right)) / 2);
 }
 .desktop-browser #player #playerUiRoot.player-presentation .nv-panel {
-  padding: var(--nv-safe-top) var(--nv-safe-right) var(--nv-safe-bottom) var(--nv-safe-left);
+  /* Both side insets stay out of the panel content: phones lose ~88px of
+     usable width when the safe area is applied inside a 330px side panel. */
+  padding: var(--nv-safe-top) 0 var(--nv-safe-bottom) 0;
   max-height: 100%;
   min-height: 0;
 }
@@ -1558,6 +1560,144 @@
   gap: 8px;
   padding: 6px 0;
   border-bottom: 1px solid var(--nv-line);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-appearance {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  margin: 0 0 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--nv-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-appearance:hover {
+  border-color: var(--nv-accent);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-appearance-icon,
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-appearance > svg:last-child {
+  color: var(--nv-soft);
+  flex-shrink: 0;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-appearance .nv-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-appearance .nv-copy strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-appearance .nv-copy small {
+  color: var(--nv-soft);
+  font-size: 11px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-card {
+  margin: 0 0 10px;
+  border: 1px solid var(--nv-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  overflow: hidden;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-card-title {
+  margin: 0;
+  padding: 10px 14px 6px;
+  color: var(--nv-soft);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 14px 12px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-chip {
+  padding: 6px 12px;
+  border: 1px solid var(--nv-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nv-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-chip.is-selected {
+  border-color: transparent;
+  background: var(--nv-accent);
+  color: var(--nv-accent-contrast, #08131f);
+  font-weight: 600;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-group {
+  padding: 10px 14px 2px;
+  color: var(--nv-soft);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 0;
+  border-top: 1px solid var(--nv-line);
+  background: transparent;
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-row.is-selected {
+  background: rgba(255, 255, 255, 0.05);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-row.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-row-title {
+  font-size: 13px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-row-meta {
+  overflow: hidden;
+  color: var(--nv-soft);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-row-state {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--nv-accent);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-row-state small {
+  max-width: 170px;
+  color: var(--nv-soft);
+  font-size: 10px;
+  text-align: right;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-status {
+  padding: 10px 14px 12px;
+  color: var(--nv-soft);
+  font-size: 12px;
 }
 .desktop-browser #player #playerUiRoot.player-presentation .nv-style-card {
   margin: 0 0 10px;

@@ -375,16 +375,11 @@ test("subtitle language filtering preserves source indices and keeps appearance 
   assert.match(dialog.innerHTML, /Indonesian release/);
   assert.doesNotMatch(dialog.innerHTML, /English release/);
   assert.doesNotMatch(dialog.innerHTML, /<select\b/);
-  assert.match(
-    dialog.innerHTML,
-    /data-action="proposalSubtitleLanguageToggle" aria-expanded="false"/
-  );
-  ctx.proposalSubtitleLanguagePickerOpen = true;
-  render.call(ctx);
+  assert.match(dialog.innerHTML, /class="nv-sub-chips"/);
   assert.match(dialog.innerHTML, /data-proposal-subtitle-filter="id"[^>]*aria-pressed="true"/);
-  assert.match(dialog.innerHTML, /class="nv-language-options"/);
   assert.match(dialog.innerHTML, /data-action="proposalSubtitleStyle"/);
   assert.match(dialog.innerHTML, /data-proposal-subtitle-index="0"/);
+  assert.match(dialog.innerHTML, /class="nv-sub-card"/);
   ctx.proposalSubtitleStyleVisible = true;
   ctx.getSubtitleStyleControls = () =>
     [

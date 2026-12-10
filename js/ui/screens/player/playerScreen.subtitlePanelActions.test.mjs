@@ -27,7 +27,8 @@ test("appearance panel buttons reach the pointer dispatcher", () => {
 
 test("appearance panel reset and back dispatch to their handlers", () => {
   assert.match(mixin, /data-action="proposalSubtitleReset"/);
-  assert.match(mixin, /data-action="proposalSubtitleBack"/);
+  assert.match(mixin, /playerPanelHead\([^;]*"proposalSubtitleBack"\s*\)/);
+  assert.doesNotMatch(mixin, /nv-style-footer-button" data-action="proposalSubtitleBack"/);
   assert.match(mixin, /if \(action === "proposalSubtitleReset"\)/);
   assert.match(mixin, /action === "proposalSubtitleStyle" \|\| action === "proposalSubtitleBack"/);
 });

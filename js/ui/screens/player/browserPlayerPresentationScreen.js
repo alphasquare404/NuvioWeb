@@ -725,8 +725,12 @@ export const BrowserPlayerPresentationScreen = {
         )
       ].join("");
       dialog.innerHTML =
-        playerPanelHead(t("player_subtitle_style_title", "Subtitle appearance"), "subtitleDialog") +
-        `<div class="nv-panel-body nv-subtitle-style">${cards}<div class="nv-style-footer"><button type="button" class="nv-choice nv-subtle-action nv-style-footer-button" data-action="proposalSubtitleReset">${playerDesignIcon("rotate-ccw")} ${playerText(t("subtitle_style_reset_action", "Reset appearance"))}</button><button type="button" class="nv-choice nv-subtle-action nv-style-footer-button" data-action="proposalSubtitleBack">${playerDesignIcon("chevron-left")} ${playerText(t("player_subtitle_back", "Back to subtitles"))}</button></div></div>`;
+        playerPanelHead(
+          t("player_subtitle_style_title", "Subtitle appearance"),
+          "subtitleDialog",
+          "proposalSubtitleBack"
+        ) +
+        `<div class="nv-panel-body nv-subtitle-style">${cards}<div class="nv-style-footer"><button type="button" class="nv-choice nv-subtle-action nv-style-footer-button" data-action="proposalSubtitleReset">${playerDesignIcon("rotate-ccw")} ${playerText(t("subtitle_style_reset_action", "Reset appearance"))}</button></div></div>`;
       const nextBody = dialog.querySelector(".nv-panel-body");
       if (nextBody && scroll) {
         nextBody.scrollTop = scroll;
@@ -735,7 +739,9 @@ export const BrowserPlayerPresentationScreen = {
     }
     dialog.classList.remove("nv-subtitle-panel");
     const languages = this.getSubtitleLanguageRailItems();
-    const filter = languages.some((l) => l.key === this.proposalSubtitleLanguageFilter)
+    const filter = languages.some(
+      (language) => language.key === this.proposalSubtitleLanguageFilter
+    )
       ? this.proposalSubtitleLanguageFilter
       : "all";
     const options = languages
@@ -748,42 +754,59 @@ export const BrowserPlayerPresentationScreen = {
           languageLabel: language.label
         }))
       );
-    const choice = (option) =>
-      playerChoice({
-        label: option.languageLabel || option.title,
-        secondary: [
-          option.title && option.title !== option.languageLabel ? option.title : "",
-          option.meta || option.secondary
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        selected: Boolean(option.selected),
-        disabled: Boolean(option.entry?.disabled),
-        attributes: `data-proposal-subtitle-language="${playerText(option.languageKey)}" data-proposal-subtitle-index="${option.index}"`,
-        classes: "player-dialog-item"
-      });
+    const chips = [
+      { key: "all", label: t("player_all_languages", "All languages") },
+      ...languages.filter((language) => language.key !== "__off__")
+    ]
+      .map(
+        (language) =>
+          `<button type="button" class="nv-sub-chip${language.key === filter ? " is-selected" : ""}" data-action="proposalSubtitleLanguageFilter" data-proposal-subtitle-filter="${playerText(language.key)}" aria-pressed="${language.key === filter ? "true" : "false"}">${playerText(language.label)}</button>`
+      )
+      .join("");
+    const metaFor = (option) =>
+      [
+        option.title && option.title !== option.languageLabel ? option.title : "",
+        option.meta || option.secondary
+      ]
+        .filter(Boolean)
+        .join(" \u00b7 ");
+    const row = (option) => {
+      const disabled = Boolean(option.entry?.disabled);
+      const meta = metaFor(option);
+      return `<button type="button" class="nv-sub-row${option.selected ? " is-selected" : ""}${disabled ? " is-disabled" : ""}" data-proposal-subtitle-language="${playerText(option.languageKey)}" data-proposal-subtitle-index="${option.index}" aria-pressed="${option.selected ? "true" : "false"}"${disabled ? " disabled" : ""}><span class="nv-sub-row-copy"><span class="nv-sub-row-title">${playerText(option.languageLabel || option.title || option.languageKey)}</span>${meta ? `<span class="nv-sub-row-meta">${playerText(meta)}</span>` : ""}</span><span class="nv-sub-row-state">${disabled ? `<small title="${playerText(t("player_track_unsupported", "Unsupported in this playback mode"))}">${playerText(t("player_track_unsupported_short", "Unsupported"))}</small>` : option.selected ? playerDesignIcon("check") : ""}</span></button>`;
+    };
     const embedded = this.getEmbeddedSubtitleStatus?.();
-    const internal = options.filter((o) => o.sourceType === "internal"),
-      addons = options.filter((o) => o.sourceType === "addon");
+    const internal = options.filter((option) => option.sourceType === "internal");
+    const addons = options.filter((option) => option.sourceType === "addon");
     const group = (label, items) =>
       items.length
-        ? `<div class="nv-group">${playerText(label)}</div>${items.map(choice).join("")}`
+        ? `<div class="nv-sub-group">${playerText(label)}</div>${items.map(row).join("")}`
         : "";
     const embeddedMessage =
       !internal.length && embedded?.state === "error"
         ? t("subtitle_builtin_read_failed", "Could not read built-in subtitles.")
         : embedded?.state === "opening"
-          ? t("subtitle_loading_builtin", "Loading subtitle tracks…")
+          ? t("subtitle_loading_builtin", "Loading subtitle tracks...")
           : "";
     const embeddedStatus = embeddedMessage
-      ? `<div class="nv-group" role="status">${playerText(embeddedMessage)}</div>`
+      ? `<div class="nv-sub-status" role="status">${playerText(embeddedMessage)}</div>`
       : "";
+    const loading = this.subtitleLoading || this.manifestLoading || this.trackDiscoveryInProgress;
+    const loadingStatus = loading
+      ? `<div class="nv-sub-status" role="status">${playerText(t("subtitle_loading_builtin", "Loading subtitle tracks..."))}</div>`
+      : "";
+    const emptyStatus =
+      !loading && !internal.length && !addons.length && !embeddedMessage
+        ? `<div class="nv-sub-status">${playerText(t("subtitle_no_tracks", "No subtitles for this title."))}</div>`
+        : "";
+    const offSelected = this.getSelectedSubtitleLanguageKey() === "__off__";
     dialog.innerHTML =
       playerPanelHead(t("player_caption_subtitle", "Subtitle"), "subtitleDialog") +
-      `<div class="nv-panel-body nv-subtitle-options"><div class="nv-language-filter"><span>${playerText(t("subtitle_tab_language", "Language"))}</span><button type="button" class="nv-choice player-control-btn nv-language-anchor" data-action="proposalSubtitleLanguageToggle" aria-expanded="${Boolean(this.proposalSubtitleLanguagePickerOpen)}"><span class="nv-copy">${playerText(filter === "all" ? t("player_all_languages", "All languages") : languages.find((l) => l.key === filter)?.label)}</span>${playerDesignIcon(this.proposalSubtitleLanguagePickerOpen ? "chevron-up" : "chevron-down")}</button>${this.proposalSubtitleLanguagePickerOpen ? `<div class="nv-language-options" role="group" aria-label="${playerText(t("subtitle_tab_language", "Language"))}">${[{ key: "all", label: t("player_all_languages", "All languages") }, ...languages.filter((l) => l.key !== "__off__")].map((l) => playerChoice({ label: l.label, selected: l.key === filter, attributes: `data-action="proposalSubtitleLanguageFilter" data-proposal-subtitle-filter="${playerText(l.key)}"`, classes: "player-control-btn" })).join("")}</div>` : ""}</div>${playerChoice({ label: t("subtitle_none", "Off"), selected: this.getSelectedSubtitleLanguageKey() === "__off__", attributes: 'data-action="proposalSubtitleOff"', classes: "player-control-btn" })}${group(t("player_subtitles_inside", "Built-in"), internal)}${embeddedStatus}${group(this.offlineDownloadId ? t("player_subtitles_saved", "Saved on device") : t("player_subtitles_addon", "Add-ons"), addons)}${this.subtitleLoading || this.manifestLoading || this.trackDiscoveryInProgress ? `<div class="nv-group">${playerText(t("subtitle_loading_builtin", "Loading subtitle tracks…"))}</div>` : ""}<button type="button" class="nv-choice nv-subtle-action player-control-btn" data-action="proposalSubtitleStyle"><span class="nv-copy">${playerText(t("player_subtitle_appearance_sync", "Appearance & synchronization"))}</span>${playerDesignIcon("chevron-right")}</button></div>`;
+      `<div class="nv-panel-body nv-subtitle-options"><button type="button" class="nv-sub-appearance" data-action="proposalSubtitleStyle"><span class="nv-sub-appearance-icon">${playerDesignIcon("captions")}</span><span class="nv-copy"><strong>${playerText(t("player_subtitle_appearance_sync", "Appearance & synchronization"))}</strong><small>${playerText(t("player_subtitle_appearance_sync_hint", "Font, outline, delay and line sync"))}</small></span></button><section class="nv-sub-card"><h3 class="nv-sub-card-title">${playerText(t("subtitle_tab_language", "Language"))}</h3><div class="nv-sub-chips">${chips}</div></section><section class="nv-sub-card"><h3 class="nv-sub-card-title">${playerText(t("player_caption_subtitle", "Subtitle"))}</h3><button type="button" class="nv-sub-row nv-sub-off${offSelected ? " is-selected" : ""}" data-action="proposalSubtitleOff" aria-pressed="${offSelected ? "true" : "false"}"><span class="nv-sub-row-copy"><span class="nv-sub-row-title">${playerText(t("subtitle_none", "Off"))}</span></span><span class="nv-sub-row-state">${offSelected ? playerDesignIcon("check") : ""}</span></button>${group(t("player_subtitles_inside", "Built-in"), internal)}${embeddedStatus}${group(this.offlineDownloadId ? t("player_subtitles_saved", "Saved on device") : t("player_subtitles_addon", "Add-ons"), addons)}${loadingStatus}${emptyStatus}</section></div>`;
     dialog.querySelector(".nv-panel-body").scrollTop = scroll;
     return true;
   },
+
   renderProposalDrawerHeader(panel, { sources = false, streams = false } = {}) {
     if (!this.uiRefs?.root?.classList.contains("nv-player")) return false;
     panel.classList.add("nv-panel");

@@ -5845,7 +5845,7 @@ export const PlayerScreen = {
       }
 
       const actionTarget = target.closest(
-        ".player-control-btn[data-action], .nv-style-action[data-action], .nv-style-footer-button[data-action], " +
+        ".player-control-btn[data-action], .nv-style-action[data-action], .nv-style-footer-button[data-action], .nv-sub-appearance[data-action], .nv-sub-off[data-action], [data-proposal-subtitle-filter], " +
           "[data-player-loading-back], [data-player-pointer-action], [data-player-error-action], " +
           "[data-sources-zone], [data-subtitle-style-action], [data-subtitle-rail], " +
           "[data-audio-step], [data-audio-column], [data-proposal-subtitle-language], [data-speed-index], [data-chapter-index], [data-episode-action], " +
@@ -22377,7 +22377,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     }
 
     const controlButton = target.closest?.(
-      ".player-control-btn[data-action], .nv-style-action[data-action], .nv-style-footer-button[data-action]"
+      ".player-control-btn[data-action], .nv-style-action[data-action], .nv-style-footer-button[data-action], .nv-sub-appearance[data-action], .nv-sub-off[data-action]"
     );
     if (controlButton) {
       this.performControlAction(controlButton.dataset.action || "");

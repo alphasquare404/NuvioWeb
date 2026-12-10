@@ -3522,4 +3522,7 @@
     <string name="subtitle_style_group_accessibility">Accessibility &amp; HDR</string>
     <string name="subtitle_style_reset_action">Reset appearance</string>
     <string name="subtitle_style_reset">Reset</string>
+    <string name="player_subtitle_appearance_sync_hint">Font, outline, delay and line sync</string>
+    <string name="subtitle_no_tracks">No subtitles for this title.</string>
+    <string name="player_track_unsupported_short">Unsupported</string>
 </resources>
