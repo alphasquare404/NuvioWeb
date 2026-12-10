@@ -5845,7 +5845,8 @@ export const PlayerScreen = {
       }
 
       const actionTarget = target.closest(
-        ".player-control-btn[data-action], [data-player-loading-back], [data-player-pointer-action], [data-player-error-action], " +
+        ".player-control-btn[data-action], .nv-style-action[data-action], .nv-style-footer-button[data-action], " +
+          "[data-player-loading-back], [data-player-pointer-action], [data-player-error-action], " +
           "[data-sources-zone], [data-subtitle-style-action], [data-subtitle-rail], " +
           "[data-audio-step], [data-audio-column], [data-proposal-subtitle-language], [data-speed-index], [data-chapter-index], [data-episode-action], " +
           "[data-episode-stream-action], [data-episode-stream-filter-index], " +
