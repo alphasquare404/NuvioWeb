@@ -81,6 +81,10 @@ import {
 } from "../../../core/player/subtitleAppearance.js";
 import { stripSubtitleSdh } from "../../../core/player/subtitleSdhFilter.js";
 import {
+  bitmapSubtitleLayout,
+  drawBitmapSubtitleFrame
+} from "../../../core/player/clientRemux/bitmapSubtitleTrack.js";
+import {
   normalizeSubtitleHdrBrightness,
   resolveHdrSubtitleStyle
 } from "../../../core/player/hdrSubtitleStyle.js";
@@ -404,6 +408,13 @@ const SUBTITLE_LANGUAGE_OFF_KEY = "__off__";
 const SUBTITLE_LANGUAGE_UNKNOWN_KEY = "__unknown__";
 const SUBTITLE_TEXT_COLORS = ["#FFFFFF", "#D9D9D9", "#FFD700", "#00E5FF", "#FF5C5C", "#00FF88"];
 const SUBTITLE_OUTLINE_COLORS = ["#000000", "#FFFFFF", "#00E5FF", "#FF5C5C"];
+const SUBTITLE_BACKGROUND_COLORS = [
+  "#00000000",
+  "#000000B3",
+  "#0B0F14CC",
+  "#1F2937B3",
+  "#FFFFFF26"
+];
 const SUBTITLE_DELAY_MIN_MS = -60000;
 const SUBTITLE_DELAY_MAX_MS = 60000;
 const SUBTITLE_DELAY_STEP_MS = 100;
@@ -5132,6 +5143,7 @@ export const PlayerScreen = {
         <div id="playerGestureFeedback" class="player-gesture-feedback hidden" aria-live="polite"></div>
 
         <div id="playerHtmlSubtitles" class="player-html-subtitles hidden" aria-hidden="true"></div>
+        <canvas id="playerBitmapSubtitles" class="player-bitmap-subtitles hidden" aria-hidden="true"></canvas>
         <div id="playerNativeSubtitles" class="player-html-subtitles player-native-subtitles hidden" aria-hidden="true"><div class="player-native-subtitle-lines"></div></div>
 
         <div id="playerSeekOverlay" class="player-seek-overlay hidden">
@@ -6692,6 +6704,7 @@ export const PlayerScreen = {
           gestureFeedback: uiRoot.querySelector("#playerGestureFeedback"),
           swipeSeekPreview: uiRoot.querySelector("#playerSwipeSeekPreview"),
           htmlSubtitles: uiRoot.querySelector("#playerHtmlSubtitles"),
+          bitmapSubtitles: uiRoot.querySelector("#playerBitmapSubtitles"),
           nativeSubtitles: uiRoot.querySelector("#playerNativeSubtitles"),
           seekOverlay: uiRoot.querySelector("#playerSeekOverlay"),
           seekDirection: uiRoot.querySelector("#playerSeekDirection"),
@@ -15363,8 +15376,62 @@ export const PlayerScreen = {
     return true;
   },
 
+  startBitmapSubtitleRenderLoop(durationMs = 20000) {
+    const until = Date.now() + durationMs;
+    const tick = () => {
+      if (this.bitmapSubtitleTrackActive()) {
+        this.scheduleHtmlSubtitleOverlayRender();
+        return;
+      }
+      if (Date.now() < until) {
+        setTimeout(tick, 250);
+      }
+    };
+    tick();
+  },
+
+  bitmapSubtitleTrackActive() {
+    return Boolean(PlayerController.clientRemux?.bitmapSubtitleActive?.());
+  },
+
+  renderBitmapSubtitleAtCurrentTime() {
+    const canvas = this.uiRefs?.bitmapSubtitles || document.getElementById("playerBitmapSubtitles");
+    if (!canvas) return false;
+    if (!this.bitmapSubtitleTrackActive()) {
+      canvas.classList.add("hidden");
+      return false;
+    }
+    const time =
+      Math.max(0, Number(this.getPlaybackCurrentSeconds?.() || 0)) -
+      Math.max(0, Number(this.subtitleDelayMs || 0)) / 1000;
+    const frame = PlayerController.clientRemux?.bitmapSubtitleFrame?.(time) || null;
+    if (!frame) {
+      canvas.classList.add("hidden");
+      return true;
+    }
+    const video = PlayerController.video;
+    const layout = bitmapSubtitleLayout({
+      screenWidth: frame.screenWidth,
+      screenHeight: frame.screenHeight,
+      videoWidth: video?.videoWidth,
+      videoHeight: video?.videoHeight,
+      elementWidth: video?.clientWidth,
+      elementHeight: video?.clientHeight
+    });
+    if (!this.bitmapSubtitleScratchCanvas) {
+      this.bitmapSubtitleScratchCanvas = document.createElement("canvas");
+    }
+    if (drawBitmapSubtitleFrame(canvas, frame, layout, this.bitmapSubtitleScratchCanvas)) {
+      canvas.classList.remove("hidden");
+    } else {
+      canvas.classList.add("hidden");
+    }
+    return true;
+  },
+
   scheduleHtmlSubtitleOverlayRender() {
-    if (!Array.isArray(this.htmlSubtitleCues) || !this.htmlSubtitleCues.length) {
+    const hasTextCues = Array.isArray(this.htmlSubtitleCues) && this.htmlSubtitleCues.length > 0;
+    if (!hasTextCues && !this.bitmapSubtitleTrackActive()) {
       return;
     }
     if (this.htmlSubtitleRenderTimer != null) {
@@ -15372,7 +15439,9 @@ export const PlayerScreen = {
       this.htmlSubtitleRenderTimer = null;
     }
     const render = () => {
-      if (!this.renderHtmlSubtitleOverlayAtCurrentTime()) {
+      const textVisible = this.renderHtmlSubtitleOverlayAtCurrentTime();
+      const bitmapVisible = this.renderBitmapSubtitleAtCurrentTime();
+      if (!textVisible && !bitmapVisible) {
         this.htmlSubtitleRenderTimer = null;
         return;
       }
@@ -17289,6 +17358,17 @@ export const PlayerScreen = {
       );
       style.textColor =
         SUBTITLE_TEXT_COLORS[clamp(currentIndex + delta, 0, SUBTITLE_TEXT_COLORS.length - 1)];
+    } else if (controlId === "backgroundColor" && delta !== 0) {
+      const currentIndex = Math.max(
+        0,
+        SUBTITLE_BACKGROUND_COLORS.indexOf(
+          String(style.backgroundColor || "#00000000").toUpperCase()
+        )
+      );
+      style.backgroundColor =
+        SUBTITLE_BACKGROUND_COLORS[
+          clamp(currentIndex + delta, 0, SUBTITLE_BACKGROUND_COLORS.length - 1)
+        ];
     } else if (controlId === "outlineEnabled" && delta !== 0) {
       style.outlineEnabled = !style.outlineEnabled;
     } else if (controlId === "outlineColor" && delta !== 0) {
@@ -17333,6 +17413,10 @@ export const PlayerScreen = {
     }
     this.schedulePersistPlayerPresentationSettings();
     this.applySubtitlePresentationSettings({ refreshTrackRendering: !isRepeat });
+    if (Environment.isBrowser()) {
+      this.renderSubtitleDialog();
+      return true;
+    }
     // These rows add or remove a dependent row, so the whole rail is rebuilt.
     if (controlId === "shadowEnabled" || controlId === "hdrStyle" || controlId === "reset") {
       this.renderSubtitleDialog();
@@ -17341,6 +17425,54 @@ export const PlayerScreen = {
     if (!this.renderSubtitleStyleControlInPlace(controlId)) {
       this.renderSubtitleDialog();
     }
+    return true;
+  },
+
+  getSubtitleStyleSwatchColors(controlId) {
+    if (controlId === "textColor") {
+      return SUBTITLE_TEXT_COLORS;
+    }
+    if (controlId === "outlineColor") {
+      return SUBTITLE_OUTLINE_COLORS;
+    }
+    if (controlId === "backgroundColor") {
+      return SUBTITLE_BACKGROUND_COLORS;
+    }
+    return [];
+  },
+
+  getSubtitleStyleFontOptions() {
+    return SUBTITLE_BUILT_IN_FONTS.map((id) => ({
+      id,
+      label: t(
+        id === "serif"
+          ? "subtitle_style_font_serif"
+          : id === "mono"
+            ? "subtitle_style_font_mono"
+            : "subtitle_style_font_default",
+        {},
+        id === "serif" ? "Serif" : id === "mono" ? "Monospace" : "Default"
+      )
+    }));
+  },
+
+  setSubtitleStyleControlValue(controlId, value) {
+    const style = { ...(this.subtitleStyleSettings || {}) };
+    if (controlId === "font") {
+      style.fontId = normalizeSubtitleFontId(value);
+    } else if (controlId === "textColor") {
+      style.textColor = String(value || "#FFFFFF").toUpperCase();
+    } else if (controlId === "outlineColor") {
+      style.outlineColor = String(value || "#000000").toUpperCase();
+    } else if (controlId === "backgroundColor") {
+      style.backgroundColor = String(value || "#00000000").toUpperCase();
+    } else {
+      return false;
+    }
+    this.subtitleStyleSettings = style;
+    this.schedulePersistPlayerPresentationSettings();
+    this.applySubtitlePresentationSettings({ refreshTrackRendering: false });
+    this.renderSubtitleDialog();
     return true;
   },
 
@@ -17445,6 +17577,9 @@ export const PlayerScreen = {
     if (!entry || entry.disabled) {
       this.cancelSubtitlePointerScrollTransaction();
       return;
+    }
+    if (entry.track?.bitmap) {
+      this.startBitmapSubtitleRenderLoop();
     }
     const selectionToken = Number(this.subtitleSelectionToken || 0) + 1;
     this.subtitleSelectionToken = selectionToken;
@@ -22220,7 +22355,9 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       return true;
     }
 
-    const controlButton = target.closest?.(".player-control-btn[data-action]");
+    const controlButton = target.closest?.(
+      ".player-control-btn[data-action], .nv-style-action[data-action], .nv-style-footer-button[data-action]"
+    );
     if (controlButton) {
       this.performControlAction(controlButton.dataset.action || "");
       return true;
@@ -22253,7 +22390,20 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
           this.startSubtitleManualSync();
           return true;
         }
-        const side = action === "increase" ? "plus" : action === "reset" ? "reset" : "minus";
+        if (action === "set") {
+          this.setSubtitleStyleControlValue(styleItem.id, subtitleStep.dataset.styleValue || "");
+          return true;
+        }
+        if (action === "toggle") {
+          this.adjustSubtitleStyleControl(styleItem.id, 1);
+          return true;
+        }
+        const side =
+          action === "increase" || action === "step-up"
+            ? "plus"
+            : action === "reset"
+              ? "reset"
+              : "minus";
         this.subtitleStyleControlSide = side;
         this.adjustSubtitleStyleControl(
           styleItem.id,

@@ -3514,4 +3514,12 @@
     <string name="subtitle_style_sdh_filter">SDH Filter</string>
     <string name="subtitle_style_hdr">HDR Subtitle Style</string>
     <string name="subtitle_style_hdr_brightness">HDR Brightness</string>
+    <string name="subtitle_style_background_color">Background</string>
+    <string name="subtitle_style_group_timing">Timing</string>
+    <string name="subtitle_style_group_text">Text</string>
+    <string name="subtitle_style_group_background">Background</string>
+    <string name="subtitle_style_group_outline">Outline &amp; shadow</string>
+    <string name="subtitle_style_group_accessibility">Accessibility &amp; HDR</string>
+    <string name="subtitle_style_reset_action">Reset appearance</string>
+    <string name="subtitle_style_reset">Reset</string>
 </resources>

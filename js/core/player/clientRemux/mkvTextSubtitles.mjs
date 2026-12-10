@@ -1,6 +1,12 @@
 import { readRange } from "./range.mjs";
 import { MkvSubtitleCues, CUE_LIMITS } from "./mkvSubtitleCues.mjs";
 // Deliberately narrow subtitle demuxer. Never reads an entire movie into RAM.
+import {
+  BITMAP_SUBTITLE_MAX_BYTES,
+  bitmapSubtitleFormat,
+  mergeBitmapBlockSpans
+} from "./bitmapSubtitleTrack.js";
+
 export const SUBTITLE_LIMITS = Object.freeze({
   pageBytes: 256 * 1024,
   pages: 2,
@@ -327,6 +333,72 @@ export class MkvTextSubtitles {
       flags & 6 ? 1 : !(duration > 0) ? 2 : size > SUBTITLE_LIMITS.cueBytes ? 3 : 0
     ];
   }
+  // Rebuild a bitmap subtitle stream (PGS) from the Matroska blocks of one
+  // track. Blocks are concatenated in file order and handed to libbitsub.
+  async readBitmapTrack(trackId, signal) {
+    const track = this.tracks.find((t) => t.id === trackId);
+    if (!track) throw Error("subtitle-track-unavailable");
+    const format = bitmapSubtitleFormat(track.codec);
+    if (!format) throw Error("subtitle-bitmap-format-unsupported");
+    if (this.firstCluster === undefined) throw Error("subtitle-clusters-unavailable");
+    const parts = [];
+    let next = this.firstCluster;
+    while (next < this.end) {
+      signal?.throwIfAborted();
+      const cluster = await this.header(next, this.end, signal);
+      if (cluster.id !== I.cluster) {
+        if (cluster.unknown) invalid();
+        next = cluster.end;
+        continue;
+      }
+      if (cluster.unknown) throw Error("subtitle-unknown-cluster-size");
+      for (let p = cluster.start; p < cluster.end;) {
+        const e = await this.header(p, cluster.end, signal);
+        p = e.end;
+        if (e.id !== I.simple && e.id !== I.group) continue;
+        let block = e;
+        if (e.id === I.group) {
+          block = null;
+          for (let q = e.start; q < e.end;) {
+            const c = await this.header(q, e.end, signal);
+            q = c.end;
+            if (c.id === I.block) block = c;
+          }
+        }
+        if (!block) continue;
+        const prefix = await this.bytes(block.start, Math.min(12, block.end - block.start), signal);
+        const number = vint(prefix);
+        if (number.value !== trackId) continue;
+        const offset = block.start + number.length + 3;
+        if (offset >= block.end) continue;
+        parts.push({ offset, size: block.end - offset });
+      }
+      next = cluster.end;
+    }
+    const total = parts.reduce((sum, part) => sum + part.size, 0);
+    if (!total) throw Error("subtitle-bitmap-empty");
+    if (total > BITMAP_SUBTITLE_MAX_BYTES) throw Error("subtitle-bitmap-budget");
+    const bytes = new Uint8Array(total);
+    let written = 0;
+    for (const span of mergeBitmapBlockSpans(parts, 4096)) {
+      if (span.end - span.start <= 512 * 1024) {
+        const page = await this.bytes(span.start, span.end - span.start, signal);
+        for (const part of span.parts) {
+          const begin = part.offset - span.start;
+          bytes.set(page.subarray(begin, begin + part.size), written);
+          written += part.size;
+        }
+        continue;
+      }
+      for (const part of span.parts) {
+        const payload = await this.bytes(part.offset, part.size, signal);
+        bytes.set(payload, written);
+        written += part.size;
+      }
+    }
+    return { bytes, codec: track.codec, language: track.language || "", format };
+  }
+
   async extendIndex(to, signal, { trackId, from }) {
     this.index ??= new Float64Array(SUBTITLE_LIMITS.indexRecords * RECORD_FIELDS);
     const maxDelay = Math.max(0, ...this.tracks.filter((t) => t.supported).map((t) => t.delay));

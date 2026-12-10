@@ -72,7 +72,7 @@ self.onmessage = ({ data }) => {
   }
   latest = data.requestId;
   abort?.abort();
-  if (data.type === "window" || data.type === "timeline")
+  if (data.type === "window" || data.type === "timeline" || data.type === "bitmap")
     serial = serial
       .catch(() => {})
       .then(async () => {
@@ -82,9 +82,14 @@ self.onmessage = ({ data }) => {
           const result =
             data.type === "timeline"
               ? await reader.timeline(data.trackId, abort.signal)
-              : await reader.window(data.trackId, data.time, { signal: abort.signal });
+              : data.type === "bitmap"
+                ? await reader.readBitmapTrack(data.trackId, abort.signal)
+                : await reader.window(data.trackId, data.time, { signal: abort.signal });
           if (data.requestId === latest)
-            postMessage({ type: data.type, sourceId, requestId: data.requestId, result });
+            postMessage(
+              { type: data.type, sourceId, requestId: data.requestId, result },
+              data.type === "bitmap" && result?.bytes ? [result.bytes.buffer] : []
+            );
         } catch (error) {
           if (error.name !== "AbortError" && data.requestId === latest)
             postMessage({

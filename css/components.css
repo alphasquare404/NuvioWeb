@@ -11979,6 +11979,19 @@ button:focus-visible {
 }
 
 .player-bitmap-subtitles {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.player-bitmap-subtitles.hidden {
+  display: none;
+}
+
+.player-bitmap-subtitles {
   position: fixed;
   top: 0;
   right: 0;

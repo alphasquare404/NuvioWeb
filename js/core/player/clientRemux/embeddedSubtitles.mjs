@@ -1,4 +1,6 @@
 import { cueText } from "./mkvTextSubtitles.mjs";
+import { bitmapSubtitleFormat } from "./bitmapSubtitleTrack.js";
+import { BitmapSubtitleDecoder } from "../bitmapSubtitleDecoder.js";
 export function clearSubtitleCues(track) {
   if (!track) return;
   track.mode = "hidden";
@@ -36,7 +38,10 @@ export function createEmbeddedSubtitles({
     revision = 0,
     preparation = null,
     prepared = null,
-    timelineRequest = null;
+    timelineRequest = null,
+    bitmap = null,
+    bitmapSelected = false,
+    bitmapFormat = null;
   const track = () => node?.track;
   function notify() {
     onStatus({ subtitle: snapshot() });
@@ -48,8 +53,14 @@ export function createEmbeddedSubtitles({
     revision++;
     onDecodedCues?.([]);
     clearSubtitleCues(track());
+    bitmap?.dispose?.();
+    bitmap = null;
+    bitmapFormat = null;
   }
   function dispose() {
+    bitmap?.dispose?.();
+    bitmap = null;
+    bitmapSelected = false;
     finishTimeline(null);
     cancelPreparation();
     prepared = null;
@@ -174,6 +185,7 @@ export function createEmbeddedSubtitles({
     notify();
   }
   function load(time, force = false) {
+    if (bitmapSelected) return;
     if (!worker || selected === null) return;
     const target = Math.max(0, time - delay);
     if (!force && (pending || (window && target >= window.from && target < window.to - 8))) return;
@@ -202,6 +214,22 @@ export function createEmbeddedSubtitles({
     clear();
     window = null;
     selected = candidate?.id ?? null;
+    if (selected !== null && candidate?.bitmap) {
+      bitmapSelected = true;
+      bitmapFormat = candidate.format || bitmapSubtitleFormat(candidate.codec) || "pgs";
+      state = "loading";
+      reason = null;
+      notify();
+      worker?.postMessage({
+        type: "bitmap",
+        sourceId,
+        requestId: ++request,
+        trackId: candidate.id
+      });
+      return true;
+    }
+    bitmapSelected = false;
+    bitmapFormat = null;
     if (selected === null) {
       state = "off";
       notify();
@@ -260,7 +288,19 @@ export function createEmbeddedSubtitles({
         return;
       }
       if (data.type === "tracks") {
-        list = data.tracks;
+        // A PGS track would need a file-wide scan the subtitle reader cannot
+        // budget yet, so bitmap tracks stay listed but disabled for now.
+        list = data.tracks.map((track) => {
+          const format = bitmapSubtitleFormat(track.codec);
+          if (!format) return track;
+          return {
+            ...track,
+            bitmap: true,
+            format,
+            supported: false,
+            reason: "bitmap-subtitle-extraction-unsupported"
+          };
+        });
         state = "ready";
         onTracks();
         notify();
@@ -282,6 +322,22 @@ export function createEmbeddedSubtitles({
         preparation = null;
         if (data.type === "window") prepared = { id: current.id, result: data.result };
         current.resolve(data.type === "window" && preparedAtCurrentTime(current.id));
+        return;
+      }
+      if (data.type === "bitmap") {
+        if (!bitmapSelected || selected !== data.trackId) return;
+        try {
+          const decoder = new BitmapSubtitleDecoder();
+          await decoder.load({ format: bitmapFormat || "pgs", data: data.result.bytes });
+          bitmap?.dispose?.();
+          bitmap = decoder;
+          state = "showing";
+          reason = null;
+        } catch {
+          state = "error";
+          reason = "bitmap-subtitle-decode-failed";
+        }
+        notify();
         return;
       }
       if (data.type === "window") {
@@ -320,6 +376,7 @@ export function createEmbeddedSubtitles({
     setSource,
     dispose,
     seek(time) {
+      if (bitmapSelected) return;
       if (onDecodedCues && selected !== null) clear();
       load(time, true);
     },
@@ -327,6 +384,9 @@ export function createEmbeddedSubtitles({
     prepare,
     readTimeline,
     tracks: () => list.map((t) => ({ ...t, selected: t.id === selected })),
+    bitmapActive: () => bitmapSelected,
+    bitmapFrame: (time) =>
+      bitmapSelected && bitmap ? bitmap.renderAtSeconds(Math.max(0, Number(time) || 0)) : null,
     setDelay(value) {
       if (delay !== value) {
         delay = Number(value) || 0;

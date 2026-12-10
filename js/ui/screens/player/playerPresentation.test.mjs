@@ -255,7 +255,7 @@ test("flat subtitle panel keeps a single selected Off choice and separates built
     mixin
   ).renderProposalSubtitle;
   const dialog = {
-    classList: { add() {}, toggle() {} },
+    classList: { add() {}, remove() {}, toggle() {} },
     innerHTML: "",
     querySelector: () => ({ scrollTop: 0 })
   };
@@ -290,7 +290,7 @@ test("content guidance keeps every category in a separate compact row and escape
     },
     mixin
   ).renderProposalWarning;
-  const overlay = { classList: { add() {}, toggle() {} }, innerHTML: "" };
+  const overlay = { classList: { add() {}, remove() {}, toggle() {} }, innerHTML: "" };
   const ctx = {
     uiRefs: { root: { classList: { contains: () => true } }, parentalGuide: overlay },
     parentalGuideVisible: true,
@@ -341,7 +341,11 @@ test("subtitle language filtering preserves source indices and keeps appearance 
     mixin
   ).renderProposalSubtitle;
   const body = { scrollTop: 0 };
-  const dialog = { classList: { add() {}, toggle() {} }, innerHTML: "", querySelector: () => body };
+  const dialog = {
+    classList: { add() {}, remove() {}, toggle() {} },
+    innerHTML: "",
+    querySelector: () => body
+  };
   const ctx = {
     uiRefs: { subtitleDialog: dialog },
     subtitleDialogVisible: true,
@@ -353,7 +357,19 @@ test("subtitle language filtering preserves source indices and keeps appearance 
     getSubtitleOptionsForLanguage: (key) => [
       { sourceType: "addon", title: key === "id" ? "Indonesian release" : "English release" }
     ],
-    getSelectedSubtitleLanguageKey: () => "__off__"
+    getSelectedSubtitleLanguageKey: () => "__off__",
+    subtitleStyleSettings: { outlineEnabled: true, bold: false, fontId: "default" },
+    getSubtitleStyleFontOptions: () => [
+      { id: "default", label: "Default", selected: true },
+      { id: "serif", label: "Serif", selected: false },
+      { id: "mono", label: "Monospace", selected: false }
+    ],
+    getSubtitleStyleSwatchColors: (id) =>
+      id === "textColor"
+        ? ["#FFFFFF", "#FFD700"]
+        : id === "outlineColor"
+          ? ["#000000", "#FFFFFF"]
+          : []
   };
   render.call(ctx);
   assert.match(dialog.innerHTML, /Indonesian release/);
@@ -372,6 +388,7 @@ test("subtitle language filtering preserves source indices and keeps appearance 
   ctx.proposalSubtitleStyleVisible = true;
   ctx.getSubtitleStyleControls = () =>
     [
+      "font",
       "fontSize",
       "bold",
       "textColor",
@@ -379,11 +396,17 @@ test("subtitle language filtering preserves source indices and keeps appearance 
       "outlineColor",
       "verticalOffset",
       "delay",
+      "resetDelay",
+      "manualSync",
       "reset"
     ].map((id) => ({ id, label: id, value: "1" }));
   render.call(ctx);
-  for (const id of ["textColor", "bold", "outlineColor", "verticalOffset", "reset"])
+  for (const id of ["textColor", "bold", "outlineColor", "verticalOffset"])
     assert.match(dialog.innerHTML, new RegExp('data-style-id="' + id + '"'));
+  assert.match(dialog.innerHTML, /data-action="proposalSubtitleReset"/);
+  assert.match(dialog.innerHTML, /role="switch"/);
+  assert.match(dialog.innerHTML, /class="nv-seg-item"/);
+  assert.match(dialog.innerHTML, /class="nv-swatch/);
 });
 test("episode card marks the playing episode without marking adjacent episodes", () => {
   const mixin = readFileSync(

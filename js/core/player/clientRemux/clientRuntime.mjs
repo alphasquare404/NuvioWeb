@@ -1413,6 +1413,8 @@ export function createClientRemux({
     },
     getSubtitleTracks: () => subtitles.tracks(),
     selectSubtitle: (id) => subtitles.select(id),
+    bitmapSubtitleActive: () => subtitles.bitmapActive(),
+    bitmapSubtitleFrame: (time) => subtitles.bitmapFrame(time),
     prepareSubtitle: (id) => subtitles.prepare(id),
     readSubtitleTimeline: (chooseTrack, signal) => subtitles.readTimeline(chooseTrack, signal),
     setSubtitleDelay: (delay) => subtitles.setDelay(delay),

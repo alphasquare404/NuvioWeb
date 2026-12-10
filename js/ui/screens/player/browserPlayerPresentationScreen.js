@@ -615,23 +615,125 @@ export const BrowserPlayerPresentationScreen = {
     const body = dialog.querySelector(".nv-panel-body"),
       scroll = Number(body?.scrollTop || 0);
     if (this.proposalSubtitleStyleVisible) {
+      dialog.classList.add("nv-subtitle-panel");
       const controls = this.getSubtitleStyleControls();
+      const entries = new Map(controls.map((item, index) => [item.id, { item, index }]));
+      const attrs = (id) => {
+        const entry = entries.get(id);
+        return entry
+          ? `data-subtitle-rail="style" data-subtitle-index="${entry.index}" data-style-id="${playerText(id)}"`
+          : "";
+      };
+      const label = (id) => {
+        const entry = entries.get(id);
+        return entry ? playerText(entry.item.label) : "";
+      };
+      const value = (id) => {
+        const entry = entries.get(id);
+        return entry ? playerText(entry.item.value) : "";
+      };
+      const enabled = {
+        bold: this.subtitleStyleSettings?.bold === true,
+        outlineEnabled: this.subtitleStyleSettings?.outlineEnabled === true,
+        shadowEnabled: this.subtitleStyleSettings?.shadowEnabled === true,
+        sdhFilter: this.subtitleStyleSettings?.sdhFilterEnabled === true,
+        hdrStyle: this.subtitleStyleSettings?.hdrStyleEnabled === true
+      };
+      const row = (id, control) =>
+        !entries.has(id)
+          ? ""
+          : `<div class="nv-style-row"><span class="nv-style-label">${label(id)}</span><span class="nv-style-control">${control}</span></div>`;
+      const step = (id) =>
+        `<div class="nv-step"><button type="button" class="nv-step-button" data-subtitle-style-action="step-down" ${attrs(id)} aria-label="${label(id)} -">−</button><span>${value(id)}</span><button type="button" class="nv-step-button" data-subtitle-style-action="step-up" ${attrs(id)} aria-label="${label(id)} +">+</button></div>`;
+      const toggle = (id) =>
+        `<button type="button" class="nv-switch${enabled[id] ? " is-on" : ""}" role="switch" aria-checked="${enabled[id] ? "true" : "false"}" aria-label="${label(id)}" data-subtitle-style-action="toggle" ${attrs(id)}></button>`;
+      const seg = (id, options) =>
+        `<div class="nv-seg">${options
+          .map(
+            (option) =>
+              `<button type="button" class="nv-seg-item" aria-pressed="${option.selected ? "true" : "false"}" data-subtitle-style-action="set" data-style-value="${playerText(option.id)}" ${attrs(id)}>${playerText(option.label)}</button>`
+          )
+          .join("")}</div>`;
+      const swatches = (id) => {
+        const colors = this.getSubtitleStyleSwatchColors(id);
+        const current = String(
+          this.subtitleStyleSettings?.[
+            id === "textColor"
+              ? "textColor"
+              : id === "outlineColor"
+                ? "outlineColor"
+                : "backgroundColor"
+          ] || ""
+        ).toUpperCase();
+        return `<div class="nv-swatches">${colors
+          .map((color) => {
+            const upper = color.toUpperCase();
+            const transparent = upper.length === 9 && upper.endsWith("00");
+            return `<button type="button" class="nv-swatch${current === upper ? " is-selected" : ""}${transparent ? " is-transparent" : ""}" style="--swatch:${playerText(color)}" aria-label="${playerText(color)}" data-subtitle-style-action="set" data-style-value="${playerText(color)}" ${attrs(id)}></button>`;
+          })
+          .join("")}</div>`;
+      };
+      const inlineAction = (id) =>
+        `<button type="button" class="nv-inline-action" data-subtitle-style-action="reset" ${attrs(id)}>${t("subtitle_style_reset", "Reset")}</button>`;
+      const fontOptions = this.getSubtitleStyleFontOptions().map((option) => ({
+        ...option,
+        selected:
+          this.subtitleStyleSettings?.fontId === option.id ||
+          (!this.subtitleStyleSettings?.fontId && option.id === "default")
+      }));
+      const card = (title, rows) =>
+        rows
+          ? `<section class="nv-style-card"><h3 class="nv-style-card-title">${playerText(title)}</h3>${rows}</section>`
+          : "";
+      const cards = [
+        card(
+          t("subtitle_style_group_timing", "Timing"),
+          row("delay", step("delay")) +
+            row("resetDelay", inlineAction("resetDelay")) +
+            (entries.has("manualSync")
+              ? `<div class="nv-style-action-slot"><button type="button" class="nv-style-action player-control-btn" data-action="manualSyncStart">${playerText(label("manualSync"))}</button></div>`
+              : "")
+        ),
+        card(
+          t("subtitle_style_group_text", "Text"),
+          row("font", seg("font", fontOptions)) +
+            row("fontSize", step("fontSize")) +
+            row("bold", toggle("bold")) +
+            row("textColor", swatches("textColor")) +
+            row("verticalOffset", step("verticalOffset"))
+        ),
+        card(
+          t("subtitle_style_group_background", "Background"),
+          row("backgroundColor", swatches("backgroundColor")) +
+            row("backgroundRadius", step("backgroundRadius"))
+        ),
+        card(
+          t("subtitle_style_group_outline", "Outline & shadow"),
+          row("outlineEnabled", toggle("outlineEnabled")) +
+            (enabled.outlineEnabled
+              ? row("outlineThickness", step("outlineThickness")) +
+                row("outlineColor", swatches("outlineColor"))
+              : "") +
+            row("shadowEnabled", toggle("shadowEnabled")) +
+            row("shadowSize", step("shadowSize"))
+        ),
+        card(
+          t("subtitle_style_group_accessibility", "Accessibility & HDR"),
+          row("sdhFilter", toggle("sdhFilter")) +
+            row("hdrStyle", toggle("hdrStyle")) +
+            row("hdrBrightness", step("hdrBrightness"))
+        )
+      ].join("");
       dialog.innerHTML =
         playerPanelHead(t("player_subtitle_style_title", "Subtitle appearance"), "subtitleDialog") +
-        `<div class="nv-panel-body nv-subtitle-style">${controls
-          .map((item, index) => {
-            const attrs = `data-subtitle-rail="style" data-subtitle-index="${index}" data-style-id="${playerText(item.id)}"`;
-            const reset = item.id === "reset" || item.id === "resetDelay";
-            const manualSync = item.id === "manualSync";
-            return manualSync
-              ? `<button type="button" class="nv-style-item player-dialog-style-item nv-style-button player-control-btn" data-action="manualSyncStart"><span class="nv-style-copy"><span>${playerText(item.label)}</span></span></button>`
-              : `<div class="nv-style-item player-dialog-style-item"><span class="nv-style-copy"><span>${playerText(item.label)}</span><small class="player-dialog-item-sub">${playerText(item.value)}</small></span><div class="nv-style-actions">${reset ? `<button type="button" class="nv-icon" data-subtitle-style-action="reset" ${attrs} aria-label="${playerText(item.label)}" ${item.disabled ? "disabled" : ""}>${playerDesignIcon("rotate-ccw")}</button>` : ["decrease", "increase"].map((action, i) => `<button type="button" class="nv-icon" data-subtitle-style-action="${action}" ${attrs} aria-label="${playerText(item.label)} ${i ? "+" : "−"}" ${item.disabled ? "disabled" : ""}>${playerDesignIcon(i ? "plus" : "minus")}</button>`).join("")}</div></div>`;
-          })
-          .join(
-            ""
-          )}<button type="button" class="nv-choice nv-subtle-action player-control-btn" data-action="proposalSubtitleBack">${playerDesignIcon("chevron-left")} ${playerText(t("player_subtitle_back", "Back to subtitles"))}</button></div>`;
+        `<div class="nv-panel-body nv-subtitle-style">${cards}<div class="nv-style-footer"><button type="button" class="nv-choice nv-subtle-action nv-style-footer-button" data-action="proposalSubtitleReset">${playerDesignIcon("rotate-ccw")} ${playerText(t("subtitle_style_reset_action", "Reset appearance"))}</button><button type="button" class="nv-choice nv-subtle-action nv-style-footer-button" data-action="proposalSubtitleBack">${playerDesignIcon("chevron-left")} ${playerText(t("player_subtitle_back", "Back to subtitles"))}</button></div></div>`;
+      const nextBody = dialog.querySelector(".nv-panel-body");
+      if (nextBody && scroll) {
+        nextBody.scrollTop = scroll;
+      }
       return true;
     }
+    dialog.classList.remove("nv-subtitle-panel");
     const languages = this.getSubtitleLanguageRailItems();
     const filter = languages.some((l) => l.key === this.proposalSubtitleLanguageFilter)
       ? this.proposalSubtitleLanguageFilter
@@ -764,6 +866,10 @@ export const BrowserPlayerPresentationScreen = {
     }
     if (action === "manualSyncCancel") {
       this.cancelSubtitleManualSync();
+      return true;
+    }
+    if (action === "proposalSubtitleReset") {
+      this.adjustSubtitleStyleControl("reset", 0);
       return true;
     }
     if (action === "proposalSubtitleStyle" || action === "proposalSubtitleBack") {

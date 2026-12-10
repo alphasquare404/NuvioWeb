@@ -1559,6 +1559,237 @@
   padding: 6px 0;
   border-bottom: 1px solid var(--nv-line);
 }
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-card {
+  margin: 0 0 10px;
+  border: 1px solid var(--nv-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  overflow: hidden;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-panel.nv-subtitle-panel {
+  font-family: var(--nv-ui-font, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  text-shadow: none;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-subtitle-style {
+  color: #fff;
+  font-family: var(--nv-ui-font, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-shadow: none;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-row,
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-action,
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-footer-button,
+.desktop-browser #player #playerUiRoot.player-presentation .nv-seg-item,
+.desktop-browser #player #playerUiRoot.player-presentation .nv-step span {
+  font-family: inherit;
+  text-shadow: none;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-card-title {
+  margin: 0;
+  padding: 10px 14px 4px;
+  color: var(--nv-soft);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--nv-line);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-card-title + .nv-style-row {
+  border-top: 0;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: #fff;
+  font-size: 14px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-switch {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--nv-line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-switch.is-on {
+  border-color: transparent;
+  background: var(--nv-accent);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-switch.is-on::after {
+  transform: translateX(18px);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-step {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-step-button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #fff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-step-button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-step span {
+  min-width: 54px;
+  color: #fff;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-seg {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-seg-item {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nv-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-seg-item[aria-pressed="true"] {
+  background: var(--nv-accent);
+  color: var(--nv-accent-contrast, #08131f);
+  font-weight: 600;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-swatches {
+  display: flex;
+  gap: 8px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 50%;
+  background: var(--swatch, transparent);
+  cursor: pointer;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-swatch.is-selected {
+  box-shadow: 0 0 0 2px var(--nv-accent);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-inline-action {
+  padding: 6px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--nv-accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-action-slot {
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--nv-line);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--nv-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-action svg {
+  color: var(--nv-soft);
+  flex-shrink: 0;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-action-label {
+  flex: 1;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-action:hover {
+  border-color: var(--nv-accent);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-style-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 6px;
+}
+.desktop-browser
+  #player
+  #playerUiRoot.player-presentation
+  .nv-style-footer
+  .nv-style-footer-button {
+  justify-content: center;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--nv-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  font-size: 13px;
+}
+.desktop-browser
+  #player
+  #playerUiRoot.player-presentation
+  .nv-style-footer
+  .nv-style-footer-button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.desktop-browser
+  #player
+  #playerUiRoot.player-presentation
+  .nv-style-footer
+  .nv-choice.nv-subtle-action {
+  border-top: 0;
+  margin-top: 0;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-swatch.is-transparent {
+  background: conic-gradient(#2b313a 25%, #3a424d 0 50%, #2b313a 0 75%, #3a424d 0) 0 0 / 10px 10px;
+}
 .desktop-browser #player #playerUiRoot.player-presentation button.nv-style-item.nv-style-button {
   width: 100%;
   margin: 0;
