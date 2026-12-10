@@ -2858,21 +2858,41 @@ export const PlayerScreen = {
     if (/\.(m3u8|mpd)$/.test(bare)) {
       return lookup;
     }
+    // Provider links (Torrentio/Torbox) are often a redirect endpoint without
+    // CORS; resolve the direct CDN URL before measuring size and chunks.
+    let probeUrl = url;
+    if (
+      /torrentio\.strem\.fun|api\.torbox\.app|redirect=true/i.test(url) &&
+      clientMediaUrlResolver.canUseHost?.(url)
+    ) {
+      try {
+        const resolved = await clientMediaUrlResolver.resolve(url, { skipDirect: true });
+        if (resolved?.ok && resolved.url) {
+          probeUrl = resolved.url;
+        }
+      } catch (_error) {
+        // The unresolved URL may still expose the headers the hash needs.
+      }
+    }
     if (!this.openSubtitlesHashCache) {
       this.openSubtitlesHashCache = new Map();
     }
-    let pending = this.openSubtitlesHashCache.get(url);
+    let pending = this.openSubtitlesHashCache.get(probeUrl);
     if (!pending) {
       const currentStream = this.getCurrentStreamCandidate();
-      const headers = currentStream?.headers || currentStream?.raw?.headers || {};
-      pending = computeOpenSubtitlesHash(url, headers).catch(() => null);
+      const headers =
+        probeUrl === url ? currentStream?.headers || currentStream?.raw?.headers || {} : {};
+      pending = computeOpenSubtitlesHash(probeUrl, headers).catch(() => null);
       if (this.openSubtitlesHashCache.size >= 8) {
         this.openSubtitlesHashCache.clear();
       }
-      this.openSubtitlesHashCache.set(url, pending);
+      this.openSubtitlesHashCache.set(probeUrl, pending);
     }
     const result = await pending;
     if (!result?.hash) {
+      // Failures are not cached so a later load can retry after the CDN URL
+      // becomes known.
+      this.openSubtitlesHashCache.delete(probeUrl);
       return lookup;
     }
     return {
