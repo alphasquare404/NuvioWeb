@@ -1699,6 +1699,188 @@
   color: var(--nv-soft);
   font-size: 12px;
 }
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-card > .nv-choice {
+  border-radius: 0;
+  border-top: 1px solid var(--nv-line);
+}
+.desktop-browser
+  #player
+  #playerUiRoot.player-presentation
+  .nv-sub-card
+  > .nv-sub-card-title
+  + .nv-choice {
+  border-top: 0;
+}
+/* Sources: chip filters and stream cards, matching the subtitle panels. */
+.desktop-browser #player #playerUiRoot.player-presentation .player-sources-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 0 10px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-sources-filter {
+  padding: 6px 12px;
+  border: 1px solid var(--nv-line);
+  border-radius: 999px;
+  color: var(--nv-soft);
+  font-size: 12px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-sources-filter.selected {
+  border-color: transparent;
+  background: var(--nv-accent);
+  color: var(--nv-accent-contrast, #08131f);
+  font-weight: 600;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-sources-filter.focused {
+  outline: 2px solid var(--nv-accent);
+  outline-offset: 2px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-sources-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-source-card {
+  padding: 10px 12px;
+  border: 1px solid var(--nv-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-source-card.selected {
+  border-color: var(--nv-accent);
+  background: rgba(255, 255, 255, 0.05);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-source-card.focused {
+  outline: 1px solid var(--nv-accent);
+  outline-offset: 1px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-source-desc {
+  color: var(--nv-soft);
+  font-size: 11px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-source-playing {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--nv-accent);
+  color: var(--nv-accent-contrast, #08131f);
+  font-size: 10px;
+  font-weight: 600;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-sources-empty {
+  padding: 12px 14px;
+  border: 1px dashed var(--nv-line);
+  border-radius: 12px;
+  color: var(--nv-soft);
+  font-size: 12px;
+}
+
+/* Episodes: season chips and episode cards. */
+.desktop-browser #player #playerUiRoot.player-presentation .player-episode-season-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 0 10px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-episode-season-tab {
+  padding: 6px 12px;
+  border: 1px solid var(--nv-line);
+  border-radius: 999px;
+  color: var(--nv-soft);
+  font-size: 12px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-episode-season-tab.selected {
+  border-color: transparent;
+  background: var(--nv-accent);
+  color: var(--nv-accent-contrast, #08131f);
+  font-weight: 600;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-episode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-episode-item {
+  padding: 8px;
+  border: 1px solid var(--nv-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-episode-item.selected {
+  border-color: var(--nv-accent);
+  background: rgba(255, 255, 255, 0.05);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-episode-card {
+  border: 1px solid var(--nv-line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-episode-card.selected {
+  border-color: var(--nv-accent);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-select-wrap {
+  padding: 4px 14px 12px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .player-episode-season-select {
+  width: 100%;
+  height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--nv-line);
+  border-radius: 10px;
+  background: var(--nv-base);
+  color: #fff;
+  font-size: 13px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--nv-line);
+  border-radius: 10px;
+  background: var(--nv-base);
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-select svg {
+  flex-shrink: 0;
+  color: var(--nv-soft);
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-select-menu {
+  max-height: 240px;
+  margin-top: 6px;
+  border: 1px solid var(--nv-line);
+  border-radius: 10px;
+  background: var(--nv-panel);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-select-option {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-top: 1px solid var(--nv-line);
+  background: transparent;
+  color: #fff;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-sub-select-option:first-child {
+  border-top: 0;
+}
+.desktop-browser
+  #player
+  #playerUiRoot.player-presentation
+  .nv-sub-select-option[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--nv-accent);
+  font-weight: 600;
+}
 .desktop-browser #player #playerUiRoot.player-presentation .nv-style-card {
   margin: 0 0 10px;
   border: 1px solid var(--nv-line);

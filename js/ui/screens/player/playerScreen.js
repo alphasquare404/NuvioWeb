@@ -106,7 +106,7 @@ import {
 } from "./browserPlayerOrientation.js";
 
 import { BrowserPlayerPresentationScreen } from "./browserPlayerPresentationScreen.js";
-import { playerDesignIcon } from "./browserPlayerPresentation.js";
+import { playerDesignIcon, playerPanelHead } from "./browserPlayerPresentation.js";
 import { isAppInstalled } from "../../components/browserInstallPrompt.js";
 import { formatRuntimeLabel } from "../../../core/util/runtimeLabel.js";
 import { traceHost, tracePlayback } from "../../../core/util/playbackTrace.js";
@@ -5845,7 +5845,7 @@ export const PlayerScreen = {
       }
 
       const actionTarget = target.closest(
-        ".player-control-btn[data-action], .nv-style-action[data-action], .nv-style-footer-button[data-action], .nv-sub-appearance[data-action], .nv-sub-off[data-action], [data-proposal-subtitle-filter], " +
+        ".player-control-btn[data-action], .nv-style-action[data-action], .nv-style-footer-button[data-action], .nv-sub-appearance[data-action], .nv-sub-off[data-action], .nv-sub-select[data-action], [data-proposal-subtitle-filter], " +
           "[data-player-loading-back], [data-player-pointer-action], [data-player-error-action], " +
           "[data-sources-zone], [data-subtitle-style-action], [data-subtitle-rail], " +
           "[data-audio-step], [data-audio-column], [data-proposal-subtitle-language], [data-speed-index], [data-chapter-index], [data-episode-action], " +
@@ -19307,6 +19307,22 @@ export const PlayerScreen = {
     const currentSpeed = this.getPlaybackSpeed();
     const speedOptions = this.getPlaybackSpeedOptions();
     this.speedDialogIndex = clamp(this.speedDialogIndex, 0, speedOptions.length - 1);
+    const title = escapeHtml(t("player_playback_speed", {}, "Playback speed"));
+    if (Environment.isBrowser()) {
+      dialog.classList.add("nv-panel");
+      const rows = speedOptions
+        .map((speed, index) => {
+          const selected = speed === currentSpeed;
+          const focused = index === this.speedDialogIndex;
+          return `<button type="button" class="nv-sub-row player-dialog-item${selected ? " is-selected" : ""}${focused ? " focused" : ""}" data-speed-index="${index}" aria-pressed="${selected ? "true" : "false"}"><span class="nv-sub-row-copy"><span class="nv-sub-row-title">${escapeHtml(`${speed}x`)}</span><span class="nv-sub-row-meta">${escapeHtml(speed === 1 ? t("common.normal", {}, "Normal") : t("player_playback_speed", {}, "Playback speed"))}</span></span><span class="nv-sub-row-state">${selected ? "&#10003;" : ""}</span></button>`;
+        })
+        .join("");
+      dialog.innerHTML =
+        playerPanelHead(title, "speed") +
+        `<div class="nv-panel-body nv-subtitle-options"><section class="nv-sub-card"><h3 class="nv-sub-card-title">${title}</h3>${rows}</section></div>`;
+      return;
+    }
+    dialog.classList.remove("nv-panel");
     dialog.innerHTML = `
       <div class="player-dialog-title">${escapeHtml(t("player_playback_speed", {}, "Playback speed"))}</div>
       <div class="player-dialog-list">
@@ -19329,7 +19345,6 @@ export const PlayerScreen = {
       "speed"
     );
   },
-
   handleSpeedDialogKey(event) {
     const keyCode = Number(event?.keyCode || 0);
     const speedOptions = this.getPlaybackSpeedOptions();
@@ -19818,7 +19833,10 @@ export const PlayerScreen = {
         )}
       </div>
 
-      <div class="player-sources-filters">
+      ${
+        Environment.isBrowser()
+          ? ""
+          : `<div class="player-sources-filters">
         ${filters
           .map((filter, index) => {
             const selected = this.sourceFilter === filter;
@@ -19831,7 +19849,8 @@ export const PlayerScreen = {
           `;
           })
           .join("")}
-      </div>
+      </div>`
+      }
 
       <div class="player-sources-list">
         ${this.sourcesLoading ? `<div class="player-sources-empty">${escapeHtml(t("stream_finding_source", {}, "Finding stream source"))}</div>` : ""}
@@ -22377,7 +22396,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     }
 
     const controlButton = target.closest?.(
-      ".player-control-btn[data-action], .nv-style-action[data-action], .nv-style-footer-button[data-action], .nv-sub-appearance[data-action], .nv-sub-off[data-action]"
+      ".player-control-btn[data-action], .nv-style-action[data-action], .nv-style-footer-button[data-action], .nv-sub-appearance[data-action], .nv-sub-off[data-action], .nv-sub-select[data-action]"
     );
     if (controlButton) {
       this.performControlAction(controlButton.dataset.action || "");

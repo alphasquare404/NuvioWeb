@@ -466,7 +466,7 @@ export const BrowserPlayerPresentationScreen = {
       this.aspectModes?.[this.aspectModeIndex]?.label || t("player_auto_aspect", "Automatic");
     panel.innerHTML =
       playerPanelHead(t("player_more", "More"), "backFromMore") +
-      `<div class="nv-panel-body">
+      `<div class="nv-panel-body"><section class="nv-sub-card"><h3 class="nv-sub-card-title">${playerText(t("player_more", "More"))}</h3>
       ${this.getProposalLayout().rotate ? row("rotate", t("player_rotate", "Rotate"), "", "rotate-cw") : ""}
       ${this.getPlaybackSpeedOptions().length > 1 ? row("speed", t("player_playback_speed", "Speed"), this.getPlaybackSpeed() + "×") : ""}
       ${row("watchParty", t("party_title", "Watch party"))}
@@ -474,8 +474,7 @@ export const BrowserPlayerPresentationScreen = {
       ${row("aspect", t("player_more_aspect_ratio", "Aspect ratio"), aspect)}
       ${this.isDesktopPictureInPictureSupported() ? row("presentationPip", "Picture-in-Picture", "", "picture-in-picture-2") : ""}
       ${this.isPlayerAirPlaySupported?.() ? row("airplay", "AirPlay", this.getDesktopPlaybackVideo()?.webkitCurrentPlaybackTargetIsWireless ? t("player_airplay_connected", "Connected") : "", "airplay") : ""}
-      <button type="button" class="nv-choice player-control-btn" data-action="playbackInfo"><span class="nv-copy">${playerText(t("player_playback_information", "Playback information"))}</span>${playerDesignIcon("chevron-right")}</button>
-    </div>`;
+      <button type="button" class="nv-choice player-control-btn" data-action="playbackInfo"><span class="nv-copy">${playerText(t("player_playback_information", "Playback information"))}</span>${playerDesignIcon("chevron-right")}</button></section></div>`;
   },
   renderProposalAudio() {
     const dialog = this.uiRefs?.audioDialog;
@@ -487,9 +486,14 @@ export const BrowserPlayerPresentationScreen = {
       return true;
     }
     const entries = this.getAudioEntries();
+    const row = (entry, index) => {
+      const disabled = entry.supported === false;
+      return `<button type="button" class="nv-sub-row player-dialog-item${entry.selected ? " is-selected" : ""}${disabled ? " is-disabled" : ""}" data-audio-column="tracks" data-audio-index="${index}" aria-pressed="${entry.selected ? "true" : "false"}"${disabled ? " disabled" : ""}><span class="nv-sub-row-copy"><span class="nv-sub-row-title">${playerText(entry.label)}</span>${entry.secondary ? `<span class="nv-sub-row-meta">${playerText(entry.secondary)}</span>` : ""}${disabled ? `<span class="nv-sub-row-meta">${playerText(t("player.audio.unsupportedCodec", "Codec not supported by this device"))}</span>` : ""}</span><span class="nv-sub-row-state">${entry.selected ? playerDesignIcon("check") : ""}</span></button>`;
+    };
+    const boostValue = `${Math.round(Number(this.audioAmplificationDb || 0))} dB`;
     dialog.innerHTML =
       playerPanelHead(t("audio_dialog_title", "Audio"), "audioTrack") +
-      `<div class="nv-panel-body player-audio-track-list">${entries.length ? entries.map((e, index) => playerChoice({ label: e.label, secondary: e.secondary, selected: Boolean(e.selected), disabled: e.supported === false, attributes: `data-audio-column="tracks" data-audio-index="${index}"`, classes: "player-dialog-item" })).join("") : `<div class="nv-group">${playerText(this.getUnavailableTrackMessage("audio"))}</div>`}<div class="nv-mini-row"><span>${playerText(t("player_audio_boost", "Audio boost"))}</span><span class="nv-value">${Math.round(Number(this.audioAmplificationDb || 0))} dB</span></div></div>`;
+      `<div class="nv-panel-body nv-subtitle-options"><section class="nv-sub-card"><h3 class="nv-sub-card-title">${playerText(t("audio_dialog_title", "Audio"))}</h3>${entries.length ? entries.map(row).join("") : `<div class="nv-sub-status" role="status">${playerText(this.getUnavailableTrackMessage("audio"))}</div>`}</section><section class="nv-sub-card"><h3 class="nv-sub-card-title">Playback</h3><div class="nv-sub-row is-static"><span class="nv-sub-row-copy"><span class="nv-sub-row-title">${playerText(t("player_audio_boost", "Audio boost"))}</span></span><span class="nv-sub-row-state">${playerText(boostValue)}</span></div></section></div>`;
     return true;
   },
   renderProposalFile() {
@@ -754,13 +758,17 @@ export const BrowserPlayerPresentationScreen = {
           languageLabel: language.label
         }))
       );
-    const chips = [
+    const languageChoices = [
       { key: "all", label: t("player_all_languages", "All languages") },
       ...languages.filter((language) => language.key !== "__off__")
-    ]
+    ];
+    const selectedLanguageLabel =
+      languageChoices.find((language) => language.key === filter)?.label ||
+      t("player_all_languages", "All languages");
+    const languageOptions = languageChoices
       .map(
         (language) =>
-          `<button type="button" class="nv-sub-chip${language.key === filter ? " is-selected" : ""}" data-action="proposalSubtitleLanguageFilter" data-proposal-subtitle-filter="${playerText(language.key)}" aria-pressed="${language.key === filter ? "true" : "false"}">${playerText(language.label)}</button>`
+          `<button type="button" class="nv-sub-select-option${language.key === filter ? " is-selected" : ""}" data-action="proposalSubtitleLanguageFilter" data-proposal-subtitle-filter="${playerText(language.key)}" aria-pressed="${language.key === filter ? "true" : "false"}">${playerText(language.label)}</button>`
       )
       .join("");
     const metaFor = (option) =>
@@ -802,7 +810,7 @@ export const BrowserPlayerPresentationScreen = {
     const offSelected = this.getSelectedSubtitleLanguageKey() === "__off__";
     dialog.innerHTML =
       playerPanelHead(t("player_caption_subtitle", "Subtitle"), "subtitleDialog") +
-      `<div class="nv-panel-body nv-subtitle-options"><button type="button" class="nv-sub-appearance" data-action="proposalSubtitleStyle"><span class="nv-sub-appearance-icon">${playerDesignIcon("captions")}</span><span class="nv-copy"><strong>${playerText(t("player_subtitle_appearance_sync", "Appearance & synchronization"))}</strong><small>${playerText(t("player_subtitle_appearance_sync_hint", "Font, outline, delay and line sync"))}</small></span></button><section class="nv-sub-card"><h3 class="nv-sub-card-title">${playerText(t("subtitle_tab_language", "Language"))}</h3><div class="nv-sub-chips">${chips}</div></section><section class="nv-sub-card"><h3 class="nv-sub-card-title">${playerText(t("player_caption_subtitle", "Subtitle"))}</h3><button type="button" class="nv-sub-row nv-sub-off${offSelected ? " is-selected" : ""}" data-action="proposalSubtitleOff" aria-pressed="${offSelected ? "true" : "false"}"><span class="nv-sub-row-copy"><span class="nv-sub-row-title">${playerText(t("subtitle_none", "Off"))}</span></span><span class="nv-sub-row-state">${offSelected ? playerDesignIcon("check") : ""}</span></button>${group(t("player_subtitles_inside", "Built-in"), internal)}${embeddedStatus}${group(this.offlineDownloadId ? t("player_subtitles_saved", "Saved on device") : t("player_subtitles_addon", "Add-ons"), addons)}${loadingStatus}${emptyStatus}</section></div>`;
+      `<div class="nv-panel-body nv-subtitle-options"><button type="button" class="nv-sub-appearance" data-action="proposalSubtitleStyle"><span class="nv-sub-appearance-icon">${playerDesignIcon("captions")}</span><span class="nv-copy"><strong>${playerText(t("player_subtitle_appearance_sync", "Appearance & synchronization"))}</strong><small>${playerText(t("player_subtitle_appearance_sync_hint", "Font, outline, delay and line sync"))}</small></span></button><section class="nv-sub-card"><h3 class="nv-sub-card-title">${playerText(t("subtitle_tab_language", "Language"))}</h3><div class="nv-sub-select-wrap"><button type="button" class="nv-sub-select" data-action="proposalSubtitleLanguageToggle" aria-expanded="${this.proposalSubtitleLanguagePickerOpen ? "true" : "false"}"><span class="nv-sub-select-value">${playerText(selectedLanguageLabel)}</span>${playerDesignIcon(this.proposalSubtitleLanguagePickerOpen ? "chevron-up" : "chevron-down")}</button>${this.proposalSubtitleLanguagePickerOpen ? `<div class="nv-sub-select-menu" role="listbox" aria-label="${playerText(t("subtitle_tab_language", "Language"))}">${languageOptions}</div>` : ""}</div></section><section class="nv-sub-card"><h3 class="nv-sub-card-title">${playerText(t("player_caption_subtitle", "Subtitle"))}</h3><button type="button" class="nv-sub-row nv-sub-off${offSelected ? " is-selected" : ""}" data-action="proposalSubtitleOff" aria-pressed="${offSelected ? "true" : "false"}"><span class="nv-sub-row-copy"><span class="nv-sub-row-title">${playerText(t("subtitle_none", "Off"))}</span></span><span class="nv-sub-row-state">${offSelected ? playerDesignIcon("check") : ""}</span></button>${group(t("player_subtitles_inside", "Built-in"), internal)}${embeddedStatus}${group(this.offlineDownloadId ? t("player_subtitles_saved", "Saved on device") : t("player_subtitles_addon", "Add-ons"), addons)}${loadingStatus}${emptyStatus}</section></div>`;
     dialog.querySelector(".nv-panel-body").scrollTop = scroll;
     return true;
   },
