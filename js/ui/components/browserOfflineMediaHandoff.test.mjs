@@ -30,7 +30,7 @@ function createRuntime({ supportsDownload = true } = {}) {
   const anchors = [];
   const runtime = {
     crypto: { getRandomValues: (bytes) => bytes.fill(0xab) },
-    location: { href: "https://nuviotest.alphasquare.my.id/library" },
+    location: { href: "https://preview.example.test/library" },
     localStorage: (() => {
       const values = new Map();
       return {

@@ -14,7 +14,7 @@ function createRuntime() {
   const values = new Map();
   return {
     crypto: { getRandomValues: (bytes) => bytes.fill(0xab) },
-    location: { href: "https://nuviotest.alphasquare.my.id/player?ignored=value" },
+    location: { href: "https://preview.example.test/player?ignored=value" },
     localStorage: {
       getItem: (key) => values.get(key) || null,
       setItem: (key, value) => values.set(key, value),
@@ -90,7 +90,7 @@ test("Outplayer HTTPS handoff uses a cryptographic opaque token and excludes med
     startingPositionMs: 1234
   });
   assert.equal(handoff.token.length, 32);
-  assert.equal(handoff.returnOrigin, "https://nuviotest.alphasquare.my.id");
+  assert.equal(handoff.returnOrigin, "https://preview.example.test");
   assert.equal(handoff.startingPositionMs, 1234);
   assert.equal(JSON.stringify(handoff).includes("https://media"), false);
   const callbacks = createOutplayerReturnCallbacks({
@@ -104,7 +104,7 @@ test("Outplayer HTTPS handoff uses a cryptographic opaque token and excludes med
   assert.equal(success.searchParams.has("duration"), false);
   assert.equal(
     callbacks.cancel,
-    `https://nuviotest.alphasquare.my.id/api/external-return/report/${handoff.token}?outcome=stopped&provider=outplayer`
+    `https://preview.example.test/api/external-return/report/${handoff.token}?outcome=stopped&provider=outplayer`
   );
   assert.equal(
     createOutplayerReturnCallbacks({ token: "bad", returnOrigin: handoff.returnOrigin }),
@@ -142,7 +142,7 @@ test("Outplayer collector leaves a report handoff available until its domain upd
   });
   assert.equal(
     requests[0],
-    `https://nuviotest.alphasquare.my.id/api/external-return/collect/${handoff.token}`
+    `https://preview.example.test/api/external-return/collect/${handoff.token}`
   );
   assert.equal(readPendingExternalPlaybackHandoff({ runtime })?.token, handoff.token);
 });

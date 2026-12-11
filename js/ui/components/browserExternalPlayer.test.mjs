@@ -27,7 +27,7 @@ function createHandoffRuntime() {
   const values = new Map();
   return {
     crypto: globalThis.crypto,
-    location: { href: "https://nuviotest.alphasquare.my.id/player" },
+    location: { href: "https://preview.example.test/player" },
     localStorage: {
       getItem: (key) => values.get(key) || null,
       setItem: (key, value) => values.set(key, value),
@@ -143,7 +143,7 @@ test("Outplayer sends the media only to Outplayer, retains a safe resume positio
   const launch = new URL(buildOutplayerLaunchUrl({
     mediaUrl: "https://media.example/video.mp4?signature=temporary",
     externalReturnToken: token,
-    externalReturnOrigin: "https://nuviotest.alphasquare.my.id",
+    externalReturnOrigin: "https://preview.example.test",
     resumePositionSeconds: 45.625,
     knownDurationMs: 2_520_000
   }));
@@ -154,7 +154,7 @@ test("Outplayer sends the media only to Outplayer, retains a safe resume positio
   assert.equal(success.searchParams.has("syntheticFinished"), false);
   assert.equal(success.searchParams.has("position"), false);
   assert.equal(success.searchParams.has("duration"), false);
-  assert.equal(launch.searchParams.get("x-cancel"), `https://nuviotest.alphasquare.my.id/api/external-return/report/${token}?outcome=stopped&provider=outplayer`);
+  assert.equal(launch.searchParams.get("x-cancel"), `https://preview.example.test/api/external-return/report/${token}?outcome=stopped&provider=outplayer`);
   assert.equal(launch.searchParams.get("position"), "45.625");
   const cancel = new URL(launch.searchParams.get("x-cancel"));
   assert.equal(cancel.searchParams.has("position"), false);

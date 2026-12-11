@@ -23,3 +23,5 @@ scripts/commit-build-poller.mjs
 .DS_Store
 docs/heading-and-navbar.md
 /screenshots/
+/HANDOFF-CLAUDE-CODE.md
+/docs/player-backlog.md

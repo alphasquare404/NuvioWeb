@@ -178,7 +178,7 @@ test("static serving blocks private paths and encoded aliases while preserving p
       "/scripts/serve.mjs",
       "/scripts%2fserve.mjs",
       "/services/remux-bridge/bridge.mjs",
-      "/HANDOFF-CLAUDE-CODE.md",
+      "/CONTRIBUTING.md",
       "/js/%2e%2e%2fpackage.json",
       "/js/%2e%2e%5cpackage.json",
       "/js/../package.json",
