@@ -1,18 +1,21 @@
-node_modules
-dist
+**/node_modules
+**/dist
 .git
 .github
 .gitignore
 
-local.properties
+**/local.properties
 local.example.properties
-.env
-.env.*
-nuvio.env.js
+**/.env
+**/.env.*
+**/nuvio.env.js
 *.pem
 *.key
 
 .cache
+artifacts
+screenshots
+tools/media-library-lab
 .pm2
 coverage
 logs
@@ -25,6 +28,7 @@ temp
 .vscode
 .roo
 .agents
+.codex-plugins
 
 *.ipk
 *.wgt

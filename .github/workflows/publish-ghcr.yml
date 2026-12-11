@@ -13,8 +13,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  publish:
+  validate:
     if: github.ref == 'refs/heads/web' || startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/validate.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: validate
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -23,6 +29,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       # A numbered image takes its number from the git tag, while the version
       # the app shows under About is baked in from package.json at build time.
@@ -41,33 +49,6 @@ jobs:
             exit 1
           fi
           echo "Tag $GITHUB_REF_NAME matches package.json $package_version."
-
-      - name: Set up Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "22"
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Lint source
-        run: npm run lint
-
-      # The bundle check asserts that a configured backend URL is baked into
-      # app.bundle.js. CI has no local.properties, so the build would bake empty
-      # values and the check could never pass. This file is only for the test
-      # bundle: .dockerignore keeps it out of the image context, and the release
-      # image still reads its configuration from nuvio.env.js at run time.
-      - name: Provide test configuration for the bundle check
-        run: |
-          printf 'NUVIO_SUPABASE_URL=https://ci.invalid\nNUVIO_SUPABASE_ANON_KEY=ci-test-anon-key\n' > local.properties
-
-      - name: Build frontend for regression tests
-        run: npm run build
-
-      - name: Run regression tests
-        run: npm test
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1

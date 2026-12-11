@@ -2,6 +2,8 @@
 
 Thanks for helping improve NuvioWeb, the browser and installed-PWA media app.
 
+See the [branch and release workflow](docs/release-flow.md) for development, nightly builds, and stable releases.
+
 ## Before opening a pull request
 
 Keep each pull request focused on one reproducible problem or an approved feature. Explain the old and new behavior, list the affected browser or device class, and include validation appropriate to the change.

@@ -7,7 +7,6 @@ local.properties
 .env
 .env.*
 !.env.example
-local.example.properties
 node_modules/
 *.ipk
 *.wgt
@@ -15,10 +14,12 @@ dist/
 .cache/
 .pm2/
 logs/
+/*.log
+/artifacts/
+/tools/media-library-lab/
 app.bundle.js
 ecosystem.config.cjs
 scripts/commit-build-poller.mjs
 .DS_Store
 docs/heading-and-navbar.md
-docs/release-flow.md
 /screenshots/

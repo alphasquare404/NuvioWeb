@@ -22,12 +22,15 @@ const runtimeGlobals = {
 export default [
   {
     ignores: [
+      ".cache/**",
+      "artifacts/**",
       "assets/**",
       "build/**",
       "dist/**",
       "node_modules/**",
       "res/**",
-      "services/**/runtime/**"
+      "services/**/runtime/**",
+      "tools/media-library-lab/**"
     ]
   },
   {
