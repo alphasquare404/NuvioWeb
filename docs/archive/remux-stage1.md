@@ -1,6 +1,8 @@
 # Remux deployment policy (stage 1)
 
-Historical stage 1 snapshot. Client integration is now described in remux-stage2.md.
+> Historical implementation notes. For current settings and requirements, see [Remux and transcoding](../environment.md#remux-and-transcoding).
+
+See also the [stage 2 snapshot](remux-stage2.md).
 
 REMUX_MODE accepts off, client, server (case insensitive). Explicit mode overrides
 REMUX_ENABLED. Unset mode preserves legacy effective endpoints/delivery; defaults

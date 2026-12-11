@@ -1,5 +1,7 @@
 # Client remux integration (stage 2)
 
+> Historical implementation notes. For current settings and requirements, see [Remux and transcoding](../environment.md#remux-and-transcoding).
+
 Host policy: REMUX_MODE=client opts into local packet-copy remux. Existing unset
 mode retains legacy delivery. Live host settings are not changed by this work.
 Independent server HLS remains unavailable until stage 3. Audio conversion is
