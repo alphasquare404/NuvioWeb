@@ -1,8 +1,16 @@
 # Environment configuration
 
-NuvioWeb reads Docker environment values from the `.env` file beside
-`docker-compose.yml`. Copy `.env.example` to `.env` for a deployment. Never
-commit your real `.env` file.
+## Configuration files
+
+| Setup          | File                                                                                                                               | Apply changes                                                                                                      |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Docker Compose | Copy `.env.example` to `.env` beside `docker-compose.yml`. It includes hosted backend defaults.                                    | Run `docker compose up -d --force-recreate`.                                                                       |
+| Node preview   | Copy `local.example.properties` to `local.properties` at the repository root. Set the backend URL and public anon key for sign-in. | Run `npm run build` again if settings were baked into the bundle, then restart the preview and reload the browser. |
+
+Docker writes the browser-public allowlist to `nuvio.env.js` when the container
+starts. Other values are scoped to the host or the service that consumes them.
+Keep real `.env` and `local.properties` files out of Git. A value marked
+browser-public can be read by anyone using the app.
 
 ## Self-hosting modes
 
@@ -69,61 +77,27 @@ available.
 | `NUVIO_WEB_PUSH_PRIVATE_KEY` | Optional | **Server-only** | Private VAPID key used only by `external-return-bridge` to send notifications. Never expose it to browser runtime configuration or logs. Empty leaves the feature unavailable. |
 | `NUVIO_WEB_PUSH_SUBJECT`     | Optional | Server-only     | VAPID contact URI, such as `mailto:admin@example.com` or a suitable HTTPS URI. Empty leaves the feature unavailable.                                                           |
 
-Generate a matching key pair on the self-host server:
+Generate a VAPID pair with `npx --yes web-push@3.6.7 generate-vapid-keys`.
+Copy the two keys to the matching variables above and set the contact URI
+separately. Use HTTPS in production. For local development, browsers can
+treat localhost as a secure context.
 
-```bash
-npx --yes web-push@3.6.7 generate-vapid-keys
-```
-
-No separate global or manual `web-push` installation is required. If needed,
-`npx` downloads and runs `web-push@3.6.7`; `--yes` accepts that temporary
-installation without prompting. The command generates only a Public Key and
-Private Key. Copy them into `NUVIO_WEB_PUSH_PUBLIC_KEY` and
-`NUVIO_WEB_PUSH_PRIVATE_KEY`, respectively.
-Set `NUVIO_WEB_PUSH_SUBJECT` separately to a contact URI, such as
-`mailto:admin@example.com` or an appropriate HTTPS URI; the command does not
-generate the subject. Do not commit the real `.env` file or generated private
-key. The public VAPID key is intentionally browser-visible; the private key is
-not.
-
-Production Service Worker and Web Push use requires HTTPS. When using Nginx
-Proxy Manager, Caddy, Traefik, or another reverse proxy, access NuvioWeb via
-HTTPS before enabling Return-to-NuvioWeb notifications. Plain HTTP LAN access
-is not a production Web Push setup. Localhost development can be treated as a
-secure-context exception by browsers.
-
-If VAPID is not configured, permission is denied, Push is unsupported, a
-subscription is unavailable, or delivery fails, normal NuvioWeb usage and
-external playback still work. The callback/manual Home Screen return path stays
-available; only the notification-based return convenience is unavailable.
+When Push is unavailable or denied, external playback and progress reporting
+continue. The manual or callback-based return to the installed PWA is still available.
 
 ### Return to NuvioWeb by Shortcuts Automation (optional, iPhone)
 
-On iPhone and iPad an alternative to the notification above is a Shortcuts
-Automation: it runs when the external player closes and opens NuvioWeb, so
-progress is collected without anything to tap. It needs no relay, no keys and
-no subscription.
+On iPhone or iPad, add NuvioWeb to the Home Screen. Create a Shortcut with an
+**Open URL** action for `webapp://<your host>/` (iOS 16.4 or newer), then use
+a Shortcuts Automation to run it when the external player closes.
 
-The Shortcut itself is two actions — Open URL, pointing at
-`webapp://<your host>/`, the scheme that opens a web app already added to the
-Home Screen on iOS 16.4 and later. **A Shortcut therefore carries the address
-it opens**, so a Shortcut published for one deployment opens that deployment
-on anyone's phone.
-
-| Variable                  | Required | Visibility     | Default | Purpose and empty behavior                                                                                                                                                                                                                      |
-| ------------------------- | -------- | -------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AUTOMATION_SHORTCUT_URL` | Optional | Browser-public | Empty   | An iCloud link to a Shortcut you published **for your own domain**. When set, iPhone users get a one-tap Add the Shortcut button. Empty shows them the address for this deployment and how to paste it into a new Shortcut, which always works. |
-
-Leave it empty unless you published your own. Never copy another deployment's
-link: your users would install a Shortcut that opens someone else's instance.
-
-To publish one: build a Shortcut with a single Open URL action set to
-`webapp://<your host>/`, then Share it and choose Copy iCloud Link.
-
-The option is offered only on iOS, and only once NuvioWeb is installed to the
-Home Screen — the Shortcut has nothing to open until then.
+`AUTOMATION_SHORTCUT_URL` is an optional, browser-public iCloud share link.
+Set it only for a Shortcut published for this deployment's address. When empty,
+NuvioWeb shows the URL and manual setup instructions.
 
 ### Optional integrations
+
+See [Connect Seerr to NuvioWeb](seerr-cors.md) for browser sign-in and reverse proxy setup.
 
 | Variable               | Required | Visibility      | Default                     | Purpose and empty behavior                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------- | -------- | --------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -135,10 +109,9 @@ Home Screen — the Shortcut has nothing to open until then.
 | `TRAKT_REDIRECT_URI`   | Optional | **Server-only** | `urn:ietf:wg:oauth:2.0:oob` | Redirect URI registered with Trakt; it must match the application configuration. Empty uses the Compose default. See [Trakt authentication](https://docs.trakt.tv/reference/auth).                                                                                                                                                                                                    |
 | `MDBLIST_CLIENT_ID`    | Optional | **Server-only** | Empty                       | MDBList application identifier used only by `mdblist-bridge` for device authorization. Each browser user connects their own MDBList account; this is never a shared user token. Empty keeps MDBList sign-in unavailable.                                                                                                                                                              |
 
-In general, a `CLIENT_ID` is a public application identifier, while a
-`CLIENT_SECRET` is private and belongs only on a server. Do not put access
-tokens, refresh tokens, provider credentials, Supabase service-role keys,
-database passwords, or signing keys in browser runtime configuration.
+Use the visibility column for each setting. Keep provider credentials, access
+and refresh tokens, service-role keys, database passwords, and signing keys
+out of browser runtime configuration.
 
 ### Advanced browser-public endpoint overrides
 
@@ -156,73 +129,42 @@ the application defaults unless you intentionally operate compatible services.
 | `DONATIONS_DONATE_URL`          | Empty                      | Optional donation-page URL override. Empty uses the app default behavior.               |
 | `SPONSOR_NAMES`                 | Empty                      | Optional comma-separated sponsor names. Empty uses the built-in default.                |
 
-## Applying changes
+## Remux and transcoding
 
-After changing `.env`, recreate the containers so Nginx receives the updated
-public runtime configuration:
+| Setting                      | Options                                                                                                                                                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `REMUX_MODE`                 | `off`, `client`, or `server`. An unset mode keeps legacy endpoint-based selection. Node can enable its existing relay with `REMUX_ENABLED=true`. Docker server mode uses the configured endpoint and existing FFmpeg copy/HLS relay. |
+| `TRANSCODE_MODE`             | `none`, `client`, or `server`. An unset mode preserves legacy server audio delivery if an endpoint is configured. Compose server mode requires `TRANSCODE_ENDPOINT`; Node preview uses its local bridge.                             |
+| `REMUX_CLIENT_CACHE_MAX_MIB` | Client disk-cache cap, 128–2048 MiB (default 2048), subject to the browser's storage quota. Client remux caches source ranges and client transcode caches fMP4 output.                                                               |
 
-```bash
-docker compose up -d --force-recreate
-```
+Remux copies encoded audio and video into another container. Client remux
+needs HTTPS or another secure context, Workers, compatible MediaSource support,
+writable OPFS, and CORS-readable byte ranges. Embedded subtitle support on
+this route is text-only. Server remux copies audio and video with FFmpeg;
+actual codec, container, and device support determine whether it can play.
 
-Keep all four Docker `image:` tags in `docker-compose.yml` aligned when
-switching between `stable`, `nightly`, `latest`, or a pinned `X.Y.Z` release.
+Transcoding encodes audio to AAC and can copy the video. Full video conversion
+is opt-in and requires a successful probe showing a video incompatibility.
+Client full conversion uses WebCodecs for H.264/AAC up to 4K where supported,
+without upscaling. Server full conversion produces H.264/AAC HLS up to 1080p.
+Configure server access mode, token, concurrency, cache, and
+`TRANSCODE_TIMEOUT_MS` as needed. Enter a relay token in **Settings → Playback
+→ Audio & Video → Transcode token**.
 
-### Remux and transcoding
-
-`REMUX_MODE=off|client|server` selects container-copy delivery. An empty value retains legacy endpoint-based selection. Node deployments also enable the existing relay with `REMUX_ENABLED=true`; Docker deployments set the public endpoint URLs explicitly. Server mode uses the existing copy/HLS relay; it does not require a separate remux-session service.
-
-- Client: MediaBunny reads its supported source formats and copies encoded packets into fragmented MP4. The output format and the browser's actual MediaSource/ManagedMediaSource codec support decide eligibility. The remux path leaves the encoded tracks intact. The pinned remux worker skips Matroska font/artwork attachment payloads, which are unused by the text-only subtitle path. This avoids whole-attachment allocations without raising source-read/cache budgets; the modified module source is shipped beside the MediaBunny license. HTTPS, workers, byte-range/CORS access and OPFS are required. Unsupported source/output combinations fail explicitly.
-- Server: FFmpeg copies video and audio on the existing HLS path. No codec-family whitelist is imposed on alternate audio; device refusals and actual codec-transition support still govern selection. A format unsupported by the HLS/MP4 muxer can still fail; FFmpeg recognition alone does not guarantee browser playback.
-- Audio conversion: the separate `TRANSCODE_ENDPOINT` path may copy video and encode audio to AAC. Its label is orange Transcoding.
-
-Full video conversion is opt-in and requires a successful probe showing a video incompatibility.
-
-Set `TRANSCODE_MODE` in `local.properties` for Node preview or in the Compose environment:
-
-- `none`: Do not transcode audio or video.
-- `client`: Mediabunny and WebCodecs produce fragmented MP4. Audio-only conversion keeps the video packets and encodes audio to AAC. Full conversion encodes H.264/AAC up to 4K UHD when supported, without upscaling. The device must support decoding the source tracks it converts.
-- `server`: FFmpeg converts audio or full video. Full output is H.264/AAC HLS up to 1080p. Compose requires `TRANSCODE_ENDPOINT`; Node preview uses its local bridge. Access mode, token, concurrency, cache, and `TRANSCODE_TIMEOUT_MS` apply.
-
-An unset mode preserves legacy server audio delivery when an endpoint is configured. Explicit modes keep conversion in the selected location.
-
-`REMUX_CLIENT_CACHE_MAX_MIB` sets the client disk-cache cap (128–2048 MiB, default 2048). The cache also respects the browser's available storage quota. Client Remux retains source ranges. Client Transcode retains fMP4 output. The browser's playback buffer has its own limits. Server segments use the existing bounded disk-cache lifecycle.
-
-Client remux does not send media to the remux server. `PROBE_MODE=server` independently permits server metadata probing; optional host URL resolution also sends the required source credentials/descriptor to that instance. Use `PROBE_MODE=client` and disable host URL assistance when all source processing must remain on-device; source CORS/range restrictions then apply without a server fallback.
-
-The shared relay token is entered at Settings → Playback → Audio & Video → Transcode token. Moving this field preserves the stored token. Metadata labeling has an opt-in filename fallback; an exclamation in a circle explains why the estimate was used. Filename estimates never authorize audio or video encoding. Failed background checks retry once after at least 15 seconds; selecting a stream cancels active and queued labeling and checks the selected stream first when no previous failure is known. A failed or inconclusive check does not block manual Play: a Remux filename estimate chooses a copy-only attempt; other unverified labels try the original URL. An initial format/decoder failure may try the configured copy route once. Network/access failures do not trigger automatic conversion, and remux failure never loops back automatically. The error UI offers manual original-URL and retry actions.
-
-Client probe caching distinguishes successful file facts from failures. Successful persistent entries require a stable torrent hash and file index and last up to30days; an episode title alone is not an identity. Byte-budget failures are remembered in page memory for10minutes to avoid repeating the same bounded download on navigation, then can be tried again. A full reload clears that failure memory. Transient network failures retain the existing retry policy. Checking denotes actual pending work, not merely an enabled probing feature. With filename fallback disabled, an inconclusive/non-running check remains Unknown; an ambiguous Direct startup failure offers a manual Try remux action without changing the labeling setting.
+Client remux sends media requests directly to the source. Server probing and
+optional host URL assistance are configured independently. For their privacy,
+requirements, and troubleshooting, see [playback probing](probing.md).
 
 ## FFmpeg server dependency
 
-Node.js server installs include the pinned optional `ffmpeg-static` dependency.
-With a normal `npm ci`, its install script downloads the binary for the server's
-platform. It stays on the server and is not copied into the browser build. Client
-remux continues to use Mediabunny and does not execute a server binary.
+Node preview looks for FFmpeg in this order: `FFMPEG_PATH`, the optional
+`ffmpeg-static` binary, then `ffmpeg` on `PATH`. An explicit path is
+authoritative. If optional dependencies or install scripts were skipped,
+install FFmpeg on the server or set `FFMPEG_PATH`. The Docker transcode bridge
+ships FFmpeg already and resolves that path **inside the container**.
 
-Executable selection is `FFMPEG_PATH`, then the packaged binary, then `ffmpeg`
-on `PATH`. An explicitly configured `FFMPEG_PATH` is authoritative: if it fails,
-the server does not silently switch to another executable. This can point at a
-standard FFmpeg installation or a compatible Jellyfin build; Jellyfin is not
-required. If optional dependencies or install scripts are omitted, install
-FFmpeg on the server or set this override before enabling server processing.
-
-The transcode-bridge Docker image already installs FFmpeg using Alpine's package
-manager, so no separate host installation is needed. In Compose, `FFMPEG_PATH`
-refers to an executable **inside that container**.
-
-At startup the Node server and standalone transcode bridge check the executable,
-MP4/HLS muxers, HTTP/HTTPS protocols, and AAC and libx264 encoders with bounded local commands.
-No media URL is fetched for these checks. Health responses expose verified
-capability booleans without executable paths. Missing FFmpeg capabilities return 503
-instead of starting a job. The Node preview omits unavailable local processing
-endpoints from its public config; explicitly configured remote endpoints remain
-independent of the local executable.
-
-Onboarding verifies server health before advertising server remux or audio
-transcoding. An older bridge without verified capability fields, an unreachable
-service, or a missing binary does not advertise those features in onboarding.
-Existing playback policy is unchanged for older bridge responses. Installing
-FFmpeg does not enable remux or audio transcoding automatically: host switches,
-access rules, and budgets still apply.
+The Node preview and transcode bridge check FFmpeg capabilities at startup.
+Missing capabilities result in HTTP 503 for affected jobs. For diagnosis, check
+the bridge health response and whether the configured binary supports MP4/HLS,
+HTTP/HTTPS, AAC, and libx264. Enable the required remux or transcode mode
+separately.
