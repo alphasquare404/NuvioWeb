@@ -100,8 +100,13 @@ import {
 const POSTER_HOLD_DELAY_MS = 650;
 const PICKER_MENU_EXIT_MS = 160;
 
-// Whether a finger is what reaches this screen; a pointer gets the search
-// field beside the tabs instead of behind a button.
+function libraryUsesInlineSearch() {
+  return (
+    Platform.isBrowser() && globalThis.document?.documentElement?.dataset?.device === "desktop"
+  );
+}
+
+// On touch layouts the search button reveals the field and opens the keyboard.
 function libraryUsesTouchLayout() {
   if (!Platform.isBrowser()) return true;
   try {
@@ -629,10 +634,9 @@ export const LibraryScreen = {
       } else if (target.matches(".library-search-input[data-library-search]")) {
         this.librarySearchQuery = target.value;
         if (this.controller?.getState?.()?.viewMode === LIBRARY_VIEW_MODE.CLOUD) {
-          this.controller.setCloudSearchQuery(target.value);
-        } else {
-          this.refreshLibraryContentAndCount();
+          this.controller.setCloudSearchQuery(target.value, { notify: false });
         }
+        this.refreshLibraryContentAndCount();
       }
     });
   },
@@ -853,13 +857,18 @@ export const LibraryScreen = {
   },
 
   renderPickerGroups(state) {
+    const inlineSearch = libraryUsesInlineSearch();
+    const toolbarClass = inlineSearch ? " library-inline-search-toolbar" : "";
+    const search = inlineSearch
+      ? this.renderLibrarySearchField(state)
+      : this.renderLibrarySearchButton();
     if (this.isDownloadManagerView()) {
       // The filter has nothing to act on here, but the button has to stay:
       // it is the way back out.
       return `
         <section class="library-picker-groups library-downloaded-picker-groups" id="libraryPickerGroupsMount">
-          <div class="library-picker-row library-downloaded-filter-row is-manager-only">
-            ${this.renderLibrarySearchButton()}
+          <div class="library-picker-row library-downloaded-filter-row is-manager-only${toolbarClass}">
+            ${search}
             ${this.renderDownloadManagerButton()}
           </div>
         </section>
@@ -868,9 +877,9 @@ export const LibraryScreen = {
     if (this.isDownloadedView()) {
       return `
         <section class="library-picker-groups library-downloaded-picker-groups" id="libraryPickerGroupsMount">
-          <div class="library-picker-row library-downloaded-filter-row">
+          <div class="library-picker-row library-downloaded-filter-row${toolbarClass}">
             ${this.renderDownloadedTypePicker()}
-            ${this.renderLibrarySearchButton()}
+            ${search}
             ${this.renderDownloadManagerButton()}
           </div>
         </section>
@@ -899,7 +908,7 @@ export const LibraryScreen = {
       ];
       return `
         <section class="library-picker-groups" id="libraryPickerGroupsMount">
-          <div class="library-picker-row library-server-picker-row">
+          <div class="library-picker-row library-server-picker-row${toolbarClass}">
             ${servers.length ? this.renderPicker("server", t("servers_server_label", {}, "Server"), serverName, serverOptions, "library-server-picker") : ""}
             ${
               servers.length && typeOptions.length > 1
@@ -912,6 +921,7 @@ export const LibraryScreen = {
                   )
                 : ""
             }
+            ${inlineSearch ? search : ""}
           </div>
         </section>`;
     }
@@ -936,7 +946,7 @@ export const LibraryScreen = {
           ?.name || t("cloud_library_library_all", {}, "All");
       return `
         <section class="library-picker-groups" id="libraryPickerGroupsMount">
-          <div class="library-picker-row library-cloud-filter-row">
+          <div class="library-picker-row library-cloud-filter-row${toolbarClass}">
             ${
               hasProvider
                 ? this.renderPicker(
@@ -967,8 +977,8 @@ export const LibraryScreen = {
                     )
                   : ""
             }
-            ${this.renderLibrarySearchButton()}
-            <button class="library-cloud-refresh-button focusable"
+            ${search}
+            <button class="library-cloud-refresh-button library-toolbar-icon focusable"
                     type="button"
                     data-action="refreshCloudLibrary"
                     ${state.cloudLibrary.isRefreshing ? "disabled" : ""}
@@ -1050,10 +1060,10 @@ export const LibraryScreen = {
       return `
         <section class="library-picker-groups library-saved-picker-groups" id="libraryPickerGroupsMount">
           ${this.renderPresentationToggle(state)}
-          <div class="library-picker-row library-saved-picker-row library-primary-filter-row">
+          <div class="library-picker-row library-saved-picker-row library-primary-filter-row${toolbarClass}">
             ${typePickerMarkup}
-            ${this.renderLibrarySearchButton()}
-            <button class="library-filter-toggle focusable${expanded ? " is-expanded" : ""}${
+            ${search}
+            <button class="library-filter-toggle library-toolbar-icon focusable${expanded ? " is-expanded" : ""}${
               hasActiveFilters ? " has-active-filters" : ""
             }"
                     type="button"
@@ -1207,20 +1217,18 @@ export const LibraryScreen = {
 
   renderLibrarySearchButton() {
     return `
-      <button class="library-search-button focusable${this.librarySearchOpen ? " is-open" : ""}"
+      <button class="library-search-button library-toolbar-icon focusable${this.librarySearchOpen ? " is-open" : ""}"
               type="button"
               data-action="toggleLibrarySearch"
               aria-expanded="${this.librarySearchOpen ? "true" : "false"}"
-              aria-label="${escapeHtml(t("library_search_action", {}, "Search library"))}">
+              aria-label="${escapeHtml(this.librarySearchOpen ? t("common.close", {}, "Close") : t("library_search_action", {}, "Search library"))}">
         <span class="material-icons" aria-hidden="true">${this.librarySearchOpen ? "close" : "search"}</span>
       </button>
     `;
   },
 
   renderLibrarySearchField(state) {
-    // A pointer has room for the field beside the tabs, so it is simply there.
-    // A finger does not, so the button asks for it.
-    if (!this.librarySearchOpen && libraryUsesTouchLayout()) {
+    if (!libraryUsesInlineSearch() && !this.librarySearchOpen && libraryUsesTouchLayout()) {
       return "";
     }
     return `
@@ -1277,7 +1285,7 @@ export const LibraryScreen = {
     }
     const count = this.downloadManagerJobs.length;
     return `
-      <button class="library-download-manager-button focusable${this.isDownloadManagerView() ? " is-active" : ""}"
+      <button class="library-download-manager-button library-toolbar-icon focusable${this.isDownloadManagerView() ? " is-active" : ""}"
               type="button"
               data-action="selectDownloadManagerLibraryView"
               data-view-mode="download-manager"
@@ -1403,10 +1411,14 @@ export const LibraryScreen = {
         state.serverItemsError
       )}</p></section>`;
     }
-    const items = Array.isArray(state.serverItems) ? state.serverItems : [];
+    const items = this.applyLibrarySearch(
+      Array.isArray(state.serverItems) ? state.serverItems : []
+    );
     if (!items.length) {
       return `<section class="library-empty-state"><p class="library-empty-subtitle">${escapeHtml(
-        t("servers_empty_library", {}, "This library has no titles.")
+        this.librarySearchQuery
+          ? t("search_no_results_title", {}, "No results")
+          : t("servers_empty_library", {}, "This library has no titles.")
       )}</p></section>`;
     }
     return this.renderGrid(items);
@@ -2015,7 +2027,7 @@ export const LibraryScreen = {
             </div>
             ${this.renderPickerGroups(state)}
             ${
-              state.viewMode === LIBRARY_VIEW_MODE.SERVERS
+              libraryUsesInlineSearch() || state.viewMode === LIBRARY_VIEW_MODE.SERVERS
                 ? ""
                 : this.renderLibrarySearchField(state)
             }

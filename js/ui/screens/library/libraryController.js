@@ -1467,8 +1467,8 @@ export class LibraryController {
     });
   }
 
-  setCloudSearchQuery(query) {
-    this.setState({ cloudSearchQuery: String(query || "") });
+  setCloudSearchQuery(query, options) {
+    this.setState({ cloudSearchQuery: String(query || "") }, options);
   }
 
   openCloudFilePicker(item) {
