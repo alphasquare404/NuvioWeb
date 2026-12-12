@@ -1088,6 +1088,7 @@ html.desktop-browser {
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.54);
   color: #fff;
+  cursor: pointer;
   backdrop-filter: blur(10px);
 }
 
@@ -1160,8 +1161,7 @@ html.desktop-browser {
   box-shadow: 0 0 0 2px rgb(var(--secondary-color-rgb) / 0.24);
 }
 
-/* Issue #24: the category rail becomes one full-width dropdown, wearing the
-   Library picker's shell with a transparent native select over it. */
+/* The category menu follows the Library picker and stays full width on touch. */
 .desktop-browser #folderDetail .folder-detail-tab-picker {
   position: relative;
   width: 100%;
@@ -1169,6 +1169,11 @@ html.desktop-browser {
   /* The header is a column flex, where the picker's inherited `flex: 1 1 0`
      resolves against height and collapses it to nothing. */
   flex: 0 0 auto;
+}
+
+html[data-device="desktop"][data-layout="desktop"]
+  .desktop-browser #folderDetail .folder-detail-tab-picker {
+  max-width: 300px;
 }
 
 .desktop-browser #folderDetail .folder-detail-tab-picker .library-picker-anchor {
@@ -1329,10 +1334,6 @@ html.desktop-browser {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .desktop-browser #folderDetail .folder-detail-desktop-back:hover {
-    background: rgba(255, 255, 255, 0.16);
-  }
-
   .desktop-browser #folderDetail .desktop-folder-detail-shell .seeall-card:hover {
     z-index: 1;
   }
@@ -21002,6 +21003,13 @@ html[data-layout="desktop"][data-nav-placement="top"]
   backdrop-filter: blur(2px) saturate(150%);
   color: var(--text-color);
   transform: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-layout="desktop"] .desktop-browser #folderDetail .folder-detail-desktop-back:hover {
+    border-color: rgba(255, 255, 255, 0.34);
+    background: rgba(18, 18, 20, 0.68);
+  }
 }
 
 /* See All on a narrow layout with the top bar follows Settings section too:
