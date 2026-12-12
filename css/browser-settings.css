@@ -1,0 +1,509 @@
+/* Browser Settings layout. Section renderers keep their existing controls and routes. */
+.desktop-browser .browser-settings.settings-shell {
+  --settings-surface: color-mix(in srgb, var(--bg-elevated) 96%, var(--text-color));
+  --settings-list-surface: var(--settings-surface);
+  --settings-list-edge: rgb(255 255 255 / 0.1);
+  --settings-list-divider: rgb(255 255 255 / 0.08);
+  --settings-list-radius: 14px;
+  --settings-list-padding: 16px;
+  --settings-gutter: clamp(12px, 3.5vw, 36px);
+  --settings-inset: clamp(14px, 3vw, 26px);
+  --settings-control-hover: color-mix(in srgb, var(--settings-surface) 87%, var(--text-color));
+  --on-secondary: var(--settings-accent-text, #111);
+}
+
+.desktop-browser :is(#settings, #settingsSection):has(.browser-settings) {
+  background-image: radial-gradient(
+    ellipse 700px 480px at 24% 0%,
+    rgb(var(--secondary-color-rgb) / 0.12),
+    transparent 82%
+  ) !important;
+}
+
+.desktop-browser :is(#settings, #settingsSection) .browser-settings .settings-workspace {
+  width: 100%;
+  max-width: 1392px;
+  margin-inline: auto;
+  padding-inline: max(var(--settings-gutter), var(--browser-safe-area-left))
+    max(var(--settings-gutter), var(--browser-safe-area-right));
+  padding-block-start: max(12px, var(--browser-safe-area-top));
+  padding-block-end: 24px;
+}
+
+html[data-nav-placement="top"].desktop-browser
+  :is(#settings, #settingsSection)
+  .browser-settings.desktop-navigation-enabled
+  .settings-workspace {
+  padding-block-start: calc(
+    var(--browser-floating-nav-top) + var(--browser-floating-nav-height) + 16px
+  );
+}
+
+.desktop-browser .browser-settings .settings-sidebar,
+.desktop-browser .browser-settings .settings-content-frame {
+  min-width: 0;
+  height: auto;
+  overflow: visible;
+}
+
+.desktop-browser .browser-settings .settings-content-frame {
+  display: block;
+}
+
+.desktop-browser :is(#settings, #settingsSection) .browser-settings .settings-content {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  height: auto;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+  border: 1px solid var(--settings-list-edge);
+  border-radius: 20px;
+  background: var(--bg-elevated);
+}
+
+.desktop-browser
+  :is(#settings, #settingsSection)
+  .browser-settings
+  :is(.settings-content-header, .settings-nav-index-header) {
+  position: relative;
+  inset: auto;
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 12px;
+  width: auto;
+  padding: var(--settings-inset);
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--settings-list-divider);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.desktop-browser
+  :is(#settings, #settingsSection)
+  .browser-settings
+  :is(.settings-content-header, .settings-nav-index-header)::before {
+  content: none;
+}
+
+.desktop-browser
+  :is(#settings, #settingsSection)
+  .browser-settings
+  .settings-content-header
+  .settings-header-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  width: auto;
+}
+
+.desktop-browser
+  :is(#settings, #settingsSection)
+  .browser-settings
+  :is(.settings-content-header, .settings-nav-index-header)
+  .settings-title {
+  color: var(--text-color);
+  width: auto;
+  margin: 0;
+  font-size: clamp(21px, 3.8vw, 34px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  text-align: start;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+.desktop-browser
+  :is(#settings, #settingsSection)
+  .browser-settings
+  .settings-content-header
+  .settings-subtitle {
+  width: auto;
+  max-height: none;
+  margin: 0;
+  color: var(--text-secondary);
+  opacity: 1;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: start;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+.desktop-browser :is(#settings, #settingsSection) .browser-settings .settings-panel-body {
+  display: grid;
+  gap: 16px;
+  padding: var(--settings-inset);
+  min-width: 0;
+}
+
+.desktop-browser .browser-settings .settings-panel-body > * {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+
+.desktop-browser
+  .browser-settings.settings-shell
+  .settings-panel-body
+  > :is(.settings-account-card, .settings-profile-card) {
+  width: 100%;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+
+.desktop-browser .browser-settings .settings-nav-group-title {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: 0.08em;
+}
+
+.desktop-browser .browser-settings .settings-nav-leading {
+  min-width: 0;
+}
+
+.desktop-browser .browser-settings .settings-nav-label,
+.desktop-browser .browser-settings .settings-nav-subtitle {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.desktop-browser .browser-settings .settings-nav-icon {
+  border-radius: 10px;
+}
+
+.desktop-browser .browser-settings[data-settings-nav-mode="index"] .settings-sidebar {
+  display: flex;
+  gap: 16px;
+}
+
+.desktop-browser
+  :is(#settings, #settingsSection)
+  .browser-settings[data-settings-nav-mode="index"]
+  .settings-nav-index-header {
+  padding: 14px 2px 4px;
+  border: 0;
+}
+
+.desktop-browser .browser-settings[data-settings-nav-mode="index"] .settings-account-card {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--settings-list-radius);
+}
+
+.desktop-browser
+  :is(#settings, #settingsSection)
+  .browser-settings[data-settings-nav-mode="index"]
+  .settings-nav-group {
+  height: auto;
+  margin: 0;
+  background: var(--settings-surface);
+}
+
+.desktop-browser
+  .browser-settings[data-settings-nav-mode="index"]
+  .settings-category
+  > .settings-nav-group-title {
+  margin: 0 2px 8px;
+}
+
+.desktop-browser
+  .browser-settings[data-settings-nav-mode="index"]
+  .settings-nav-group
+  .settings-nav-item {
+  min-height: 58px;
+  padding: 10px 12px;
+  gap: 10px;
+}
+
+.desktop-browser .browser-settings[data-settings-nav-mode="index"] .settings-nav-label {
+  font-size: 15px;
+}
+.desktop-browser .browser-settings[data-settings-nav-mode="index"] .settings-nav-subtitle {
+  font-size: 12px;
+}
+
+.desktop-browser .browser-settings .settings-category-grid {
+  display: grid;
+  gap: 18px;
+  align-items: start;
+}
+
+.desktop-browser
+  :is(#settings, #settingsSection)
+  .browser-settings
+  .settings-content-header
+  .settings-section-back {
+  position: static;
+  inset: auto;
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--settings-list-edge);
+  border-radius: 12px;
+  background: var(--settings-surface);
+  color: var(--text-color);
+  box-shadow: none;
+  transform: none;
+}
+
+.desktop-browser .browser-settings .settings-account-list {
+  gap: 10px;
+  padding: 0;
+}
+
+.desktop-browser
+  .browser-settings
+  :is(.settings-account-description, .settings-account-inline-note) {
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.desktop-browser
+  .browser-settings
+  :is(
+    .settings-account-status-card,
+    .settings-account-action-button,
+    .settings-account-signout-button,
+    .settings-account-loading,
+    .settings-account-sync-loading
+  ) {
+  min-height: 54px;
+  padding: 10px 14px;
+  gap: 10px;
+  border: 1px solid var(--settings-list-edge);
+  border-radius: 12px;
+  background: var(--settings-surface);
+  transform: none;
+}
+
+.desktop-browser .browser-settings .settings-account-status-card {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.desktop-browser .browser-settings .settings-account-status-label {
+  color: var(--text-secondary);
+}
+.desktop-browser .browser-settings .settings-account-status-value {
+  overflow-wrap: anywhere;
+}
+.desktop-browser .browser-settings .settings-account-signout-label {
+  color: #ff9b9b;
+}
+
+.desktop-browser
+  .browser-settings
+  :is(
+    .settings-account-status-label,
+    .settings-account-status-value,
+    .settings-account-button-title,
+    .settings-account-signout-label,
+    .settings-account-loading,
+    .settings-account-sync-loading
+  ) {
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.desktop-browser
+  .browser-settings
+  :is(
+    .settings-account-status-icon,
+    .settings-account-button-icon,
+    .settings-account-signout-icon
+  ) {
+  font-size: 22px;
+}
+
+.desktop-browser .browser-settings .settings-account-status-icon {
+  color: #6bdc98;
+}
+.desktop-browser .browser-settings .settings-account-signout-icon {
+  color: #ff9b9b;
+}
+
+.desktop-browser
+  .browser-settings
+  :is(.settings-account-loading, .settings-account-sync-loading)
+  .nuvio-loading-indicator {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+}
+
+.desktop-browser .browser-settings .settings-toggle-pill {
+  border: 1px solid rgb(255 255 255 / 0.35);
+  background: var(--bg-elevated);
+}
+
+.desktop-browser .browser-settings .settings-toggle-pill.is-checked {
+  border-color: var(--secondary-color);
+  background: var(--secondary-color);
+}
+
+.desktop-browser .browser-settings .settings-toggle-pill.is-checked .settings-toggle-thumb {
+  background: var(--on-secondary);
+}
+
+.desktop-browser .browser-settings .settings-dialog {
+  max-height: calc(100dvh - 24px - var(--browser-safe-area-top) - var(--browser-safe-area-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.desktop-browser .browser-settings .settings-dialog-list > .settings-dialog-option[aria-pressed] {
+  justify-content: space-between;
+  gap: 12px;
+}
+
+html.desktop-browser.nuvio-keyboard-nav
+  .browser-settings
+  :is(button, input, textarea, select, a[href]):focus-visible {
+  outline: 2px solid var(--focus-color) !important;
+  outline-offset: -3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser
+    .browser-settings
+    .settings-panel-body
+    :is(
+      .settings-action-row,
+      .settings-account-action-button,
+      .settings-account-signout-button
+    ):not([aria-disabled="true"]):hover,
+  .desktop-browser .browser-settings .settings-dialog-list > .settings-dialog-option:hover,
+  .desktop-browser :is(#settings, #settingsSection) .browser-settings .settings-section-back:hover {
+    background: var(--settings-control-hover);
+  }
+
+  .desktop-browser
+    .browser-settings
+    .settings-panel-body
+    .settings-action-row[aria-disabled="true"]:hover {
+    cursor: default;
+    background: var(--settings-list-surface);
+  }
+}
+
+@media (min-width: 650px) and (max-width: 1023px) {
+  .desktop-browser .browser-settings .settings-category-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1023px) {
+  .desktop-browser :is(#settings, #settingsSection) .browser-settings .settings-workspace {
+    max-width: 920px;
+  }
+
+  .desktop-browser .browser-settings[data-settings-nav-mode="index"] .settings-content-frame,
+  .desktop-browser .browser-settings[data-settings-nav-mode="section"] .settings-sidebar-frame {
+    display: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .desktop-browser .browser-settings .settings-panel-body {
+    padding: 12px;
+  }
+  .desktop-browser .browser-settings .settings-account-stat {
+    min-width: 0;
+  }
+  .desktop-browser .browser-settings .settings-account-sync-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 319px) {
+  html[data-nav-placement="bottom"].desktop-browser:not(.nav-bottom-collapsed)
+    .browser-settings.settings-shell
+    .desktop-navigation-item {
+    width: 46px;
+    min-width: 46px;
+    padding-inline: 2px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .desktop-browser .browser-settings.settings-shell {
+    --settings-inset: 14px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .desktop-browser
+    :is(#settings, #settingsSection)
+    .browser-settings[data-settings-layout="panels"]
+    .settings-workspace {
+    grid-template-columns: clamp(184px, 19vw, 230px) minmax(0, 1fr);
+    grid-template-rows: auto;
+    gap: 20px;
+    align-items: start;
+  }
+
+  .desktop-browser .browser-settings[data-settings-layout="panels"] .settings-sidebar-frame {
+    grid-area: 1 / 1;
+  }
+
+  .desktop-browser .browser-settings[data-settings-layout="panels"] .settings-content-frame {
+    grid-area: 1 / 2;
+  }
+
+  .desktop-browser
+    :is(#settings, #settingsSection)
+    .browser-settings[data-settings-layout="panels"]
+    .settings-content-header {
+    min-height: 104px;
+  }
+
+  .desktop-browser .browser-settings[data-settings-layout="panels"] .settings-sidebar {
+    gap: 10px;
+    padding: 14px 10px;
+    overflow: visible;
+    border-radius: 20px;
+    background: var(--bg-elevated);
+  }
+
+  .desktop-browser .browser-settings .settings-nav-rail-header {
+    padding: 4px 8px 10px;
+    border-bottom: 1px solid var(--settings-list-divider);
+  }
+
+  .desktop-browser .browser-settings .settings-nav-rail-title {
+    font-size: 22px;
+  }
+
+  .desktop-browser .browser-settings[data-settings-layout="panels"] .settings-nav-group-title {
+    margin: 0 8px 3px;
+  }
+
+  .desktop-browser .browser-settings[data-settings-layout="panels"] .settings-nav-item {
+    min-height: 42px;
+  }
+}

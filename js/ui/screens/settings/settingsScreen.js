@@ -65,6 +65,7 @@ import { buildCatalogOrderKey } from "../../../core/addons/homeCatalogs.js";
 import { CollectionsStore, buildCollectionHomeKey } from "../../../data/local/collectionsStore.js";
 import { ThemeStore } from "../../../data/local/themeStore.js";
 import { ThemeManager } from "../../theme/themeManager.js";
+import { ThemeColors } from "../../theme/themeColors.js";
 import { PlayerSettingsStore } from "../../../data/local/playerSettingsStore.js";
 import { canUseDecodePlayback } from "../../../core/player/mediabunnySettings.js";
 import {
@@ -2531,7 +2532,7 @@ export const SettingsScreen = {
       return;
     }
     this.container.innerHTML = `
-      <div class="home-shell settings-shell">
+      <div class="home-shell settings-shell${Platform.isBrowser() ? " browser-settings" : ""}">
         <div class="settings-root-sidebar-slot" data-settings-root-sidebar></div>
         <div class="settings-workspace">
           <div class="settings-sidebar-frame">
@@ -3036,14 +3037,15 @@ export const SettingsScreen = {
     if (!showsIndex) {
       // The rail reads as one long list of twelve otherwise. It gets the same
       // grouping as the index page, Account included as a group of its own.
+      const account = this.renderNavGroup(
+        { labelKey: "settings.sections.account.label", fallback: "Account", ids: ["account"] },
+        order
+      );
       return `
         <header class="settings-nav-rail-header">
           <h2 class="settings-nav-rail-title">${escapeHtml(t("nav.settings", {}, "Settings"))}</h2>
         </header>
-        ${this.renderNavGroup(
-          { labelKey: "settings.sections.account.label", fallback: "Account", ids: ["account"] },
-          order
-        )}
+        ${account}
         ${SECTION_GROUPS.map((group) => this.renderNavGroup(group, order)).join("")}
         ${this.renderUngroupedNavItems(order)}
       `;
@@ -3058,9 +3060,7 @@ export const SettingsScreen = {
         ${showRailReveal ? renderNavigationRevealButton() : ""}
       </header>
       ${this.renderAccountNavCard(order)}
-      ${grouped}
-      ${ungroupedMarkup}
-      <img class="settings-nav-footer-logo" src="assets/brand/app_logo_wordmark.png" alt="Nuvio" />
+      <div class="settings-category-grid">${grouped}${ungroupedMarkup}</div>
     `;
   },
 
@@ -3099,12 +3099,13 @@ export const SettingsScreen = {
     if (!items.length) {
       return "";
     }
-    return `
+    const markup = `
       <h2 class="settings-nav-group-title">${escapeHtml(t(group.labelKey, {}, group.fallback))}</h2>
       <div class="settings-nav-group">
         ${items.map((item) => this.renderNavItem(item, order.get(item.id))).join("")}
       </div>
     `;
+    return Platform.isBrowser() ? `<div class="settings-category">${markup}</div>` : markup;
   },
 
   // Anything the grouping does not account for still has to appear; a section
@@ -3122,8 +3123,10 @@ export const SettingsScreen = {
 
   renderNavItem(item, index) {
     const accent = SECTION_ACCENTS[item.id];
+    const selected = (this.presentedSectionId || this.activeSection) === item.id;
     return `
-      <button class="settings-nav-item focusable${(this.presentedSectionId || this.activeSection) === item.id ? " selected" : ""}"
+      <button class="settings-nav-item focusable${selected ? " selected" : ""}"
+              type="button"${Platform.isBrowser() && selected ? ' aria-current="page"' : ""}
               data-zone="nav"
               data-nav-index="${index}"
               data-focus-key="nav:${item.id}"
@@ -3207,7 +3210,7 @@ export const SettingsScreen = {
       <header class="settings-content-header">
         ${back}
         <div class="settings-header-copy">
-          <h1 class="settings-title">${escapeHtml(copy.label)}</h1>
+          <h1 class="settings-title"${this.usesSettingsPanels() ? ' tabindex="-1"' : ""}>${escapeHtml(copy.label)}</h1>
           <p class="settings-subtitle">${escapeHtml(copy.subtitle)}</p>
         </div>
       </header>
@@ -3300,11 +3303,12 @@ export const SettingsScreen = {
     const swatchClass = theme.id === "WHITE" ? " settings-theme-swatch-light" : "";
     return `
       <button class="settings-theme-card settings-content-focusable focusable${selectedClass}"
+              type="button"${Platform.isBrowser() ? ` aria-pressed="${selected}"` : ""}
               data-zone="content"
               ${this.registerAction(focusKey, this.actionMap.get(focusKey))}>
         <span class="settings-theme-swatch-wrap">
           <span class="settings-theme-swatch${swatchClass}" style="background:${escapeHtml(theme.color)};">
-            ${selected ? `<span class="settings-theme-check-wrap" style="color:${escapeHtml(theme.onColor || "#fff")};">${iconSvg(ROW_ICONS.check, "settings-theme-check")}</span>` : ""}
+            ${selected ? `<span class="settings-theme-check-wrap" style="color:${escapeHtml(Platform.isBrowser() ? accentTextColor(theme.color) : theme.onColor || "#fff")};">${iconSvg(ROW_ICONS.check, "settings-theme-check")}</span>` : ""}
           </span>
         </span>
         <span class="settings-theme-name">${escapeHtml(translateOptionLabel(theme))}</span>
@@ -3561,7 +3565,8 @@ export const SettingsScreen = {
 
     return `
       <div class="settings-dialog-backdrop">
-        <div class="settings-dialog${dialogClassName}">
+        <div class="settings-dialog${dialogClassName}" role="dialog" aria-modal="true"
+             aria-label="${escapeAttribute(this.optionDialog.title || t("common.selectOption"))}" tabindex="-1">
           <div class="settings-dialog-title">${escapeHtml(this.optionDialog.title || t("common.selectOption"))}</div>
           ${messageHtml}
           <div class="settings-dialog-list${useLanguageRenderer ? " settings-language-dialog-list" : ""}${useHeroCatalogRenderer ? " settings-hero-catalog-dialog-list" : ""}">
@@ -3575,7 +3580,7 @@ export const SettingsScreen = {
               <button class="settings-dialog-option settings-content-focusable focusable${useLanguageRenderer ? " settings-language-option" : ""}${useHeroCatalogRenderer ? " settings-hero-catalog-option" : ""}${useSingleChoiceRenderer ? " settings-single-choice-option" : ""}${isSelected ? " is-selected" : ""}"
                       data-zone="dialog"
                       data-dialog-index="${index}"
-                      data-dialog-option-id="${escapeHtml(option.id)}"${this.optionDialog.multiChoice ? ` aria-pressed="${Boolean(isSelected)}"` : ""}>
+                      data-dialog-option-id="${escapeHtml(option.id)}" aria-pressed="${Boolean(isSelected)}">
                 ${
                   useHeroCatalogRenderer
                     ? `<span class="settings-hero-catalog-copy">
@@ -3602,7 +3607,7 @@ export const SettingsScreen = {
                         ? `<span class="settings-dialog-option-label">${escapeHtml(translateOptionLabel(option))}</span><span class="settings-language-option-check" aria-hidden="true">${isSelected ? "&#10003;" : ""}</span>`
                         : useSingleChoiceRenderer
                           ? `<span class="settings-dialog-option-label">${escapeHtml(translateOptionLabel(option))}${option.secondary ? `<small class="settings-single-choice-subtitle">${escapeHtml(option.secondary)}</small>` : ""}</span>${isSelected ? '<span class="settings-single-choice-option-check" aria-hidden="true">&#10003;</span>' : ""}`
-                          : `<span class="settings-dialog-option-label">${escapeHtml(translateOptionLabel(option))}</span>`
+                          : `<span class="settings-dialog-option-label">${escapeHtml(translateOptionLabel(option))}</span>${isSelected ? '<span class="settings-single-choice-option-check" aria-hidden="true">&#10003;</span>' : ""}`
                 }
               </button>
             `;
@@ -3644,7 +3649,8 @@ export const SettingsScreen = {
                 value="${escapeAttribute(this.textDialog.draft)}" />`;
     return `
       <div class="settings-dialog-backdrop">
-        <div class="settings-dialog settings-text-dialog">
+        <div class="settings-dialog settings-text-dialog" role="dialog" aria-modal="true"
+             aria-label="${escapeAttribute(this.textDialog.title || t("common.selectOption"))}" tabindex="-1">
           <div class="settings-dialog-title">${escapeHtml(this.textDialog.title || "")}</div>
           ${field}
           ${
@@ -4080,7 +4086,7 @@ export const SettingsScreen = {
           ${
             loading
               ? `
-            <div class="settings-account-loading">
+            <div class="settings-account-loading" role="status">
               ${renderLoadingIndicator()}
               <span>${escapeHtml(t("account_loading", {}, "Loading..."))}</span>
             </div>
@@ -4199,7 +4205,7 @@ export const SettingsScreen = {
 
   renderAccountSyncOverviewLoading() {
     return `
-      <div class="settings-account-sync-overview settings-account-sync-loading">
+      <div class="settings-account-sync-overview settings-account-sync-loading" role="status">
         ${renderLoadingIndicator()}
         <span>${escapeHtml(t("account_loading_sync", {}, "Loading sync data..."))}</span>
       </div>
@@ -4811,7 +4817,7 @@ export const SettingsScreen = {
     }).join("");
     const panels = LAYOUT_SETTINGS_GROUPS.map((id) => {
       const key = `layout:toggle:${id}`;
-      return `<section class="settings-layout-topic${active === id ? " is-open" : ""}" data-layout-topic="${id}"><button type="button" id="${prefix}-heading-${id}" class="settings-layout-topic-heading settings-content-focusable focusable" aria-expanded="${active === id}" aria-controls="${prefix}-panel-${id}" data-zone="content" data-role="section-toggle" ${this.registerAction(key, this.actionMap.get(key))}><span class="settings-layout-topic-icon material-icons" aria-hidden="true">${icons[id]}</span><span class="settings-layout-topic-copy"><span class="settings-layout-topic-title">${escapeHtml(titles[id])}</span><span class="settings-layout-topic-summary">${escapeHtml(summaries[id])}</span></span><span class="settings-layout-topic-chevron" aria-hidden="true">${iconSvg(ROW_ICONS.expand, "settings-row-icon")}</span></button><div class="settings-layout-topic-body" id="${prefix}-panel-${id}" role="${wide ? "tabpanel" : "region"}" aria-labelledby="${prefix}-${wide ? "tab" : "heading"}-${id}"${active === id ? "" : " hidden"}>${active === id ? `<div class="settings-layout-topic-controls">${bodies[id]}</div>${this.renderLayoutLivePreview(id, layout)}` : ""}</div></section>`;
+      return `<section class="settings-layout-topic${active === id ? " is-open" : ""}" data-layout-topic="${id}"><button type="button" id="${prefix}-heading-${id}" class="settings-layout-topic-heading settings-content-focusable focusable" aria-expanded="${active === id}" aria-controls="${prefix}-panel-${id}" data-zone="content" data-role="section-toggle" ${this.registerAction(key, this.actionMap.get(key))}><span class="settings-layout-topic-icon material-icons" aria-hidden="true">${icons[id]}</span><span class="settings-layout-topic-copy"><span class="settings-layout-topic-title">${escapeHtml(titles[id])}</span><span class="settings-layout-topic-summary">${escapeHtml(summaries[id])}</span></span><span class="settings-layout-topic-chevron" aria-hidden="true">${iconSvg(ROW_ICONS.expand, "settings-row-icon")}</span></button><div class="settings-layout-topic-body" id="${prefix}-panel-${id}" role="${wide ? "tabpanel" : "region"}" aria-labelledby="${prefix}-${wide ? "tab" : "heading"}-${id}"${active === id ? "" : " hidden"}>${active === id ? `${this.renderLayoutLivePreview(id, layout)}<div class="settings-layout-topic-controls">${bodies[id]}</div>` : ""}</div></section>`;
     }).join("");
     return `<div class="settings-layout-content" data-layout-content-mode="${wide ? "tabs" : "accordion"}"><div class="settings-layout-topic-tabs" role="tablist" aria-label="${escapeHtml(t("settings_layout_topics", {}, "Layout sections"))}">${tabs}</div>${panels}</div>`;
   },
@@ -7739,7 +7745,15 @@ export const SettingsScreen = {
       });
     return (
       this.renderSectionHeader(SECTION_META.find((item) => item.id === "streams")) +
-      `<div class="settings-fusion-workspace"><section class="settings-design-card settings-fusion-display"><h2>${escapeHtml(t("settings_stream_appearance_group"))}</h2><p class="settings-design-hint">${escapeHtml(t("settings_fusion_display_hint"))}</p><div class="settings-stack">${controls}</div></section><div class="settings-fusion-live-example">${this.renderSettingsStreamPreview(model)}</div><section class="settings-design-card settings-fusion-sources">${sourcesHtml}</section></div>`
+      `<div class="settings-fusion-workspace">
+        <div class="settings-fusion-live-example">${this.renderSettingsStreamPreview(model)}</div>
+        <section class="settings-design-card settings-fusion-display">
+          <h2>${escapeHtml(t("settings_stream_appearance_group"))}</h2>
+          <p class="settings-design-hint">${escapeHtml(t("settings_fusion_display_hint"))}</p>
+          <div class="settings-stack">${controls}</div>
+        </section>
+        <section class="settings-design-card settings-fusion-sources">${sourcesHtml}</section>
+      </div>`
     );
   },
 
@@ -9699,8 +9713,6 @@ export const SettingsScreen = {
     const streamFilterRows = `
       <div class="settings-group-heading"><div class="settings-group-title">Stream filter</div></div>
       ${this.renderActionRow({ focusKey: "playback:filenameStreamFilter", title: t("settings_filter_streams_to_show", {}, "Streams to show"), subtitle: isDesktopBrowser ? t("settings_filename_filter_short", {}, "Filename estimates. Also applies to autoplay and next episodes.") : FILENAME_FILTER_NOTICE, value: filenameStreamFilterSummary(model.player, t) })}
-
-      ${isDesktopBrowser ? `<details class="settings-field-help"><summary>${escapeHtml(t("settings_filename_help_title", {}, "About estimates and fallback"))}</summary><p>${escapeHtml(FILENAME_FILTER_NOTICE)}</p><p>${escapeHtml(t("settings_filename_route_help", {}, "When there is no verified route and filename routing is off, try Direct first. Transcoding uses verified stream metadata."))}</p></details>${!filenameStreamFilter(model.player).includes("all") ? `<p class="settings-filename-filter-warning" role="note">${escapeHtml(t("settings_filename_filter_warning", {}, "Incorrect filenames can hide playable streams, including Unknown results."))}</p>` : ""}` : ""}
     `;
     const audioBody = `
       ${isDesktopBrowser ? "" : mediabunnyRows}
@@ -9957,12 +9969,23 @@ export const SettingsScreen = {
 
     if (isDesktopBrowser) {
       const stack = (body) => `<div class="settings-stack">${body}</div>`;
+      const streamFilterHelp = `
+        <details class="settings-field-help">
+          <summary>${escapeHtml(t("settings_filename_help_title", {}, "About estimates and fallback"))}</summary>
+          <p>${escapeHtml(FILENAME_FILTER_NOTICE)}</p>
+          <p>${escapeHtml(t("settings_filename_route_help", {}, "When there is no verified route and filename routing is off, try Direct first. Transcoding uses verified stream metadata."))}</p>
+        </details>
+        ${!filenameStreamFilter(model.player).includes("all") ? `<p class="settings-filename-filter-warning" role="note">${escapeHtml(t("settings_filename_filter_warning", {}, "Incorrect filenames can hide playable streams, including Unknown results."))}</p>` : ""}
+      `;
+      const generalRows = playerInformationRows + clockRows + streamFilterRows;
+      const preview = this.renderSettingsStreamPreview(model, true);
+      const general = this.usesSettingsPanels()
+        ? preview + stack(generalRows + streamFilterHelp)
+        : stack(generalRows + preview + streamFilterHelp);
       return (
         this.renderSectionHeader(SECTION_META.find((item) => item.id === "playback")) +
         this.renderBrowserPlaybackSections(model, {
-          general:
-            stack(playerInformationRows + clockRows + streamFilterRows) +
-            this.renderSettingsStreamPreview(model, true),
+          general,
           autoplay: stack(nextEpisodeRows + nextEpisodeDetailsRows + autoSelectionRows),
           audio: `<div class="settings-playback-audio-controls">${audioBody}</div>`,
           subtitles: this.renderSettingsSubtitlePreview(model.player.subtitleStyle) + subtitleBody,
@@ -11457,6 +11480,13 @@ export const SettingsScreen = {
       isDesktopBrowser && (usesPanels || this.container.id !== SETTINGS_SECTION_ROUTE);
     if (shell) {
       shell.classList.toggle("desktop-navigation-enabled", showDesktopNavigation);
+      if (isDesktopBrowser) {
+        const theme = this.model.theme;
+        const accent = ThemeColors.getPalette(theme.themeName, theme.customAccentColor)[
+          "--secondary-color"
+        ];
+        shell.style.setProperty("--settings-accent-text", accentTextColor(accent));
+      }
       shell.dataset.settingsLayout = usesPanels ? "panels" : "pages";
       shell.dataset.settingsStyle = String(
         this.model.theme.settingsUiStyle || "CLASSIC"
@@ -11544,7 +11574,7 @@ export const SettingsScreen = {
       if (showsSection && section?.id === "watchParty") {
         this.renderWatchPartyQr(contentSlot);
       }
-      if (usesPanels) {
+      if (isDesktopBrowser && showsSection) {
         const body = document.createElement("div");
         body.className = "settings-panel-body";
         Array.from(contentSlot.childNodes).forEach((node) => {
@@ -11589,6 +11619,12 @@ export const SettingsScreen = {
     if (dialogSlot && dialogSlot._settingsDialogMarkup !== dialogHtml) {
       dialogSlot.innerHTML = dialogHtml;
       dialogSlot._settingsDialogMarkup = dialogHtml;
+    }
+    if (isDesktopBrowser) {
+      const modalOpen = Boolean(dialogHtml);
+      if (rootSidebarSlot) rootSidebarSlot.inert = modalOpen;
+      const workspace = shell?.querySelector(".settings-workspace");
+      if (workspace) workspace.inert = modalOpen;
     }
     if (dialogSlot && typeof this.optionDialog?.onRender === "function") {
       this.optionDialog.onRender(dialogSlot);
@@ -11774,6 +11810,9 @@ export const SettingsScreen = {
   moveNavFocus(index) {
     this.navIndex = clamp(index, 0, this.visibleSections.length - 1);
     this.applyFocus();
+    if (this.usesSettingsPanels()) {
+      ensureSpatialFocusVisible(this.container.querySelector(".settings-nav-item.focused"));
+    }
   },
 
   // Opening a section by name, not by position. The row that was clicked says
@@ -11804,10 +11843,19 @@ export const SettingsScreen = {
       await Router.navigate("settingsSection", { section: "trakt" });
       return;
     }
+    const resetPanelScroll = this.usesSettingsPanels() && this.activeSection !== id;
     this.setActiveSection(id);
     this.integrationView = "hub";
     this.contentFocusKey = id === "appearance" ? this.getAppearanceThemeFocusKey() : null;
     await this.render({ refreshModel: id === "trakt" });
+    if (
+      resetPanelScroll &&
+      this.activeSection === id &&
+      this.container?.id === Router.getCurrent()
+    ) {
+      this.container.scrollTop = 0;
+      focusSettingsNode(this.container.querySelector(".settings-content-header .settings-title"));
+    }
   },
 
   async activateNavSelection() {
@@ -12169,6 +12217,29 @@ export const SettingsScreen = {
   },
 
   async onKeyDown(event) {
+    if (Platform.isBrowser() && (this.optionDialog || this.textDialog)) {
+      const dialog = this.container.querySelector("[data-settings-dialog] [role=dialog]");
+      if (event.key === "Tab" && dialog) {
+        const controls = [
+          ...dialog.querySelectorAll("button, input, textarea, select, a[href]")
+        ].filter(
+          (control) => !control.disabled && control.tabIndex >= 0 && control.getClientRects().length
+        );
+        const focused = controls.indexOf(document.activeElement);
+        const next =
+          focused < 0
+            ? event.shiftKey
+              ? controls.length - 1
+              : 0
+            : (focused + (event.shiftKey ? -1 : 1) + controls.length) % controls.length;
+        event.preventDefault();
+        const target = controls[next] || dialog;
+        this.dialogFocusIndex = Number(target.dataset.dialogIndex || 0);
+        this.applyFocus();
+        if (document.activeElement !== target) target.focus();
+        return;
+      }
+    }
     if (event?.target?.closest?.("[data-media-type-dialog]")) return;
     if (
       event?.target?.closest?.("[data-media-connections]") &&

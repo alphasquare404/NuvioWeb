@@ -356,22 +356,24 @@ test("wide Settings switches in place while narrow Settings opens a section rout
       "escapeHtml",
       "renderBackButtonIcon",
       "t",
+      "focusSettingsNode",
       `return ({${open}${header}});`
     )(
       { isBrowser: () => true },
       () => true,
       () => null,
       () => true,
-      { navigate: (...args) => calls.push(args) },
+      { navigate: (...args) => calls.push(args), getCurrent: () => "settingsSection" },
       "settingsSection",
       () => ({ label: "Playback", subtitle: "" }),
       String,
       String,
       () => "",
-      () => "Back"
+      () => "Back",
+      (node) => calls.push(["focus", node])
     );
     const screen = {
-      container: { id: "settingsSection" },
+      container: { id: "settingsSection", scrollTop: 180, querySelector: (selector) => selector },
       visibleSections: [{ id: "playback" }],
       usesSettingsPanels: () => wide,
       persistUiState() {},
@@ -381,9 +383,16 @@ test("wide Settings switches in place while narrow Settings opens a section rout
       render: () => calls.push("render")
     };
     assert.equal(renderSectionHeader.call(screen, {}).includes("data-settings-back"), !wide);
+    assert.equal(renderSectionHeader.call(screen, {}).includes('tabindex="-1"'), wide);
     await openSection.call(screen, "playback");
     assert.equal(screen.activeSection, "playback");
-    assert.deepEqual(calls, wide ? ["render"] : [["settingsSection", { section: "playback" }]]);
+    assert.equal(screen.container.scrollTop, wide ? 0 : 180);
+    assert.deepEqual(
+      calls,
+      wide
+        ? ["render", ["focus", ".settings-content-header .settings-title"]]
+        : [["settingsSection", { section: "playback" }]]
+    );
   }
   assert.match(source, /usesPanels \|\| this\.container\.id !== SETTINGS_SECTION_ROUTE/);
 });

@@ -11583,12 +11583,6 @@ body.desktop-browser {
   .desktop-browser .settings-shell .settings-account-stat { min-width: 0; }
   .desktop-browser .settings-shell .settings-account-stat strong { font-size: 15px; }
   .desktop-browser .settings-shell .settings-account-stat small { overflow: hidden; font-size: 10px; text-overflow: ellipsis; }
-  .desktop-browser .settings-shell .settings-account-action-button { min-height: 64px; padding: 14px; gap: 12px; }
-  .desktop-browser .settings-shell .settings-account-button-icon { font-size: 28px; }
-  .desktop-browser .settings-shell .settings-account-button-title { font-size: 17px; }
-  .desktop-browser .settings-shell .settings-account-button-subtitle { font-size: 13px; }
-  .desktop-browser .settings-shell .settings-account-signout-button { min-height: 52px; padding: 12px 14px; }
-  .desktop-browser .settings-shell .settings-account-signout-label { font-size: 16px; }
 
   /* Legacy fixed-height browser shells use 100vh, which leaves a standalone
      iOS viewport tail when the dynamic viewport is shorter. */
@@ -22280,7 +22274,7 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
   height: 100%;
   background: #fff;
 }
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .desktop-browser .settings-shell .settings-playback-tabs {
     display: none;
   }
@@ -22365,7 +22359,7 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
 }
 
 /* Selected mobile/tablet treatment: separate accordion cards. */
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .desktop-browser .settings-shell .settings-playback-topic {
     margin-bottom: 12px;
     border: 1px solid var(--border-color);
@@ -22418,7 +22412,7 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
 }
 
 /* Wide Playback uses the page width without changing its heading or shell. */
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .desktop-browser .settings-shell .settings-playback-content {
     width: 100%;
     max-width: 1400px;
@@ -22448,6 +22442,8 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
   .desktop-browser .settings-shell .settings-playback-topic-panel > .settings-stack {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+@media (min-width: 1280px) {
   .desktop-browser .settings-shell .settings-playback-topic[data-playback-group="general"] > .settings-playback-topic-panel,
   .desktop-browser .settings-shell .settings-playback-topic[data-playback-group="subtitles"] > .settings-playback-topic-panel {
     display: grid;
@@ -22488,7 +22484,7 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
   background-image: var(--settings-card-wash);
   border-color: var(--settings-card-edge);
 }
-@media (max-width: 959px) {
+@media (max-width: 1023px) {
   .desktop-browser .settings-shell .settings-playback-topic {
     background-image: var(--settings-card-wash);
     border-color: var(--settings-card-edge);
@@ -22505,7 +22501,7 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
     background: var(--secondary-color);
   }
 }
-@media (min-width: 960px) {
+@media (min-width: 1024px) {
   .desktop-browser .settings-shell .settings-playback-topic-panel > .settings-stack > .settings-action-row {
     background-image: var(--settings-card-wash);
     border-color: var(--settings-card-edge);
@@ -22514,17 +22510,22 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
 /* Only wide browser Settings exposes the index beside its section. Routes,
    Back and all narrow-page selectors remain in place. */
 @media (min-width: 1024px) {
+  html[data-nav-placement="bottom"].desktop-browser .settings-shell[data-settings-layout="panels"] .settings-workspace {
+    padding-block-start: calc(var(--browser-safe-area-top) + 16px);
+  }
   .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-workspace {
     display: grid;
-    grid-template-columns: 240px minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    gap: 24px;
+    grid-template-columns: clamp(196px, 20vw, 224px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 16px 24px;
     align-items: start;
+    max-width: 1440px;
+    margin-inline: auto;
   }
   .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-sidebar-frame {
     display: block;
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 1 / span 2;
     min-width: 0;
   }
   .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-content-frame,
@@ -22532,9 +22533,11 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
     display: contents;
   }
   .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-content-header {
-    grid-column: 1 / -1;
+    grid-column: 2;
     grid-row: 1;
     min-width: 0;
+    margin: 0;
+    padding-inline: 0;
   }
   .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-panel-body {
     display: flex;
@@ -22548,12 +22551,13 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
     display: flex;
     flex-direction: column;
     flex-wrap: nowrap;
-    gap: 6px;
+    gap: 2px;
     width: 100%;
     max-width: none;
     height: auto;
+    /* The Settings screen scrolls both columns together. */
     overflow: visible;
-    padding: 12px;
+    padding: 10px;
     border: 1px solid var(--settings-card-edge);
     border-radius: 18px;
     background: var(--settings-card-wash), var(--bg-elevated);
@@ -22562,8 +22566,8 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
   .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-nav-item {
     width: 100%;
     min-width: 0;
-    min-height: 48px;
-    padding: 10px 8px;
+    min-height: 44px;
+    padding: 6px 8px;
     border-radius: 10px;
     flex: none;
   }
@@ -22580,10 +22584,14 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
     color: var(--text-color);
   }
   .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-nav-group-title {
-    margin: 14px 8px 6px;
+    margin: 10px 8px 3px;
   }
   .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-nav-group {
-    gap: 4px;
+    gap: 2px;
+  }
+  .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-account-card {
+    max-width: 800px;
+    margin-inline: 0;
   }
 }
 /* Panel navigation stays compact even when the app uses tablet typography. */
@@ -22616,24 +22624,6 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
   }
 }
 @media (min-width: 1024px) {
-  .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-sidebar-frame {
-    position: sticky;
-    top: calc(var(--browser-floating-nav-top) + var(--browser-floating-nav-height) + 24px);
-  }
-  .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-sidebar {
-    max-height: max(240px, calc(100vh - 210px));
-    max-height: max(240px, calc(100dvh - 210px));
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-    scrollbar-width: thin;
-  }
-}
-/* A height-limited panel scrolls its groups; it must never shrink them. */
-@media (min-width: 1024px) {
-  .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-sidebar > * {
-    flex-shrink: 0;
-  }
   .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-nav-group {
     flex: 0 0 auto;
     height: auto;
@@ -23010,7 +23000,8 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
 .desktop-browser .settings-shell .settings-layout-live-preview .is-blurred { filter:blur(7px); }
 @media (min-width:1280px) {
  .desktop-browser .settings-shell .settings-layout-topic-body:has(.settings-layout-live-preview) { grid-template-columns:minmax(0,1.55fr) minmax(260px,1fr); gap:32px; }
- .desktop-browser .settings-shell .settings-layout-live-preview { position:sticky; top:24px; }
+ .desktop-browser .settings-shell .settings-layout-topic-controls { grid-column:1; grid-row:1; }
+ .desktop-browser .settings-shell .settings-layout-live-preview { grid-column:2; grid-row:1; position:sticky; top:var(--desktop-page-top); }
 }
 @media (max-width:1023px) {
  .desktop-browser .settings-shell .settings-layout-topic-tabs { display:none; }
@@ -23024,7 +23015,7 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
  .desktop-browser .settings-shell .settings-layout-topic-chevron { flex:0 0 auto; }
  .desktop-browser .settings-shell .settings-layout-topic.is-open .settings-layout-topic-chevron { transform:rotate(180deg); }
  .desktop-browser .settings-shell .settings-layout-topic-body { padding:0 14px 18px; gap:18px; }
- .desktop-browser .settings-shell .settings-layout-live-preview { grid-row:1; padding:16px; }
+ .desktop-browser .settings-shell .settings-layout-live-preview { padding:16px; }
  .desktop-browser .settings-shell .settings-layout-topic-controls .settings-row { flex-wrap:wrap; gap:12px; }
  .desktop-browser .settings-shell .settings-layout-topic-controls .settings-row-main { min-width:0; }
 }
@@ -23138,7 +23129,8 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
 @media (min-width:1280px) {
  .desktop-browser .settings-shell .settings-appearance-details { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; align-items:start; }
  .desktop-browser .settings-shell .settings-fusion-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0 24px; align-items:start; }
- .desktop-browser .settings-shell .settings-fusion-live-example { position:sticky; top:24px; }
+ .desktop-browser .settings-shell .settings-fusion-display { grid-column:1; grid-row:1; }
+ .desktop-browser .settings-shell .settings-fusion-live-example { grid-column:2; grid-row:1; }
  .desktop-browser .settings-shell .settings-fusion-sources { grid-column:1 / -1; }
 }
 @media (max-width:1279px) {
@@ -23146,9 +23138,6 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
 }
 @media (max-width:1023px) {
  .desktop-browser .settings-shell .settings-design-card { padding:18px 14px; margin-bottom:14px; }
- .desktop-browser .settings-shell .settings-fusion-workspace { display:flex; flex-direction:column; }
- .desktop-browser .settings-shell .settings-fusion-workspace > * { width:100%; }
- .desktop-browser .settings-shell .settings-fusion-live-example { order:-1; }
  .desktop-browser .settings-shell .settings-appearance-swatches { gap:8px; }
  .desktop-browser .settings-shell .settings-appearance-swatches .settings-theme-card { min-height:94px; }
  .desktop-browser .settings-shell .settings-appearance-swatches .settings-theme-swatch { width:36px; height:36px; }
@@ -23496,6 +23485,34 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
   }
 }
 
+.desktop-browser .settings-shell .settings-account-action-button {
+  min-height: 64px;
+  padding: 12px 14px;
+  gap: 12px;
+}
+
+.desktop-browser .settings-shell .settings-account-button-icon {
+  font-size: 28px;
+}
+
+.desktop-browser .settings-shell .settings-account-button-title {
+  font-size: 17px;
+}
+
+.desktop-browser .settings-shell .settings-account-button-subtitle {
+  font-size: 13px;
+}
+
+.desktop-browser .settings-shell .settings-account-signout-button {
+  min-height: 52px;
+  padding: 12px 14px;
+  gap: 12px;
+}
+
+.desktop-browser .settings-shell .settings-account-signout-label {
+  font-size: 16px;
+}
+
 /* The index and section pages share grouped surfaces and row spacing. */
 .desktop-browser .settings-shell :is(
   .settings-group-card, .settings-design-card, .settings-integration-group,
@@ -23710,6 +23727,52 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
     .settings-content-header :is(.settings-title, .settings-subtitle) {
     margin-inline: auto;
     text-align: center;
+  }
+}
+
+@media (max-width: 360px) {
+  html[data-nav-placement="bottom"].desktop-browser:not(.nav-bottom-collapsed)
+    .settings-shell .desktop-navigation-item {
+    width: 54px;
+    min-width: 54px;
+    padding-inline: 4px;
+  }
+}
+
+@media (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  html[data-layout="mobile"]:not([data-nav-placement="top"]) .desktop-browser
+    .settings-shell[data-settings-nav-mode]
+    :is(.settings-nav-index-header, .settings-content-header) {
+    --heading-control-rest-offset: 8px;
+    padding-top: calc(var(--browser-safe-area-top) + 10px);
+    padding-bottom: 8px;
+  }
+
+  html[data-layout="mobile"] .desktop-browser .settings-shell[data-settings-nav-mode]
+    :is(.settings-nav-index-header, .settings-content-header) .settings-title {
+    --settings-title-rest: 24px;
+  }
+
+  html[data-layout="mobile"] .desktop-browser .settings-shell[data-settings-nav-mode="section"]
+    .settings-content-header .settings-header-copy {
+    --settings-copy-gap: 2px;
+  }
+
+  .desktop-browser .settings-shell[data-settings-nav-mode="index"] {
+    --settings-index-reveal-offset: 6px;
+  }
+
+  .desktop-browser .settings-shell[data-settings-nav-mode="index"] .settings-nav-group-title {
+    margin-top: 12px;
+  }
+
+  .desktop-browser .settings-shell[data-settings-nav-mode="index"] .settings-account-card,
+  .desktop-browser .settings-shell :is(
+    .settings-layout-topic-heading, .settings-discovery-heading,
+    .settings-integration-service-mobile, .settings-playback-topic-heading
+  ) {
+    min-height: 56px;
+    padding-block: 8px;
   }
 }
 
