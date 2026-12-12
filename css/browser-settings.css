@@ -30,13 +30,60 @@
   padding-block-end: 24px;
 }
 
-html[data-nav-placement="top"].desktop-browser
+html[data-layout="mobile"].desktop-browser
   :is(#settings, #settingsSection)
-  .browser-settings.desktop-navigation-enabled
+  .browser-settings[data-settings-nav-mode]
   .settings-workspace {
-  padding-block-start: calc(
-    var(--browser-floating-nav-top) + var(--browser-floating-nav-height) + 16px
-  );
+  padding-block-start: 0;
+}
+
+html[data-layout="desktop"][data-nav-placement="top"].desktop-browser
+  :is(#settings, #settingsSection)
+  .browser-settings
+  .settings-workspace {
+  padding-block-start: var(--desktop-page-top);
+}
+
+html[data-layout="desktop"]:not([data-nav-placement="top"]).desktop-browser
+  :is(#settings, #settingsSection)
+  .browser-settings
+  .settings-workspace {
+  padding-block-start: 104px;
+}
+
+html[data-layout="mobile"].desktop-browser
+  :is(#settings, #settingsSection)
+  .browser-settings[data-settings-nav-mode]
+  :is(.settings-nav-index-header, .settings-content-header) {
+  margin-inline: calc(50% - 50vw);
+  border-bottom: 1px solid var(--settings-list-divider);
+}
+
+html[data-layout="desktop"].desktop-browser
+  :is(#settings, #settingsSection)
+  .browser-settings[data-settings-nav-mode]
+  :is(.settings-nav-index-header, .settings-content-header) {
+  position: static;
+  margin-inline: 0;
+  padding: 0 0 12px;
+  border: 0;
+}
+
+html[data-layout="desktop"].desktop-browser
+  #settingsSection
+  .browser-settings[data-settings-nav-mode="section"]
+  .settings-content-header
+  .settings-header-copy {
+  align-items: flex-start;
+}
+
+html[data-layout="desktop"].desktop-browser
+  #settingsSection
+  .browser-settings[data-settings-nav-mode="section"]
+  .settings-content-header
+  :is(.settings-title, .settings-subtitle) {
+  margin-inline: 0;
+  text-align: start;
 }
 
 .desktop-browser .browser-settings .settings-sidebar,
@@ -59,88 +106,14 @@ html[data-nav-placement="top"].desktop-browser
   padding: 0;
   margin: 0;
   overflow: visible;
-  border: 1px solid var(--settings-list-edge);
-  border-radius: 20px;
-  background: var(--bg-elevated);
-}
-
-.desktop-browser
-  :is(#settings, #settingsSection)
-  .browser-settings
-  :is(.settings-content-header, .settings-nav-index-header) {
-  position: relative;
-  inset: auto;
-  display: flex;
-  flex-direction: row;
-  justify-content: flex-start;
-  align-items: center;
-  gap: 12px;
-  width: auto;
-  padding: var(--settings-inset);
-  margin: 0;
   border: 0;
-  border-bottom: 1px solid var(--settings-list-divider);
-  border-radius: 0;
   background: transparent;
-  box-shadow: none;
-}
-
-.desktop-browser
-  :is(#settings, #settingsSection)
-  .browser-settings
-  :is(.settings-content-header, .settings-nav-index-header)::before {
-  content: none;
-}
-
-.desktop-browser
-  :is(#settings, #settingsSection)
-  .browser-settings
-  .settings-content-header
-  .settings-header-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: 0;
-  width: auto;
-}
-
-.desktop-browser
-  :is(#settings, #settingsSection)
-  .browser-settings
-  :is(.settings-content-header, .settings-nav-index-header)
-  .settings-title {
-  color: var(--text-color);
-  width: auto;
-  margin: 0;
-  font-size: clamp(21px, 3.8vw, 34px);
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.035em;
-  text-align: start;
-  white-space: normal;
-  overflow: visible;
-  overflow-wrap: anywhere;
-}
-
-.desktop-browser
-  :is(#settings, #settingsSection)
-  .browser-settings
-  .settings-content-header
-  .settings-subtitle {
-  width: auto;
-  max-height: none;
-  margin: 0;
-  color: var(--text-secondary);
-  opacity: 1;
-  font-size: 14px;
-  line-height: 1.4;
-  text-align: start;
-  overflow: visible;
-  overflow-wrap: anywhere;
 }
 
 .desktop-browser :is(#settings, #settingsSection) .browser-settings .settings-panel-body {
+  border: 1px solid var(--settings-list-edge);
+  border-radius: 20px;
+  background: var(--bg-elevated);
   display: grid;
   gap: 16px;
   padding: var(--settings-inset);
@@ -195,14 +168,6 @@ html[data-nav-placement="top"].desktop-browser
   gap: 16px;
 }
 
-.desktop-browser
-  :is(#settings, #settingsSection)
-  .browser-settings[data-settings-nav-mode="index"]
-  .settings-nav-index-header {
-  padding: 14px 2px 4px;
-  border: 0;
-}
-
 .desktop-browser .browser-settings[data-settings-nav-mode="index"] .settings-account-card {
   margin: 0;
   padding: 12px 14px;
@@ -245,28 +210,6 @@ html[data-nav-placement="top"].desktop-browser
   display: grid;
   gap: 18px;
   align-items: start;
-}
-
-.desktop-browser
-  :is(#settings, #settingsSection)
-  .browser-settings
-  .settings-content-header
-  .settings-section-back {
-  position: static;
-  inset: auto;
-  display: grid;
-  place-items: center;
-  flex: 0 0 44px;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  margin: 0;
-  border: 1px solid var(--settings-list-edge);
-  border-radius: 12px;
-  background: var(--settings-surface);
-  color: var(--text-color);
-  box-shadow: none;
-  transform: none;
 }
 
 .desktop-browser .browser-settings .settings-account-list {
@@ -397,8 +340,7 @@ html.desktop-browser.nuvio-keyboard-nav
       .settings-account-action-button,
       .settings-account-signout-button
     ):not([aria-disabled="true"]):hover,
-  .desktop-browser .browser-settings .settings-dialog-list > .settings-dialog-option:hover,
-  .desktop-browser :is(#settings, #settingsSection) .browser-settings .settings-section-back:hover {
+  .desktop-browser .browser-settings .settings-dialog-list > .settings-dialog-option:hover {
     background: var(--settings-control-hover);
   }
 
@@ -479,7 +421,17 @@ html.desktop-browser.nuvio-keyboard-nav
     :is(#settings, #settingsSection)
     .browser-settings[data-settings-layout="panels"]
     .settings-content-header {
-    min-height: 104px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .desktop-browser
+    .browser-settings[data-settings-layout="panels"]
+    .settings-content-header
+    .settings-title {
+    font-size: clamp(30px, 2.5vw, 40px);
+    line-height: 1.1;
   }
 
   .desktop-browser .browser-settings[data-settings-layout="panels"] .settings-sidebar {
@@ -505,5 +457,48 @@ html.desktop-browser.nuvio-keyboard-nav
 
   .desktop-browser .browser-settings[data-settings-layout="panels"] .settings-nav-item {
     min-height: 42px;
+  }
+
+  html[data-layout="mobile"].desktop-browser
+    :is(#settings, #settingsSection)
+    .browser-settings[data-settings-layout="panels"]
+    .settings-content-header {
+    position: sticky;
+    top: 0;
+    z-index: 8;
+    margin-bottom: 12px;
+    padding-block: calc(22px - 10px * var(--settings-heading-progress, 0))
+      calc(19px - 5px * var(--settings-heading-progress, 0));
+    border-bottom: 1px solid var(--settings-list-divider);
+  }
+
+  html[data-layout="mobile"].desktop-browser
+    .browser-settings[data-settings-layout="panels"]
+    .settings-content-header::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: rgba(18, 18, 20, 0.46);
+    -webkit-backdrop-filter: blur(2px) saturate(150%);
+    backdrop-filter: blur(2px) saturate(150%);
+    opacity: var(--settings-heading-progress, 0);
+    pointer-events: none;
+  }
+
+  html[data-layout="mobile"].desktop-browser
+    .browser-settings[data-settings-layout="panels"]
+    .settings-content-header
+    .settings-title {
+    font-size: calc(31px - 13px * var(--settings-heading-progress, 0));
+  }
+
+  html[data-layout="mobile"].desktop-browser
+    .browser-settings[data-settings-layout="panels"]
+    .settings-content-header
+    .settings-subtitle {
+    max-height: calc(48px * (1 - var(--settings-heading-progress, 0)));
+    opacity: calc(1 - var(--settings-heading-progress, 0));
+    overflow: hidden;
   }
 }
