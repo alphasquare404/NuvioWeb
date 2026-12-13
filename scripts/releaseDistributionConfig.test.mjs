@@ -96,7 +96,7 @@ test("Docker Quick Deploy documents hosted defaults and server-only Trakt config
   assert.match(environmentTemplate, /MDBLIST_CLIENT_ID=/);
   assert.match(environmentTemplate, /Server-only Trakt bridge values/);
   assert.doesNotMatch(environmentTemplate, /service[_-]?role/i);
-  assert.match(readme, /### Quick Deploy with Docker/);
+  assert.match(dockerSection, /^### Quick deploy\b/im);
   assert.match(
     readme,
     /raw\.githubusercontent\.com\/alphasquare404\/NuvioWeb\/web\/docker-compose\.yml/
