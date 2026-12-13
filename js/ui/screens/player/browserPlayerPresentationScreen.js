@@ -6,6 +6,7 @@ import {
 import { I18n } from "../../../i18n/index.js";
 import { formatSubtitleManualSyncTimestamp } from "../../../core/player/subtitleManualSync.js";
 import { PlayerController } from "../../../core/player/playerController.js";
+import { renderSubtitleDialogueEntry, SubtitleDialoguePanel } from "./subtitleDialoguePanel.js";
 import {
   browserPlayerChrome,
   browserPlayerControls,
@@ -37,6 +38,7 @@ const time = (value) => {
 };
 
 export const BrowserPlayerPresentationScreen = {
+  ...SubtitleDialoguePanel,
   renderPanelDownloadButton(index, scope, stream) {
     const episode = scope === "episode" ? this.episodes?.[this.episodePanelIndex] : null;
     if (
@@ -590,6 +592,10 @@ export const BrowserPlayerPresentationScreen = {
       dialog.innerHTML = "";
       return true;
     }
+    if (this.dialogueSearchOpen) {
+      this.renderSubtitleDialogueSearch(dialog);
+      return true;
+    }
     if (this.subtitleManualSync) {
       const state = this.subtitleManualSync;
       const capturedLabel = I18n.t(
@@ -810,7 +816,7 @@ export const BrowserPlayerPresentationScreen = {
     const offSelected = this.getSelectedSubtitleLanguageKey() === "__off__";
     dialog.innerHTML =
       playerPanelHead(t("player_caption_subtitle", "Subtitle"), "subtitleDialog") +
-      `<div class="nv-panel-body nv-subtitle-options"><button type="button" class="nv-sub-appearance" data-action="proposalSubtitleStyle"><span class="nv-sub-appearance-icon">${playerDesignIcon("captions")}</span><span class="nv-copy"><strong>${playerText(t("player_subtitle_appearance_sync", "Appearance & synchronization"))}</strong><small>${playerText(t("player_subtitle_appearance_sync_hint", "Font, outline, delay and line sync"))}</small></span></button><section class="nv-sub-card"><h3 class="nv-sub-card-title">${playerText(t("subtitle_tab_language", "Language"))}</h3><div class="nv-sub-select-wrap"><button type="button" class="nv-sub-select" data-action="proposalSubtitleLanguageToggle" aria-expanded="${this.proposalSubtitleLanguagePickerOpen ? "true" : "false"}"><span class="nv-sub-select-value">${playerText(selectedLanguageLabel)}</span>${playerDesignIcon(this.proposalSubtitleLanguagePickerOpen ? "chevron-up" : "chevron-down")}</button>${this.proposalSubtitleLanguagePickerOpen ? `<div class="nv-sub-select-menu" role="listbox" aria-label="${playerText(t("subtitle_tab_language", "Language"))}">${languageOptions}</div>` : ""}</div></section><section class="nv-sub-card"><h3 class="nv-sub-card-title">${playerText(t("player_caption_subtitle", "Subtitle"))}</h3><button type="button" class="nv-sub-row nv-sub-off${offSelected ? " is-selected" : ""}" data-action="proposalSubtitleOff" aria-pressed="${offSelected ? "true" : "false"}"><span class="nv-sub-row-copy"><span class="nv-sub-row-title">${playerText(t("subtitle_none", "Off"))}</span></span><span class="nv-sub-row-state">${offSelected ? playerDesignIcon("check") : ""}</span></button>${group(t("player_subtitles_inside", "Built-in"), internal)}${embeddedStatus}${group(this.offlineDownloadId ? t("player_subtitles_saved", "Saved on device") : t("player_subtitles_addon", "Add-ons"), addons)}${loadingStatus}${emptyStatus}</section></div>`;
+      `<div class="nv-panel-body nv-subtitle-options">${renderSubtitleDialogueEntry()}<button type="button" class="nv-sub-appearance" data-action="proposalSubtitleStyle"><span class="nv-sub-appearance-icon">${playerDesignIcon("captions")}</span><span class="nv-copy"><strong>${playerText(t("player_subtitle_appearance_sync", "Appearance & synchronization"))}</strong><small>${playerText(t("player_subtitle_appearance_sync_hint", "Font, outline, delay and line sync"))}</small></span></button><section class="nv-sub-card"><h3 class="nv-sub-card-title">${playerText(t("subtitle_tab_language", "Language"))}</h3><div class="nv-sub-select-wrap"><button type="button" class="nv-sub-select" data-action="proposalSubtitleLanguageToggle" aria-expanded="${this.proposalSubtitleLanguagePickerOpen ? "true" : "false"}"><span class="nv-sub-select-value">${playerText(selectedLanguageLabel)}</span>${playerDesignIcon(this.proposalSubtitleLanguagePickerOpen ? "chevron-up" : "chevron-down")}</button>${this.proposalSubtitleLanguagePickerOpen ? `<div class="nv-sub-select-menu" role="listbox" aria-label="${playerText(t("subtitle_tab_language", "Language"))}">${languageOptions}</div>` : ""}</div></section><section class="nv-sub-card"><h3 class="nv-sub-card-title">${playerText(t("player_caption_subtitle", "Subtitle"))}</h3><button type="button" class="nv-sub-row nv-sub-off${offSelected ? " is-selected" : ""}" data-action="proposalSubtitleOff" aria-pressed="${offSelected ? "true" : "false"}"><span class="nv-sub-row-copy"><span class="nv-sub-row-title">${playerText(t("subtitle_none", "Off"))}</span></span><span class="nv-sub-row-state">${offSelected ? playerDesignIcon("check") : ""}</span></button>${group(t("player_subtitles_inside", "Built-in"), internal)}${embeddedStatus}${group(this.offlineDownloadId ? t("player_subtitles_saved", "Saved on device") : t("player_subtitles_addon", "Add-ons"), addons)}${loadingStatus}${emptyStatus}</section></div>`;
     dialog.querySelector(".nv-panel-body").scrollTop = scroll;
     return true;
   },
@@ -887,6 +893,21 @@ export const BrowserPlayerPresentationScreen = {
   },
   handleProposalAction(action) {
     if (!this.uiRefs?.root?.classList.contains("nv-player")) return false;
+    if (action === "subtitleDialogueOpen" || action === "subtitleDialogueBack") {
+      if (action === "subtitleDialogueBack") this.closeSubtitleDialogueSearch();
+      else {
+        this.dialogueSearchOpen = true;
+        this.renderSubtitleDialog();
+      }
+      return true;
+    }
+    if (action === "subtitleDialogueUndo") {
+      if (this.seekPlaybackSeconds(this.subtitleDialoguePreviousTime)) {
+        this.uiRefs.aspectToast?.classList.add("hidden");
+        this.subtitleDialoguePreviousTime = undefined;
+      }
+      return true;
+    }
     if (action === "airplay") {
       this.openPlayerAirPlayPicker();
       return true;

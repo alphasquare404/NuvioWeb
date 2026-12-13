@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { playbackFileName } from "./browserPlayerPresentationScreen.js";
+import { renderSubtitleDialogueEntry } from "./subtitleDialoguePanel.js";
 import {
   browserPlayerChrome,
   browserPlayerControls,
@@ -246,6 +247,7 @@ test("flat subtitle panel keeps a single selected Off choice and separates built
   const render = method(
     "renderProposalSubtitle()",
     {
+      renderSubtitleDialogueEntry,
       t: (_key, fallback) => fallback,
       playerPanelHead,
       playerText,
@@ -332,6 +334,7 @@ test("subtitle language filtering preserves source indices and keeps appearance 
   const render = method(
     "renderProposalSubtitle()",
     {
+      renderSubtitleDialogueEntry,
       t: (_key, fallback) => fallback,
       playerPanelHead,
       playerText,

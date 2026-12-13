@@ -3242,6 +3242,17 @@
     <string name="player_seek_back_10">Back 10 seconds</string>
     <string name="player_seek_forward_10">Forward 10 seconds</string>
     <string name="player_subtitle_appearance_sync">Appearance &amp; synchronization</string>
+    <string name="player_dialogue_search">Search Dialogue</string>
+    <string name="player_dialogue_placeholder">Type a line of dialogue…</string>
+    <string name="player_dialogue_choose_subtitle">Choose a subtitle track to search.</string>
+    <string name="player_dialogue_bitmap">This subtitle track contains images. Choose a text subtitle.</string>
+    <string name="player_dialogue_waiting">Subtitle text is not available yet.</string>
+    <string name="player_dialogue_prompt">Type a line to find it in this subtitle.</string>
+    <string name="player_dialogue_no_results">No matching dialogue.</string>
+    <string name="player_dialogue_result_count">Results shown: {{count}}</string>
+    <string name="player_dialogue_partial">Searching subtitle text loaded so far.</string>
+    <string name="player_dialogue_seek_unavailable">This point cannot be reached.</string>
+    <string name="player_dialogue_undo">Return to previous position</string>
     <string name="player_video">Video</string>
     <string name="player_error_recovery_help">Try again or choose another source.</string>
     <string name="player_copy_error_details">Copy details</string>

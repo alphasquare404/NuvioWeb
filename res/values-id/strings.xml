@@ -2603,6 +2603,17 @@
     <string name="player_seek_back_10">Mundur 10 detik</string>
     <string name="player_seek_forward_10">Maju 10 detik</string>
     <string name="player_subtitle_appearance_sync">Tampilan &amp; sinkronisasi</string>
+    <string name="player_dialogue_search">Cari Dialog</string>
+    <string name="player_dialogue_placeholder">Ketik potongan dialog…</string>
+    <string name="player_dialogue_choose_subtitle">Pilih trek subtitle untuk mencari dialog.</string>
+    <string name="player_dialogue_bitmap">Trek ini berisi gambar. Pilih subtitle berbasis teks.</string>
+    <string name="player_dialogue_waiting">Teks subtitle belum tersedia.</string>
+    <string name="player_dialogue_prompt">Ketik potongan dialog untuk mencarinya di subtitle ini.</string>
+    <string name="player_dialogue_no_results">Tidak ada dialog yang cocok.</string>
+    <string name="player_dialogue_result_count">{{count}} hasil ditampilkan</string>
+    <string name="player_dialogue_partial">Mencari di teks subtitle yang sudah dimuat.</string>
+    <string name="player_dialogue_seek_unavailable">Posisi ini tidak bisa dijangkau.</string>
+    <string name="player_dialogue_undo">Kembali ke posisi semula</string>
     <string name="player_video">Video</string>
     <string name="player_error_recovery_help">Coba lagi atau pilih sumber lain.</string>
     <string name="player_copy_error_details">Salin detail</string>

@@ -359,6 +359,68 @@
   min-height: 0;
   overflow: auto;
 }
+.desktop-browser #player #playerUiRoot.player-presentation .nv-dialogue-search {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--nv-line);
+}
+.desktop-browser #player #playerUiRoot.player-presentation [data-dialogue-input] {
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 1px solid var(--nv-line);
+  border-radius: 10px;
+  background: var(--nv-base);
+  color: var(--nv-paper);
+  font: inherit;
+  font-size: 16px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation [data-dialogue-input]:focus-visible {
+  outline: 2px solid var(--nv-accent);
+  outline-offset: -2px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation [data-dialogue-status] {
+  margin: 4px 0 8px;
+  color: var(--nv-soft);
+  font-size: 13px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation [data-dialogue-status]:empty {
+  margin: 0;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-choice.nv-dialogue-result {
+  display: grid;
+  grid-template-columns: 5.5em minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  line-height: 1.4;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-dialogue-result [dir="ltr"] {
+  color: var(--nv-soft);
+  font-variant-numeric: tabular-nums;
+}
+.desktop-browser #player #playerUiRoot.player-presentation .nv-dialogue-result mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--nv-accent) 28%, transparent);
+  color: inherit;
+}
+.desktop-browser
+  #player
+  #playerUiRoot.player-presentation
+  #playerAspectToast.has-action:not(.hidden) {
+  pointer-events: auto;
+}
+.desktop-browser #player #playerUiRoot.player-presentation #playerAspectToast.has-action button {
+  margin-inline-start: 8px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--nv-line);
+  border-radius: 6px;
+  background: var(--nv-base);
+  color: var(--nv-paper);
+  font: inherit;
+  cursor: pointer;
+}
 .desktop-browser #player #playerUiRoot.player-presentation .nv-panel[data-rich="true"] {
   width: min(470px, 90%);
 }

@@ -2318,6 +2318,11 @@ export const PlayerScreen = {
     this.subtitlePointerScrollTransaction = null;
     this.selectedSubtitleTrackIndex = -1;
     this.selectedAddonSubtitleId = null;
+    this.dialogueSearchOpen = false;
+    this.subtitleDialogueQuery = "";
+    this.subtitleDialogueIndex = null;
+    this.subtitleDialogueMatches = [];
+    this.subtitleDialoguePreviousTime = undefined;
     this.subtitleExplicitlyOff = false;
     this.subtitleLayoutDiagnosticKeys = new Set();
     this.startupSubtitlePreferenceApplied = false;
@@ -17508,6 +17513,7 @@ export const PlayerScreen = {
     }
 
     this.subtitleKeyboardNavigation = false;
+    this.dialogueSearchOpen = false;
     this.proposalSubtitleStyleVisible = false;
     this.proposalSubtitleLanguageFilter = "all";
     this.proposalSubtitleLanguagePickerOpen = false;
@@ -17545,6 +17551,7 @@ export const PlayerScreen = {
     }
     this.flushPersistPlayerPresentationSettings();
     this.subtitleDialogVisible = false;
+    this.dialogueSearchOpen = false;
     this.cancelSubtitlePointerScrollTransaction();
     this.subtitleFocusedRail = "language";
     this.subtitleStyleControlSide = "minus";
@@ -20106,13 +20113,22 @@ export const PlayerScreen = {
     return false;
   },
 
-  showAspectToast(label, { durationMs = 1400 } = {}) {
+  showAspectToast(label, { durationMs = 1400, action, actionLabel } = {}) {
     const toast = this.uiRefs?.aspectToast;
     if (!toast) {
       return;
     }
 
     toast.textContent = label;
+    toast.classList.toggle("has-action", Boolean(action));
+    if (action) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "player-control-btn";
+      button.dataset.action = action;
+      button.textContent = actionLabel;
+      toast.append(button);
+    }
     toast.classList.remove("hidden");
 
     if (this.aspectToastTimer) {
@@ -22387,6 +22403,12 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       return true;
     }
 
+    const dialogueMatch = target.closest?.("[data-dialogue-result]");
+    if (dialogueMatch && this.subtitleDialogVisible && this.dialogueSearchOpen) {
+      this.seekFromSubtitleDialogue(Number(dialogueMatch.dataset.dialogueResult));
+      return true;
+    }
+
     const manualSyncCue = target.closest?.("[data-manual-sync-cue]");
     if (manualSyncCue && this.subtitleManualSync) {
       this.applySubtitleManualSyncCue(
@@ -22606,6 +22628,11 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       return true;
     }
 
+    if (this.subtitleDialogVisible && this.dialogueSearchOpen) {
+      this.closeSubtitleDialogueSearch();
+      return true;
+    }
+
     if (this.subtitleDialogVisible && this.proposalSubtitleStyleVisible) {
       this.proposalSubtitleStyleVisible = false;
       this.renderSubtitleDialog();
@@ -22746,6 +22773,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
   },
 
   async handleBrowserKeyDown(event) {
+    if (this.handleSubtitleDialogueKey?.(event)) return true;
     const keyCode = Number(event?.keyCode || 0);
     const isBackKey = isBackEvent(event);
     const eventTarget = event?.target instanceof Element ? event.target : document.activeElement;

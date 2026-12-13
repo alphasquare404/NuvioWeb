@@ -1,5 +1,6 @@
 // Icon geometry from the approved player design (Lucide). See assets/licenses/lucide.txt.
 export const PLAYER_DESIGN_ICONS = {
+  search: '<circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path>',
   airplay:
     '<path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"></path><path d="m12 15 5 6H7Z"></path>',
   "chevron-left": '<path d="m15 18-6-6 6-6"></path>',
