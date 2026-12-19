@@ -8,7 +8,7 @@ import { checkedAddressLookup, resolvePublicAddresses } from "./publicAddonRedir
 const MAX_RESPONSE = 1024 * 1024;
 const MAX_REQUEST = 2 * MAX_RESPONSE;
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
-const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+export const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const REQUEST_HEADERS = new Set([
   "accept",
   "accept-language",
@@ -32,11 +32,11 @@ const RESPONSE_HEADERS = [
 ];
 const DECODERS = { gzip: createGunzip, deflate: createInflate, br: createBrotliDecompress };
 
-function failure(statusCode, message) {
+export function failure(statusCode, message) {
   return Object.assign(new Error(message), { statusCode });
 }
 
-function json(response, status, data) {
+export function json(response, status, data) {
   if (response.destroyed) return;
   response.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -46,7 +46,7 @@ function json(response, status, data) {
   response.end(JSON.stringify(data));
 }
 
-async function readRequest(request) {
+export async function readRequest(request) {
   if (Number(request.headers["content-length"]) > MAX_REQUEST) {
     throw failure(413, "request_too_large");
   }
@@ -98,7 +98,7 @@ function requestOptions(data) {
   return { method, headers, body };
 }
 
-function openProviderResponse(url, addresses, signal, options) {
+export function openProviderResponse(url, addresses, signal, options) {
   return new Promise((resolve, reject) => {
     const upstream = httpsRequest(
       url,
@@ -227,7 +227,7 @@ async function fetchProvider(data, appHostname, { lookup, openResponse }, signal
   }
 }
 
-function createSessionVerifier({ supabaseUrl, anonKey, authFetch }) {
+export function createSessionVerifier({ supabaseUrl, anonKey, authFetch }) {
   if (!supabaseUrl || !anonKey) return null;
   let userUrl;
   try {
@@ -266,6 +266,28 @@ function createSessionVerifier({ supabaseUrl, anonKey, authFetch }) {
   };
 }
 
+/** The host the page was served from, or null when the caller is another site. */
+export function sameOriginHostname(request) {
+  try {
+    const app = new URL("https://" + request.headers.host);
+    const origin = request.headers.origin;
+    if (
+      !request.headers.host ||
+      (origin && new URL(origin).host !== app.host) ||
+      (request.headers["sec-fetch-site"] && request.headers["sec-fetch-site"] !== "same-origin")
+    ) {
+      return null;
+    }
+    return app.hostname;
+  } catch {
+    return null;
+  }
+}
+
+export function sessionToken(request) {
+  return /^Bearer ([a-z0-9_.-]{1,8192})$/i.exec(request.headers.authorization || "")?.[1];
+}
+
 export function createPluginFetchHandler({
   supabaseUrl = process.env.NUVIO_SUPABASE_URL,
   anonKey = process.env.NUVIO_SUPABASE_ANON_KEY,
@@ -279,22 +301,9 @@ export function createPluginFetchHandler({
   return async (request, response) => {
     if (request.method !== "POST") return json(response, 405, { error: "method_not_allowed" });
     if (!verifySession) return json(response, 503, { error: "plugin_relay_unavailable" });
-    let appHostname;
-    try {
-      const app = new URL("https://" + request.headers.host);
-      const origin = request.headers.origin;
-      if (
-        !request.headers.host ||
-        (origin && new URL(origin).host !== app.host) ||
-        (request.headers["sec-fetch-site"] && request.headers["sec-fetch-site"] !== "same-origin")
-      ) {
-        throw new Error();
-      }
-      appHostname = app.hostname;
-    } catch {
-      return json(response, 403, { error: "same_origin_required" });
-    }
-    const token = /^Bearer ([a-z0-9_.-]{1,8192})$/i.exec(request.headers.authorization || "")?.[1];
+    const appHostname = sameOriginHostname(request);
+    if (!appHostname) return json(response, 403, { error: "same_origin_required" });
+    const token = sessionToken(request);
     if (!token) return json(response, 401, { error: "session_required" });
     if (active >= 40) return json(response, 429, { error: "plugin_relay_busy" });
     active++;

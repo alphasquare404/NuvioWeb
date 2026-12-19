@@ -106,12 +106,19 @@ const hostResolveEnabled = /^(1|true)$/i.test(
     process.env.MEDIA_URL_HOST_RESOLVE_ENABLED ?? deploymentEnv.MEDIA_URL_HOST_RESOLVE_ENABLED ?? ""
   ).trim()
 );
+const downloadRelayEnabled = /^(1|true)$/i.test(
+  String(
+    process.env.OFFLINE_DOWNLOAD_RELAY_ENABLED ?? deploymentEnv.OFFLINE_DOWNLOAD_RELAY_ENABLED ?? ""
+  ).trim()
+);
+const sessionBackend = {
+  supabaseUrl: process.env.NUVIO_SUPABASE_URL || deploymentEnv.NUVIO_SUPABASE_URL,
+  anonKey: process.env.NUVIO_SUPABASE_ANON_KEY || deploymentEnv.NUVIO_SUPABASE_ANON_KEY
+};
 const debridApiBridgeHandler = createDebridApiBridgeHandler({
   addonResolveEnabled: hostResolveEnabled,
-  pluginRelay: {
-    supabaseUrl: process.env.NUVIO_SUPABASE_URL || deploymentEnv.NUVIO_SUPABASE_URL,
-    anonKey: process.env.NUVIO_SUPABASE_ANON_KEY || deploymentEnv.NUVIO_SUPABASE_ANON_KEY
-  }
+  pluginRelay: sessionBackend,
+  downloadRelay: { ...sessionBackend, enabled: downloadRelayEnabled }
 });
 const externalReturnHandler = createExternalReturnHandler();
 // The third bridge, mounted like the other two. It was the only one missing,
@@ -482,6 +489,7 @@ const server = http.createServer(async (request, response) => {
         )
       };
       resolved.MEDIA_URL_HOST_RESOLVE_ENABLED = String(hostResolveEnabled);
+      resolved.OFFLINE_DOWNLOAD_RELAY_ENABLED = String(downloadRelayEnabled);
       resolved.PROBE_CLIENT_CONCURRENCY = String(
         normalizeClientProbeConcurrency(
           process.env.PROBE_CLIENT_CONCURRENCY ?? env.PROBE_CLIENT_CONCURRENCY

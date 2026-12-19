@@ -44,6 +44,26 @@ test("container runtime allowlist includes Premiumize but excludes Trakt server 
   assert.doesNotMatch(entrypoint, /write_value TRAKT_CLIENT_SECRET|write_value TRAKT_REDIRECT_URI/);
 });
 
+test("the offline download relay switch reaches both the browser and the bridge", async () => {
+  const read = (file) => readFile(new URL(`../${file}`, import.meta.url), "utf8");
+  const entrypoint = await read("docker/nginx-entrypoint.d/40-nuvio-env.sh");
+  const compose = await read("docker-compose.yml");
+
+  assert.equal(
+    normalizeEnvProperties({ OFFLINE_DOWNLOAD_RELAY_ENABLED: "true" })
+      .OFFLINE_DOWNLOAD_RELAY_ENABLED,
+    "true"
+  );
+  assert.equal(normalizeEnvProperties({}).OFFLINE_DOWNLOAD_RELAY_ENABLED, "");
+  assert.match(entrypoint, /write_value OFFLINE_DOWNLOAD_RELAY_ENABLED/);
+  // One switch, two services: the app offers the relay, the bridge answers it.
+  assert.equal(
+    compose.match(/OFFLINE_DOWNLOAD_RELAY_ENABLED: \$\{OFFLINE_DOWNLOAD_RELAY_ENABLED:-false\}/g)
+      ?.length,
+    2
+  );
+});
+
 test("Service Worker asks the network for runtime config before anything else", async () => {
   const serviceWorker = await readFile(new URL("../sw.js", import.meta.url), "utf8");
 

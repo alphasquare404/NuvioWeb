@@ -92,6 +92,7 @@ EOF
   write_value PROBE_MODE "$probe_mode"; printf ',\n'
   write_value PROBE_CLIENT_CONCURRENCY "$probe_client_concurrency"; printf ',\n'
   write_value MEDIA_URL_HOST_RESOLVE_ENABLED "${MEDIA_URL_HOST_RESOLVE_ENABLED:-false}"; printf ',\n'
+  write_value OFFLINE_DOWNLOAD_RELAY_ENABLED "${OFFLINE_DOWNLOAD_RELAY_ENABLED:-false}"; printf ',\n'
   write_value PROBE_ENDPOINT "$probe_endpoint"; printf ',\n'
   write_value REMUX_MODE "$remux_mode"; printf ',\n'
   write_value REMUX_CLIENT_CACHE_MAX_MIB "$remux_cache"; printf ',\n'

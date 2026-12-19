@@ -1,3 +1,4 @@
+import { createMediaDownloadHandler } from "./mediaDownload.mjs";
 import { createPluginFetchHandler } from "./pluginFetch.mjs";
 import { createServer } from "node:http";
 import { parseHttpsPlaybackUrl } from "./addonPlaybackPolicy.mjs";
@@ -445,16 +446,21 @@ export function createDebridApiBridgeHandler({
       .toLowerCase()
   ),
   pluginRelay,
+  downloadRelay,
   publicAddonRequest = requestPublicAddonHeaders,
   addonLookup,
   requestTimeoutMs = REQUEST_TIMEOUT_MS
 } = {}) {
   const pluginFetch = createPluginFetchHandler(pluginRelay);
+  const mediaDownload = createMediaDownloadHandler(downloadRelay);
   let addonResolvesInFlight = 0;
   return async function handleDebridApiBridge(request, response) {
     const url = new URL(request.url || "/", "http://bridge.local");
     if (url.pathname === "/api/debrid/plugin/fetch") {
       return pluginFetch(request, response);
+    }
+    if (url.pathname === "/api/debrid/media/download") {
+      return mediaDownload(request, response);
     }
     if (url.pathname === "/api/debrid/link/from-addon") {
       if (!addonResolveEnabled) return bridgeFailure(response, 404, "not_enabled");
