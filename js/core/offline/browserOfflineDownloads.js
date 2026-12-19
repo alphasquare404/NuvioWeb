@@ -23,6 +23,7 @@ import {
   getBrowserOfflineResumePlan,
   writeBrowserOfflineDownloadResponse
 } from "./browserOfflineDownloadResume.js";
+import { fetchOfflineMedia } from "./offlineDownloadRelay.js";
 
 export {
   createOfflineMediaId,
@@ -1122,7 +1123,9 @@ export async function startBrowserOfflineDownload(input = {}) {
       const fetchResponse = async (source, rangeOffset) => {
         const requestInit = createBrowserOfflineDownloadRequestInit(controller.signal, rangeOffset);
         const link = await clientMediaUrlResolver.resolve(source.url, { signal: controller.signal });
-        const response = await globalThis.fetch(link.ok ? link.url : source.url, requestInit);
+        const response = await fetchOfflineMedia(link.ok ? link.url : source.url, requestInit, {
+          offset: rangeOffset
+        });
         if ([401, 403, 410].includes(response.status)) clientMediaUrlResolver.invalidate(source.url);
         return {
           rangeHeaderPresent: Boolean(requestInit.headers?.Range),
