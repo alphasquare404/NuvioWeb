@@ -66,6 +66,9 @@ export class NuvioDialog {
     actionsClassName = "",
     content = null,
     onVerticalNavigate = null,
+    onKey = null,
+    onKeyUp = null,
+    initialFocusIndex = 0,
     suppressEnterUntilKeyUp = false
   }) {
     this.title = title;
@@ -80,9 +83,12 @@ export class NuvioDialog {
     this.actionsClassName = actionsClassName;
     this.content = content;
     this.onVerticalNavigate = onVerticalNavigate;
+    this.onKey = onKey;
+    this.onKeyUp = onKeyUp;
+    this.initialFocusIndex = Math.max(0, Number(initialFocusIndex) || 0);
     this.suppressEnterUntilKeyUp = Boolean(suppressEnterUntilKeyUp);
 
-    this._focusedIndex = 0;
+    this._focusedIndex = this.initialFocusIndex;
     this._destroyed = false;
     this._backdrop = null;
     this._panel = null;
@@ -198,7 +204,7 @@ export class NuvioDialog {
 
     // Dismiss on backdrop click (outside panel)
     backdrop.addEventListener("click", (e) => {
-      if (e.target === backdrop) this._dismiss();
+      if (e.target === backdrop) this._dismiss("ambient");
     });
 
     window.addEventListener("keydown", this._keyHandler, { capture: true });
@@ -206,7 +212,7 @@ export class NuvioDialog {
     this._scheduleFrame(() =>
       this._scheduleFrame(() => {
         if (this._destroyed) return;
-        if (this._buttonEls.length) this._focusIndex(0);
+        if (this._buttonEls.length) this._focusIndex(this.initialFocusIndex);
         else this._closeButton?.focus({ preventScroll: true });
       })
     );
@@ -336,6 +342,14 @@ export class NuvioDialog {
       return;
     }
 
+    // Rating dialog (and other custom-content dialogs) own their arrow/digit
+    // handling. Let them consume the event before the button focus walk.
+    if (typeof this.onKey === "function" && this.onKey(key, e) === true) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+
     if (key.isDown || key.isRight) {
       if (
         key.isDown &&
@@ -387,6 +401,11 @@ export class NuvioDialog {
   _onKeyUp(e) {
     if (this._destroyed) return;
     const key = this._eventKey(e);
+    if (typeof this.onKeyUp === "function" && this.onKeyUp(key, e) === true) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (key.isEnter || key.isSpace) {
       this._enterSuppressed = false;
       if (this.suppressEnterUntilKeyUp) {
@@ -396,9 +415,9 @@ export class NuvioDialog {
     }
   }
 
-  _dismiss() {
+  _dismiss(reason = "dismiss") {
     if (this._destroyed) return;
-    if (this.onDismiss) this.onDismiss();
+    if (this.onDismiss) this.onDismiss(reason);
     const activeElement = document.activeElement;
     const restoreFocus = activeElement === document.body || this._panel?.contains(activeElement);
     this.destroy();

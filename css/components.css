@@ -24281,3 +24281,433 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   text-transform: uppercase;
   pointer-events: none;
 }
+
+/* Personal ratings: hero chip, episode card button, rating panel and the touch
+   context-menu stars. */
+.detail-rating-item.detail-rating-rate {
+  appearance: none;
+  gap: 5px;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.86);
+  line-height: 1.3;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.detail-rating-item.detail-rating-rate:hover {
+  border-color: rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.detail-rating-rate .detail-rating-star {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  color: var(--secondary-color, #ffffff);
+}
+
+.detail-rating-rate.is-rated {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.detail-rating-rate.is-rated .detail-rating-star {
+  color: var(--secondary-color, #ffffff);
+}
+
+.detail-rating-rate:focus-visible {
+  outline: 2px solid var(--focus-color, #ffffff);
+  outline-offset: 3px;
+}
+
+.series-episode-rate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: center;
+  padding: 2px 9px 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.86);
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.series-episode-rate-btn:hover {
+  border-color: rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.series-episode-rate-btn .series-episode-rate-star {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  color: var(--secondary-color, #ffffff);
+}
+
+.series-episode-rate-btn.is-rated {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.series-episode-rate-btn.is-rated .series-episode-rate-star {
+  color: var(--secondary-color, #ffffff);
+}
+
+.series-episode-rate-btn:focus-visible {
+  outline: 2px solid var(--focus-color, #ffffff);
+  outline-offset: 2px;
+}
+
+/* Phones and tablets rate through the episode context menu instead. */
+@media (pointer: coarse) {
+  .series-episode-rate-btn {
+    display: none !important;
+  }
+}
+
+.rating-dialog-panel {
+  max-width: min(460px, calc(100vw - 32px)) !important;
+  gap: 0;
+  padding: 28px 28px 24px;
+  border-color: rgba(255, 255, 255, 0.18);
+  border-radius: 20px;
+  background: rgba(18, 18, 20, 0.46);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.26);
+  -webkit-backdrop-filter: blur(2px) saturate(150%);
+  backdrop-filter: blur(2px) saturate(150%);
+}
+
+.nuvio-dialog-backdrop:has(.rating-dialog-panel) {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.rating-dialog-panel .nuvio-dialog-title {
+  display: none;
+}
+
+.rating-dialog-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.rating-dialog-label {
+  color: rgba(255, 255, 255, 0.56);
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 500;
+}
+
+.rating-dialog-title {
+  display: -webkit-box;
+  margin-top: 6px;
+  padding: 0 8px;
+  overflow: hidden;
+  color: #ffffff;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.rating-dialog-subtitle {
+  max-width: 100%;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rating-score {
+  display: flex;
+  align-items: baseline;
+  margin-top: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rating-score-value {
+  color: #ffffff;
+  font-size: 56px;
+  font-weight: 700;
+  line-height: 1;
+  transition: color 200ms ease;
+}
+
+.rating-score.is-empty .rating-score-value {
+  color: rgba(255, 255, 255, 0.32);
+  font-weight: 300;
+}
+
+.rating-score-max {
+  padding: 0 0 0 4px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.rating-stars {
+  display: flex;
+  margin-top: 14px;
+  padding: 12px 16px;
+  border: 2px solid transparent;
+  border-radius: 16px;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease;
+}
+
+.rating-stars.focused {
+  border-color: var(--focus-color, #ffffff);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.rating-star {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  --rating-fill: 0%;
+}
+
+.rating-star + .rating-star {
+  margin-left: 8px;
+}
+
+.rating-star-empty,
+.rating-star-filled {
+  display: block;
+  width: 38px;
+  height: 38px;
+}
+
+.rating-star-empty {
+  color: rgba(255, 255, 255, 0.16);
+}
+
+.rating-star-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--rating-fill);
+  height: 100%;
+  overflow: hidden;
+  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rating-star-filled {
+  color: var(--secondary-color, #ffffff);
+}
+
+.rating-star.is-popping {
+  animation: ratingStarPop 260ms ease-out both;
+}
+
+@keyframes ratingStarPop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.rating-syncs {
+  max-width: 100%;
+  margin-top: 14px;
+  color: rgba(255, 255, 255, 0.46);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.rating-actions {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  margin-top: 20px;
+}
+
+.rating-dialog-panel .rating-actions .nuvio-dialog-button {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1.2;
+  text-align: center;
+  transform: none;
+}
+
+.rating-dialog-panel .rating-actions .rating-action-primary {
+  background: #ffffff;
+  color: #111111;
+  font-weight: 650;
+}
+
+.rating-dialog-panel .rating-actions .rating-action.focused,
+.rating-dialog-panel .rating-actions .rating-action:focus-visible {
+  background: #ffffff;
+  color: #111111;
+  transform: none;
+}
+
+.rating-dialog-panel .rating-actions .rating-action.is-disabled {
+  opacity: 0.4;
+}
+
+.detail-user-message {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(92vw, 420px);
+  min-height: 34px;
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(25, 25, 29, 0.94);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -6px);
+  transition:
+    opacity 150ms ease,
+    transform 180ms ease;
+}
+
+.detail-user-message.is-error {
+  border-color: rgba(255, 170, 170, 0.35);
+  color: #ffdada;
+}
+
+.detail-user-message.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Soft star points everywhere the rating UI draws a star. */
+.detail-rating-star path,
+.series-episode-rate-star path {
+  stroke: currentColor;
+  stroke-width: 1.6px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.rating-dialog-panel .rating-star {
+  cursor: pointer;
+}
+
+/* Mobile episode context menu rating block. */
+.rating-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 16px 10px;
+}
+
+.rating-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.rating-menu-title {
+  font-weight: 600;
+}
+
+.rating-menu-value {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.rating-menu .rating-stars {
+  align-self: flex-start;
+  width: fit-content;
+  margin-top: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+}
+
+.rating-menu .rating-stars:focus-visible {
+  outline: 2px solid var(--focus-color, #ffffff);
+  outline-offset: 4px;
+}
+
+.rating-menu .rating-star {
+  width: 34px;
+  height: 34px;
+  cursor: pointer;
+}
+
+.rating-menu .rating-star + .rating-star {
+  margin-left: 10px;
+}
+
+.rating-menu .rating-star-empty,
+.rating-menu .rating-star-filled {
+  width: 34px;
+  height: 34px;
+}
+
+.rating-menu .rating-stars.is-busy {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.rating-menu-status {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.rating-menu-status:empty {
+  display: none;
+}
+
+.rating-menu-status.is-error {
+  color: #ff8a8a;
+}

@@ -170,6 +170,48 @@ test("proxy forwards only allowlisted tracking paths with a bearer token", async
   );
 });
 
+test("proxy allows personal rating reads and mutations", async () => {
+  const calls = [];
+  await withBridge(
+    {
+      environment: { MDBLIST_CLIENT_ID: "server-client" },
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options });
+        return upstreamResponse({ ok: true });
+      }
+    },
+    async (baseUrl) => {
+      const read = await fetch(`${baseUrl}/api/mdblist/api/sync/ratings?limit=1000`, {
+        headers: { Authorization: "Bearer access-token" }
+      });
+      assert.equal(read.status, 200);
+      const save = await fetch(`${baseUrl}/api/mdblist/api/sync/ratings`, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer access-token",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ shows: [{ ids: { imdb: "tt1" }, rating: 8 }] })
+      });
+      assert.equal(save.status, 200);
+      const remove = await fetch(`${baseUrl}/api/mdblist/api/sync/ratings/remove`, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer access-token",
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ shows: [{ ids: { imdb: "tt1" } }] })
+      });
+      assert.equal(remove.status, 200);
+    }
+  );
+  assert.equal(calls[0].url, "https://api.mdblist.com/sync/ratings?limit=1000");
+  assert.equal(calls[1].url, "https://api.mdblist.com/sync/ratings");
+  assert.equal(calls[1].options.method, "POST");
+  assert.equal(calls[2].url, "https://api.mdblist.com/sync/ratings/remove");
+  assert.equal(calls[2].options.method, "POST");
+});
+
 test("proxy allows the watchlist read and membership mutations", async () => {
   const calls = [];
   await withBridge(

@@ -82,6 +82,14 @@ import { TRAKT_API_URL, TRAKT_CLIENT_ID, YOUTUBE_PROXY_URL } from "../../../conf
 import { I18n } from "../../../i18n/index.js";
 import { NuvioDialog } from "../../components/nuvioDialog.js";
 import {
+  formatRating,
+  openRatingDialog,
+  ratingProviderName
+} from "../../components/ratingDialog.js";
+import { createRatingStars } from "../../components/ratingStars.js";
+import { focusWithoutScroll } from "../../navigation/focusWithoutScroll.js";
+import { ratingMediaReference, TrackingRatings } from "../../../core/tracking/trackingRatings.js";
+import {
   normalizeSourceForDisplay,
   renderBrowserSourceCardContent
 } from "../../components/browserStreamSourceCard.js";
@@ -436,6 +444,12 @@ function resolvePlayableDetailType(itemType, meta = {}) {
   // types so the stream request uses the exact catalog type instead of movie.
   return rawType;
 }
+
+const RATING_STAR_PATH =
+  "M11.11 3.79Q12 2 12.89 3.79L14.41 6.88Q14.94 7.95 16.13 8.13L19.53 8.62Q21.51 8.91 20.08 10.31L17.61 12.71Q16.76 13.55 16.96 14.73L17.54 18.12Q17.88 20.09 16.11 19.16L13.06 17.56Q12 17 10.94 17.56L7.89 19.16Q6.12 20.09 6.46 18.12L7.04 14.73Q7.24 13.55 6.39 12.71L3.92 10.31Q2.49 8.91 4.47 8.62L7.87 8.13Q9.06 7.95 9.59 6.88Z";
+const RATING_STAR_OUTLINE_PATH =
+  "m22 9.24-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z";
+const RATING_MESSAGE_DURATION_MS = 2500;
 
 function resolveMetaImdbId(meta = {}, params = {}) {
   const candidates = [
@@ -1932,6 +1946,17 @@ export const MetaDetailsScreen = {
       this.pendingEpisodeNavigation.detailToken = this.detailLoadToken;
     }
     this.libraryMembershipRefreshToken = 0;
+    this.activeRatingDialog?.close?.();
+    this.activeRatingDialog = null;
+    this.unsubscribeRating?.();
+    this.unsubscribeRating = null;
+    clearTimeout(this.detailMessageTimer);
+    this.detailMessageTimer = null;
+    this.episodeHoldRating = null;
+    if (this.boundRatingActionHandler && this.container) {
+      this.container.removeEventListener("click", this.boundRatingActionHandler, true);
+      this.boundRatingActionHandler = null;
+    }
     this.unsubscribeLibrarySource?.();
     this.unsubscribeLibrarySource = null;
     this.offlineDownloadStatusRefreshToken = (this.offlineDownloadStatusRefreshToken || 0) + 1;
@@ -4655,7 +4680,7 @@ export const MetaDetailsScreen = {
         ? `<img src="${capTmdbImageSize(meta.logo, "heroLogo")}" class="series-detail-logo" alt="${escapeHtml(meta.name || "logo")}" decoding="async" fetchpriority="high" onerror="this.hidden=true;this.nextElementSibling.hidden=false" /><h1 class="series-detail-title" title="${escapeAttribute(meta.name || "Untitled")}" hidden>${escapeHtml(meta.name || "Untitled")}</h1>`
         : `<h1 class="series-detail-title" title="${escapeAttribute(meta.name || "Untitled")}">${escapeHtml(meta.name || "Untitled")}</h1>`;
     const externalRatings = this.holdDetailRatings
-      ? '<div class="detail-ratings-row detail-ratings-skeleton" aria-hidden="true"><span></span><span></span><span></span></div>'
+      ? `<div class="detail-ratings-row"><span class="detail-rating-skeleton-chip" aria-hidden="true"></span><span class="detail-rating-skeleton-chip" aria-hidden="true"></span><span class="detail-rating-skeleton-chip" aria-hidden="true"></span>${this.renderTitleRatingControl()}</div>`
       : this.renderExternalRatingsRow(meta);
     const trailerSource = this.trailerSource || resolveTrailerSource(meta);
     const hasTrailerCandidate = Boolean(trailerSource);
@@ -4839,6 +4864,7 @@ export const MetaDetailsScreen = {
   },
 
   renderExternalRatingsRow(meta = {}) {
+    const ratingControl = this.renderTitleRatingControl();
     const ratings = meta?.mdbListRatings || {};
     const items = [
       ["trakt", getAddonIconPath("trakt"), ratings.trakt],
@@ -4849,7 +4875,7 @@ export const MetaDetailsScreen = {
       ["audience", "assets/icons/mdblist_audience.png", ratings.audience],
       ["metacritic", "assets/icons/mdblist_metacritic.png", ratings.metacritic]
     ].filter(([, , value]) => value != null && String(value).trim() !== "");
-    if (!items.length) {
+    if (!items.length && !ratingControl) {
       return "";
     }
     return `
@@ -4864,8 +4890,306 @@ export const MetaDetailsScreen = {
         `
           )
           .join("")}
+        ${ratingControl}
       </div>
     `;
+  },
+
+  titleRatingMedia() {
+    return ratingMediaReference(
+      {
+        ...(this.meta || {}),
+        imdbId: resolveMetaImdbId(this.meta, this.params),
+        tmdbId: resolveMetaTmdbId(this.meta, this.params),
+        traktId: resolveMetaTraktId(this.meta, this.params)
+      },
+      this.params || {}
+    );
+  },
+
+  episodeRatingMedia(episode) {
+    return ratingMediaReference(
+      {
+        ...(this.meta || {}),
+        imdbId: resolveMetaImdbId(this.meta, this.params),
+        tmdbId: resolveMetaTmdbId(this.meta, this.params),
+        traktId: resolveMetaTraktId(this.meta, this.params)
+      },
+      this.params || {},
+      episode
+    );
+  },
+
+  ratingStarMarkup(rated, className) {
+    return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${
+      rated ? RATING_STAR_PATH : RATING_STAR_OUTLINE_PATH
+    }" fill="currentColor"/></svg>`;
+  },
+
+  renderTitleRatingControl() {
+    if (!this.meta) return "";
+    const state = TrackingRatings.current(this.titleRatingMedia());
+    if (!state.provider) return "";
+    const rated = state.rating != null;
+    const label = rated ? formatRating(state.rating) : t("rating_rate", {}, "Rate");
+    const ariaLabel = rated
+      ? `${t("rating_your_rating", {}, "Your rating")}, ${t(
+          "rating_value",
+          [label],
+          `${label} out of 10`
+        )}`
+      : t("rating_rate", {}, "Rate");
+    return `<button type="button" class="detail-rating-item detail-rating-rate focusable${
+      rated ? " is-rated" : ""
+    }" data-action="rateTitle" aria-label="${escapeAttribute(ariaLabel)}" title="${escapeAttribute(
+      ariaLabel
+    )}">${this.ratingStarMarkup(rated, "detail-rating-star")}<span>${escapeHtml(
+      label
+    )}</span></button>`;
+  },
+
+  renderEpisodeRateButton(episode) {
+    const media = this.episodeRatingMedia(episode);
+    const state = TrackingRatings.current(media);
+    if (!state.provider) return "";
+    const rated = state.rating != null;
+    const label = rated ? formatRating(state.rating) : t("rating_rate", {}, "Rate");
+    const ariaLabel = rated
+      ? `${t("rating_your_rating", {}, "Your rating")}, ${t(
+          "rating_value",
+          [label],
+          `${label} out of 10`
+        )}`
+      : t("rating_rate_episode", {}, "Rate episode");
+    return `<button type="button" class="series-episode-rate-btn focusable${
+      rated ? " is-rated" : ""
+    }" data-action="rateEpisode" data-video-id="${escapeAttribute(
+      episode.id || ""
+    )}" aria-label="${escapeAttribute(ariaLabel)}" title="${escapeAttribute(
+      ariaLabel
+    )}">${this.ratingStarMarkup(rated, "series-episode-rate-star")}<span>${escapeHtml(
+      label
+    )}</span></button>`;
+  },
+
+  ratingResultMessage(result) {
+    const failures = Array.isArray(result?.failures) ? result.failures : [];
+    const failedNames = failures
+      .map((provider) => ratingProviderName(provider))
+      .filter(Boolean)
+      .join(", ");
+    if (!result?.saved) {
+      const names =
+        failedNames ||
+        ratingProviderName(result?.provider) ||
+        t("rating_provider_unknown", {}, "the selected tracker");
+      return t("rating_failed", [names], `Could not update your rating on ${names}`);
+    }
+    const base = result.removed
+      ? t("rating_removed", {}, "Rating removed")
+      : t("rating_saved", {}, "Rating saved");
+    return failedNames
+      ? `${base} · ${t(
+          "rating_failed",
+          [failedNames],
+          `Could not update your rating on ${failedNames}`
+        )}`
+      : base;
+  },
+
+  showRatingResult(result) {
+    this.showDetailMessage(
+      this.ratingResultMessage(result),
+      !result?.saved || (Array.isArray(result?.failures) && result.failures.length > 0)
+    );
+  },
+
+  showDetailMessage(message, isError = false) {
+    if (!this.container) return;
+    const text = String(message || "");
+    if (!text) return;
+    let node = this.container.querySelector(".detail-user-message");
+    if (!node) {
+      node = document.createElement("div");
+      node.className = "detail-user-message";
+      node.setAttribute("role", "status");
+      this.container.appendChild(node);
+    }
+    node.textContent = text;
+    node.classList.toggle("is-error", Boolean(isError));
+    node.classList.add("visible");
+    clearTimeout(this.detailMessageTimer);
+    this.detailMessageTimer = setTimeout(
+      () => node.classList.remove("visible"),
+      RATING_MESSAGE_DURATION_MS
+    );
+  },
+
+  restoreRatingFocus(selector, fallbackSelector = "") {
+    const target =
+      (selector && this.container?.querySelector(selector)) ||
+      (fallbackSelector && this.container?.querySelector(fallbackSelector));
+    if (target) {
+      focusWithoutScroll(target);
+      return true;
+    }
+    return false;
+  },
+
+  bindRatingSubscription() {
+    this.refreshRatingSource();
+    if (this.ratingUnsubscribe) return;
+    this.ratingUnsubscribe = TrackingRatings.subscribe(() => this.syncRatingControls());
+  },
+
+  refreshRatingSource() {
+    if (!this.meta || !TrackingRatings.source()) return;
+    const token = this.detailLoadToken ?? 0;
+    if (this.ratingSourceRefreshToken === token) return;
+    this.ratingSourceRefreshToken = token;
+    void TrackingRatings.refreshSource().then(() => {
+      if (token === (this.detailLoadToken ?? 0)) {
+        this.syncRatingControls();
+      }
+    });
+  },
+
+  syncRatingControls() {
+    if (!this.container || !this.meta) return;
+    const overlayActive = Boolean(
+      this.activeRatingDialog?.isOpen ||
+      globalThis.document?.body?.classList?.contains("nuvio-modal-open")
+    );
+    const replace = (node, markup) => {
+      if (!node || !markup) return null;
+      const holder = document.createElement("div");
+      holder.innerHTML = markup.trim();
+      const next = holder.firstElementChild;
+      if (!next) return null;
+      const wasFocused = node.classList.contains("focused") || document.activeElement === node;
+      if (wasFocused) next.classList.add("focused");
+      node.replaceWith(next);
+      if (wasFocused && !overlayActive) focusWithoutScroll(next);
+      return next;
+    };
+    const title = this.container.querySelector('[data-action="rateTitle"]');
+    const titleMarkup = this.renderTitleRatingControl();
+    if (title && titleMarkup) {
+      replace(title, titleMarkup);
+    } else if (title && !titleMarkup) {
+      title.remove();
+    } else if (!title && titleMarkup) {
+      const row = this.container.querySelector(".detail-ratings-row:not(.detail-ratings-skeleton)");
+      if (row) row.insertAdjacentHTML("afterbegin", titleMarkup);
+    }
+    for (const button of Array.from(
+      this.container.querySelectorAll('[data-action="rateEpisode"]')
+    )) {
+      const episode = this.getEpisodeByVideoId(button.dataset.videoId || "");
+      if (!episode) continue;
+      const markup = this.renderEpisodeRateButton(episode);
+      if (markup) replace(button, markup);
+      else button.remove();
+    }
+    if (this.episodeHoldRating) {
+      const state = TrackingRatings.current(this.episodeHoldRating.media);
+      if (state.provider) this.episodeHoldRating.control.setValue(state.rating ?? 0);
+    }
+  },
+
+  async saveEpisodeRatingFromMenu(media, rating, control) {
+    if (!control) return;
+    control.setBusy(true);
+    control.setStatus("");
+    let result = null;
+    try {
+      result = await TrackingRatings.rate(media, rating);
+    } catch (error) {
+      console.warn("Episode rating update failed", error);
+    }
+    if (this.episodeHoldRating?.control !== control) return;
+    control.setBusy(false);
+    if (result?.saved) control.setValue(rating == null ? 0 : rating);
+    const safeResult = result || {
+      saved: false,
+      provider: TrackingRatings.source(),
+      removed: rating == null,
+      failures: []
+    };
+    control.setStatus(
+      this.ratingResultMessage(safeResult),
+      !safeResult.saved || (safeResult.failures || []).length > 0
+    );
+  },
+
+  openTitleRatingDialog() {
+    if (!this.meta) return false;
+    const media = this.titleRatingMedia();
+    const state = TrackingRatings.current(media);
+    if (!state.provider) return false;
+    const focusSelector = '.detail-ratings-row [data-action="rateTitle"]';
+    const fallbackSelector = '[data-action="rateTitle"]';
+    const token = this.detailLoadToken;
+    this.activeRatingDialog?.close?.();
+    const handle = openRatingDialog({
+      media,
+      title: this.meta?.name || this.params?.fallbackTitle || "",
+      state,
+      onBack: () => {
+        if (this.activeRatingDialog === handle) this.activeRatingDialog = null;
+        if (token === this.detailLoadToken) {
+          this.restoreRatingFocus(focusSelector, fallbackSelector);
+        }
+      },
+      onFinished: (result) => {
+        if (this.activeRatingDialog === handle) this.activeRatingDialog = null;
+        if (token !== this.detailLoadToken) return;
+        this.syncRatingControls();
+        this.restoreRatingFocus(focusSelector, fallbackSelector);
+        this.showRatingResult(result);
+      }
+    });
+    this.activeRatingDialog = handle;
+    return true;
+  },
+
+  openEpisodeRatingDialog(episode) {
+    if (!episode) return false;
+    const media = this.episodeRatingMedia(episode);
+    const state = TrackingRatings.current(media);
+    if (!state.provider) return false;
+    const episodeKey = `${Number(episode.season || 0)}:${Number(episode.episode || 0)}`;
+    const focusSelector = `.series-episode-card[data-video-id="${escapeSelectorValue(
+      episode.id || ""
+    )}"] [data-action="rateEpisode"]`;
+    const fallbackSelector = `.series-episode-card[data-video-id="${escapeSelectorValue(
+      episode.id || ""
+    )}"]`;
+    const token = this.detailLoadToken;
+    this.activeRatingDialog?.close?.();
+    const handle = openRatingDialog({
+      media,
+      title: this.meta?.name || this.params?.fallbackTitle || "",
+      subtitle: [`S${episodeKey.replace(":", "E")}`, episode.title || ""]
+        .filter(Boolean)
+        .join(" - "),
+      state,
+      onBack: () => {
+        if (this.activeRatingDialog === handle) this.activeRatingDialog = null;
+        if (token === this.detailLoadToken) {
+          this.restoreRatingFocus(focusSelector, fallbackSelector);
+        }
+      },
+      onFinished: (result) => {
+        if (this.activeRatingDialog === handle) this.activeRatingDialog = null;
+        if (token !== this.detailLoadToken) return;
+        this.syncRatingControls();
+        this.restoreRatingFocus(focusSelector, fallbackSelector);
+        this.showRatingResult(result);
+      }
+    });
+    this.activeRatingDialog = handle;
+    return true;
   },
 
   renderCompanySections(meta = {}) {
@@ -6585,6 +6909,7 @@ export const MetaDetailsScreen = {
       rating != null
         ? `<span class="series-episode-rating-inline">${renderImdbBadge(String(Number(rating).toFixed(1)))}</span>`
         : "",
+      this.renderEpisodeRateButton(episode),
       dateLabel ? `<span class="series-episode-date">${escapeHtml(dateLabel)}</span>` : ""
     ]
       .filter(Boolean)
@@ -7205,7 +7530,9 @@ export const MetaDetailsScreen = {
       icon: this.getEpisodeHoldMenuIcon(option.action),
       index
     }));
+    this.episodeHoldRating = null;
     const run = (action) => {
+      this.episodeHoldRating = null;
       this.episodeHoldMenu = {
         ...(this.episodeHoldMenu || {}),
         optionIndex: Number(action.index || 0)
@@ -7215,8 +7542,24 @@ export const MetaDetailsScreen = {
     const onDismiss = () => {
       this.detailHoldDialog = null;
       this.episodeHoldMenu = null;
+      this.episodeHoldRating = null;
       this.focusDetailDescriptor(focusRestore);
     };
+
+    let ratingLeading = null;
+    if (invocation?.type === "touch") {
+      const ratingMedia = this.episodeRatingMedia(episode);
+      const ratingState = TrackingRatings.current(ratingMedia);
+      if (ratingState.provider) {
+        let control = null;
+        control = createRatingStars({
+          value: ratingState.rating ?? 0,
+          onSelect: (value) => this.saveEpisodeRatingFromMenu(ratingMedia, value, control)
+        });
+        this.episodeHoldRating = { media: ratingMedia, control, videoId: episode.id };
+        ratingLeading = control.element;
+      }
+    }
 
     // The same two presentations Home gives its own card menu: a sheet under a
     // thumb, a compact menu beside a pointer. This used to be a full-width
@@ -7240,6 +7583,7 @@ export const MetaDetailsScreen = {
               poster: episode.thumbnail || episode.still || "",
               artShape: "landscape"
             },
+            leading: ratingLeading,
             items: actions,
             onSelect: run,
             onDismiss
@@ -8545,6 +8889,7 @@ export const MetaDetailsScreen = {
     }
     const focusRestore = this.getEpisodeFocusDescriptor(this.episodeHoldMenu.videoId);
     this.episodeHoldMenu = null;
+    this.episodeHoldRating = null;
     this.destroyDetailHoldDialog();
     if (restoreFocus) {
       this.focusDetailDescriptor(focusRestore);
@@ -9704,6 +10049,7 @@ export const MetaDetailsScreen = {
       return;
     }
     this.bindDetailHeading();
+    this.bindRatingSubscription();
     if (Platform.isBrowser()) {
       this.container?.querySelectorAll("[data-detail-back]").forEach((backButton) => {
         backButton.onclick = () => this.handleDetailBack();
@@ -9779,6 +10125,29 @@ export const MetaDetailsScreen = {
           );
         };
         this.container.addEventListener("click", this.boundEpisodeWatchActionHandler, true);
+      }
+      if (!this.boundRatingActionHandler) {
+        this.boundRatingActionHandler = (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          if (!target || !this.container?.contains(target)) return;
+          const rateEpisode = target.closest("[data-action='rateEpisode']");
+          if (rateEpisode) {
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation?.();
+            const episode = this.getEpisodeByVideoId(rateEpisode.dataset.videoId || "");
+            if (episode) void this.openEpisodeRatingDialog(episode);
+            return;
+          }
+          const rateTitle = target.closest("[data-action='rateTitle']");
+          if (rateTitle) {
+            event.preventDefault();
+            event.stopPropagation();
+            event.stopImmediatePropagation?.();
+            void this.openTitleRatingDialog();
+          }
+        };
+        this.container.addEventListener("click", this.boundRatingActionHandler, true);
       }
       this.browserCardTouchIntentCleanup?.();
       this.browserCardTouchIntentCleanup = bindBrowserCardTouchIntent(this.container, {

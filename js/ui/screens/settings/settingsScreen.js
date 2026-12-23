@@ -173,6 +173,7 @@ import {
   TraktSettingsStore,
   WatchProgressSource
 } from "../../../data/local/traktSettingsStore.js";
+import { TrackingRatings } from "../../../core/tracking/trackingRatings.js";
 import {
   activateLegacySidebarAction,
   bindRootSidebarEvents,
@@ -1366,6 +1367,29 @@ function labelForTraktWatchProgressSource(source) {
     ),
     t("trakt_watch_progress_source_trakt", {}, "Trakt")
   );
+}
+
+function ratingSourceLabel(source) {
+  if (source === "trakt") return t("trakt_name", {}, "Trakt");
+  if (source === "simkl") return t("simkl_name", {}, "Simkl");
+  if (source === "mdblist") return t("mdblist_name", {}, "MDBList");
+  return t("trakt_setting_off", {}, "Off");
+}
+
+function ratingSourceDescription(source) {
+  if (source === "trakt")
+    return t("tracking_ratings_trakt_description", {}, "Rate movies, shows and episodes.");
+  if (source === "simkl") {
+    return t(
+      "tracking_ratings_simkl_description",
+      {},
+      "Rate movies and shows. Rating a title that is not in your Simkl lists adds it to them."
+    );
+  }
+  if (source === "mdblist") {
+    return t("tracking_ratings_mdblist_description", {}, "Rate movies, shows and episodes.");
+  }
+  return t("tracking_ratings_off_description", {}, "Hide the rating controls.");
 }
 
 function labelForTraktLibrarySource(mode) {
@@ -10659,6 +10683,7 @@ export const SettingsScreen = {
       ...(simklConnected ? [{ id: WatchProgressSource.SIMKL, label: "Simkl" }] : []),
       ...(mdbListConnected ? [{ id: WatchProgressSource.MDBLIST, label: "MDBList" }] : [])
     ];
+    const ratingSources = TrackingRatings.availableSources();
 
     this.actionMap.set("tracking:desktop:trakt", () => this.toggleDesktopTrackingSection("trakt"));
     this.actionMap.set("tracking:desktop:simkl", () => this.toggleDesktopTrackingSection("simkl"));
@@ -10830,6 +10855,33 @@ export const SettingsScreen = {
         onSelect: (option) => TraktSettingsStore.setWatchProgressSource(option.id)
       });
     });
+    this.actionMap.set("tracking:desktop:ratings", () => {
+      if (!ratingSources.length) return;
+      this.openOptionDialog({
+        title: t("tracking_ratings_title", {}, "Ratings"),
+        message: t(
+          "tracking_ratings_dialog_subtitle",
+          {},
+          "Pick the service ratings are read from. Saving a rating writes it to every connected tracker."
+        ),
+        options: [
+          {
+            id: "off",
+            label: t("trakt_setting_off", {}, "Off"),
+            secondary: ratingSourceDescription(null)
+          },
+          ...ratingSources.map((source) => ({
+            id: source,
+            label: ratingSourceLabel(source),
+            secondary: ratingSourceDescription(source)
+          }))
+        ],
+        selectedId: TrackingRatings.source() || "off",
+        returnFocusKey: "tracking:desktop:ratings",
+        optionRenderer: "single-choice",
+        onSelect: (option) => TrackingRatings.setSource(option.id === "off" ? null : option.id)
+      });
+    });
     this.actionMap.set("tracking:desktop:cw", () => {
       this.openOptionDialog({
         title: "Continue Watching window",
@@ -10949,6 +11001,20 @@ export const SettingsScreen = {
     const behaviorBody = `
       ${this.renderActionRow({ focusKey: "tracking:desktop:library", title: "Library source", subtitle: "Choose the service Nuvio reads for your Library.", value: librarySources.find((item) => item.id === settings.librarySourceMode)?.label || "Nuvio" })}
       ${this.renderActionRow({ focusKey: "tracking:desktop:progress", title: "Watch progress source", subtitle: "Choose the service Nuvio reads for resume and Continue Watching.", value: progressSources.find((item) => item.id === settings.watchProgressSource)?.label || "Nuvio Sync" })}
+      ${
+        ratingSources.length
+          ? this.renderActionRow({
+              focusKey: "tracking:desktop:ratings",
+              title: t("tracking_ratings_title", {}, "Ratings"),
+              subtitle: t(
+                "tracking_ratings_subtitle",
+                {},
+                "Pick the service ratings are read from; saving writes to every connected tracker."
+              ),
+              value: ratingSourceLabel(TrackingRatings.source())
+            })
+          : ""
+      }
       ${traktConnected ? this.renderActionRow({ focusKey: "tracking:desktop:cw", title: "Continue Watching window", subtitle: "Trakt history considered for Continue Watching.", value: settings.continueWatchingDaysCap === 0 ? "All history" : `${settings.continueWatchingDaysCap} days` }) : ""}
       ${traktConnected ? this.renderToggleRow({ focusKey: "tracking:desktop:comments", title: "Trakt comments", subtitle: "Show Trakt reviews on metadata pages.", checked: Boolean(settings.showMetaComments) }) : ""}
       ${traktConnected ? this.renderActionRow({ focusKey: "tracking:desktop:related", title: "More Like This source", subtitle: "Choose related titles from Trakt or TMDB.", value: settings.moreLikeThisSource === MoreLikeThisSourcePreference.TMDB ? "TMDB" : "Trakt" }) : ""}

@@ -7,6 +7,17 @@ export const WatchProgressSource = {
   NUVIO_SYNC: "nuvio_sync"
 };
 
+// The service whose personal ratings are read and shown. Saving/removing a
+// rating still fans out to every connected tracker; this only picks the view.
+export const RATING_SOURCES = ["trakt", "simkl", "mdblist"];
+
+export function normalizeRatingSource(value) {
+  const normalized = String(value || "")
+    .trim()
+    .toLowerCase();
+  return RATING_SOURCES.includes(normalized) ? normalized : null;
+}
+
 export const TraktLibrarySourceMode = {
   TRAKT: "trakt",
   SIMKL: "simkl",
@@ -99,7 +110,8 @@ function normalize(settings = {}) {
     watchProgressSource: normalizeWatchProgressSource(settings.watchProgressSource),
     librarySourceMode: normalizeLibrarySourceMode(settings.librarySourceMode),
     simklAnimeIdPreference: normalizeSimklAnimeIdPreference(settings.simklAnimeIdPreference),
-    moreLikeThisSource: normalizeMoreLikeThisSource(settings.moreLikeThisSource)
+    moreLikeThisSource: normalizeMoreLikeThisSource(settings.moreLikeThisSource),
+    ratingSource: normalizeRatingSource(settings.ratingSource)
   };
 }
 
@@ -167,5 +179,9 @@ export const TraktSettingsStore = {
 
   setMoreLikeThisSource(source) {
     return this.set({ moreLikeThisSource: normalizeMoreLikeThisSource(source) });
+  },
+
+  setRatingSource(source) {
+    return this.set({ ratingSource: normalizeRatingSource(source) });
   }
 };

@@ -77,6 +77,7 @@ export function openTouchActionSheet({
   header = null,
   items = [],
   content = null,
+  leading = null,
   onSelect = () => {},
   onDismiss = () => {}
 } = {}) {
@@ -151,6 +152,10 @@ export function openTouchActionSheet({
     }
     headerNode.append(text);
     sheet.append(headerNode);
+  }
+
+  if (leading?.nodeType) {
+    sheet.append(leading);
   }
 
   if (content) {

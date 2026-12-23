@@ -3542,4 +3542,23 @@
   <string name="stream_group_media_server">Media server</string>
   <string name="stream_group_source">Source</string>
   <string name="stream_last_used">Last used</string>
+  <string name="mdblist_name">MDBList</string>
+  <string name="rating_rate">Rate</string>
+  <string name="rating_your_rating">Your rating</string>
+  <string name="rating_rate_episode">Rate episode</string>
+  <string name="rating_rated">Rated %1$s/10</string>
+  <string name="rating_value">%1$s out of 10</string>
+  <string name="rating_syncs_to">Shown from %1$s · saved to all connected trackers</string>
+  <string name="rating_saved">Rating saved</string>
+  <string name="rating_removed">Rating removed</string>
+  <string name="rating_failed">Could not update your rating on %1$s</string>
+  <string name="rating_remove">Remove</string>
+  <string name="rating_provider_unknown">the selected tracker</string>
+  <string name="tracking_ratings_title">Ratings</string>
+  <string name="tracking_ratings_subtitle">Pick the service ratings are read from; saving writes to every connected tracker.</string>
+  <string name="tracking_ratings_dialog_subtitle">Pick the service ratings are read from. Saving a rating writes it to every connected tracker.</string>
+  <string name="tracking_ratings_off_description">Hide the rating controls.</string>
+  <string name="tracking_ratings_trakt_description">Rate movies, shows and episodes.</string>
+  <string name="tracking_ratings_simkl_description">Rate movies and shows. Rating a title that is not in your Simkl lists adds it to them.</string>
+  <string name="tracking_ratings_mdblist_description">Rate movies, shows and episodes.</string>
 </resources>

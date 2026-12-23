@@ -2711,4 +2711,23 @@
     <string name="autoplay_strategy_first_ready">Pilih yang tersedia dulu</string>
     <string name="settings_adaptive_streaming_player_title">Gunakan pemutar streaming untuk HLS &amp; DASH</string>
     <string name="settings_adaptive_streaming_player_sub">Gunakan pemutar bawaan browser, hls.js, atau dash.js. Matikan agar HLS dan DASH mengikuti mode pemutaran.</string>
+  <string name="mdblist_name">MDBList</string>
+  <string name="rating_rate">Beri rating</string>
+  <string name="rating_your_rating">Rating Anda</string>
+  <string name="rating_rate_episode">Beri rating episode</string>
+  <string name="rating_rated">Dinilai %1$s/10</string>
+  <string name="rating_value">%1$s dari 10</string>
+  <string name="rating_syncs_to">Ditampilkan dari %1$s · disimpan ke semua tracker terhubung</string>
+  <string name="rating_saved">Rating disimpan</string>
+  <string name="rating_removed">Rating dihapus</string>
+  <string name="rating_failed">Tidak dapat memperbarui rating di %1$s</string>
+  <string name="rating_remove">Hapus</string>
+  <string name="rating_provider_unknown">tracker terpilih</string>
+  <string name="tracking_ratings_title">Rating</string>
+  <string name="tracking_ratings_subtitle">Pilih layanan sumber rating; simpan ditulis ke semua tracker terhubung.</string>
+  <string name="tracking_ratings_dialog_subtitle">Pilih layanan sumber rating. Menyimpan rating akan mengirimnya ke semua tracker yang terhubung.</string>
+  <string name="tracking_ratings_off_description">Sembunyikan kontrol rating.</string>
+  <string name="tracking_ratings_trakt_description">Beri rating film, serial, dan episode.</string>
+  <string name="tracking_ratings_simkl_description">Beri rating film dan serial. Rating judul yang belum ada di daftar Simkl akan menambahkannya.</string>
+  <string name="tracking_ratings_mdblist_description">Beri rating film, serial, dan episode.</string>
 </resources>

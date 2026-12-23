@@ -90,8 +90,9 @@ const PROXY_RULES = [
   { method: "GET", pattern: /^\/lists\/user$/ },
   { method: "GET", pattern: /^\/lists\/\d+\/items$/ },
   { method: "POST", pattern: /^\/lists\/\d+\/items\/(?:add|remove)$/ },
-  { method: "GET", pattern: /^\/sync\/(?:last_activities|playback|watched|journal)$/ },
+  { method: "GET", pattern: /^\/sync\/(?:last_activities|playback|watched|journal|ratings)$/ },
   { method: "POST", pattern: /^\/sync\/watched(?:\/remove)?$/ },
+  { method: "POST", pattern: /^\/sync\/ratings(?:\/remove)?$/ },
   { method: "POST", pattern: /^\/scrobble\/(?:start|pause|stop|clear)$/ }
 ];
 
