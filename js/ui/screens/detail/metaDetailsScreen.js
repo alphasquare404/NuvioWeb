@@ -54,6 +54,7 @@ import { detailArtworkKey, resolveDetailPortraitBackdrop } from "./detailPortrai
 import { LayoutPreferences } from "../../../data/local/layoutPreferences.js";
 import { imdbEpisodeRatingsRepository } from "../../../data/repository/imdbEpisodeRatingsRepository.js";
 import { normalizeEpisodeImdbRating, parseEpisodeRuntimeMinutes } from "./episodeCardMetadata.js";
+import { isUnreleased } from "../../../core/util/releaseInfoUtils.js";
 import { mdbListRepository } from "../../../data/repository/mdbListRepository.js";
 import {
   getEffectiveTmdbApiKey,
@@ -6890,7 +6891,13 @@ export const MetaDetailsScreen = {
     const shouldBlur = Boolean(LayoutPreferences.get().blurUnwatchedEpisodes) && !isWatched;
     const rating = resolveEpisodeImdbRating(episode, this.seriesRatingsBySeason);
     const dateLabel = formatEpisodeCardDate(episode.released || "");
-    const isUnavailable = episode.available === false;
+    const isUnavailable =
+      episode.available === false || isUnreleased({ released: episode.released });
+    // Android/desktop episode cards fall back to the series artwork when the
+    // add-on has no episode still of its own.
+    const episodeThumbnail = String(
+      episode.thumbnail || this.meta?.background || this.meta?.poster || ""
+    ).trim();
     const offlineEpisodeMediaId = createOfflineMediaId({
       contentType: "episode",
       seriesId: this.getOfflineSeriesId(),
@@ -6921,7 +6928,7 @@ export const MetaDetailsScreen = {
             data-offline-download-id="${escapeAttribute(episode.offlineDownloadId || "")}"
             data-episode-index="${absoluteIndex}">
         <div class="series-episode-thumb">
-          <div class="series-episode-image${shouldBlur ? " is-blurred" : ""}"${episode.thumbnail ? ` data-thumb="${escapeHtml(episode.thumbnail)}"` : ""}></div>
+          <div class="series-episode-image${shouldBlur ? " is-blurred" : ""}"${episodeThumbnail ? ` data-thumb="${escapeHtml(episodeThumbnail)}"` : ""}></div>
           <div class="series-episode-overlay"></div>
           ${
             Platform.isBrowser()
