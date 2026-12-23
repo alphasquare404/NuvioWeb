@@ -411,7 +411,8 @@
     <string name="account_signin_password_placeholder">Enter your password</string>
     <string name="account_signin_divider">or</string>
     <string name="account_signin_qr_action">Sign in with QR</string>
-    <string name="account_signin_guest_action">Continue without account</string>
+    <string name="account_signin_remember">Remember me</string>
+  <string name="account_signin_guest_action">Continue without account</string>
     <string name="detail_season_picker_title">Season</string>
     <string name="detail_finding_stream">Finding a stream…</string>
     <string name="library_offline_title">You’re offline</string>

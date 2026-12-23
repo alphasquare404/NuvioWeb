@@ -1415,6 +1415,77 @@ html[data-device="desktop"][data-layout="desktop"]
   font-weight: 600;
 }
 
+.desktop-browser #account .desktop-auth-remember {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  justify-self: end;
+  gap: 10px;
+  box-sizing: border-box;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desktop-browser #account .desktop-auth-remember:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 4px;
+  border-radius: 10px;
+}
+
+.desktop-browser #account .desktop-auth-remember:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.desktop-browser #account .desktop-auth-remember-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.desktop-browser #account .desktop-auth-switch {
+  position: relative;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 26px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.desktop-browser #account .desktop-auth-switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition:
+    transform 160ms ease,
+    background-color 160ms ease;
+}
+
+.desktop-browser #account .desktop-auth-remember.is-on .desktop-auth-switch {
+  border-color: #fff;
+  background: #fff;
+}
+
+.desktop-browser #account .desktop-auth-remember.is-on .desktop-auth-switch-thumb {
+  transform: translateX(20px);
+  background: #111;
+}
+
 .desktop-browser #account .desktop-auth-input,
 .desktop-browser #account .desktop-auth-submit {
   box-sizing: border-box;

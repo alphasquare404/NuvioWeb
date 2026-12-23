@@ -3,6 +3,7 @@ import { QrLoginService } from "../../../core/auth/qrLoginService.js";
 import { LocalStore } from "../../../core/storage/localStore.js";
 import { ScreenUtils } from "../../navigation/screen.js";
 import { AuthManager } from "../../../core/auth/authManager.js";
+import { isRememberMeEnabled } from "../../../core/auth/rememberMePreference.js";
 import { I18n } from "../../../i18n/index.js";
 import { Platform } from "../../../platform/index.js";
 import { renderBackButtonIcon } from "../../components/backButtonIcon.js";
@@ -37,6 +38,7 @@ export const AuthQrSignInScreen = {
     this.isStartingQr = false;
     this.isLeaving = false;
     this.isDesktopBrowser = Platform.isBrowser();
+    this.rememberMe = isRememberMeEnabled();
     ScreenUtils.show(this.container);
 
     this.container.innerHTML = `
@@ -195,7 +197,9 @@ export const AuthQrSignInScreen = {
           clearInterval(pollInterval);
           pollInterval = null;
 
-          const exchange = await QrLoginService.exchange(code, deviceNonce);
+          const exchange = await QrLoginService.exchange(code, deviceNonce, {
+            rememberMe: this.rememberMe !== false
+          });
           if (sessionId !== activeQrSessionId) {
             return;
           }

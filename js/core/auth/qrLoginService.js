@@ -456,7 +456,7 @@ export const QrLoginService = {
     }
   },
 
-  async exchange(code, deviceNonce) {
+  async exchange(code, deviceNonce, options = {}) {
     lastError = null;
     try {
       if (!hasQrAuthConfig()) {
@@ -496,6 +496,7 @@ export const QrLoginService = {
       SessionStore.accessToken = tokens.accessToken;
       SessionStore.refreshToken = tokens.refreshToken;
       SessionStore.isAnonymousSession = false;
+      AuthManager.applySessionLifetime?.(options?.rememberMe !== false);
       AuthManager.setState(AuthState.AUTHENTICATED);
       return result;
     } catch (error) {

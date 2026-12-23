@@ -3,6 +3,7 @@ import { clearAccountLocalData, resetAccountRuntimeState } from "./accountLocalD
 import { SessionStore } from "../storage/sessionStore.js";
 import { SUPABASE_ANON_KEY } from "../../config.js";
 import { fetchSupabaseAuth } from "./supabaseAuthFetch.js";
+import { REMEMBER_ME_OFF_SESSION_MS } from "./rememberMePreference.js";
 
 const ACCOUNT_OWNER_MARKER_KEY = "nuvioAccountOwnerMarker";
 
@@ -61,7 +62,9 @@ function getStoredAccountOwnerMarker() {
 }
 
 function createOwnerResponseError(response, message) {
-  const error = new Error(message || `Unable to resolve sync owner (${response?.status || "unknown"})`);
+  const error = new Error(
+    message || `Unable to resolve sync owner (${response?.status || "unknown"})`
+  );
   error.status = Number(response?.status || 0) || null;
   return error;
 }
@@ -75,6 +78,8 @@ class AuthManagerClass {
     this.refreshPromise = null;
     this.lastRefreshFailureKind = null;
     this.sessionGeneration = 0;
+    this.sessionExpiryTimer = null;
+    this.sessionExpiryWatcherInstalled = false;
   }
 
   // ------------------------------------
@@ -109,6 +114,11 @@ class AuthManagerClass {
       return;
     }
 
+    if (this.isSessionExpired()) {
+      await this.signOut();
+      return;
+    }
+
     const refreshed = await this.refreshSessionIfNeeded();
     if (!refreshed) {
       // Signing out here stops every cloud pull and push for the rest of the
@@ -140,10 +150,63 @@ class AuthManagerClass {
     return isJwtExpired(SessionStore.accessToken, leewaySeconds);
   }
 
+  isSessionExpired(nowMs = Date.now()) {
+    const expiresAt = SessionStore.sessionExpiresAt;
+    return Boolean(expiresAt) && Number(expiresAt) <= Number(nowMs);
+  }
+
+  applySessionLifetime(rememberMe = true) {
+    SessionStore.sessionExpiresAt =
+      rememberMe === false ? Date.now() + REMEMBER_ME_OFF_SESSION_MS : null;
+    this.scheduleSessionExpiry();
+  }
+
+  scheduleSessionExpiry() {
+    if (this.sessionExpiryTimer) {
+      clearTimeout(this.sessionExpiryTimer);
+      this.sessionExpiryTimer = null;
+    }
+    this.watchSessionExpiry();
+    const expiresAt = SessionStore.sessionExpiresAt;
+    if (!expiresAt) {
+      return;
+    }
+    const remaining = Number(expiresAt) - Date.now();
+    if (remaining <= 0) {
+      void this.signOut();
+      return;
+    }
+    this.sessionExpiryTimer = setTimeout(() => {
+      this.sessionExpiryTimer = null;
+      if (!this.isSessionExpired()) {
+        this.scheduleSessionExpiry();
+        return;
+      }
+      void this.signOut();
+    }, remaining);
+    this.sessionExpiryTimer?.unref?.();
+  }
+
+  watchSessionExpiry() {
+    if (this.sessionExpiryWatcherInstalled) {
+      return;
+    }
+    const documentRef = globalThis.document;
+    if (!documentRef?.addEventListener) {
+      return;
+    }
+    this.sessionExpiryWatcherInstalled = true;
+    documentRef.addEventListener("visibilitychange", () => {
+      if (documentRef.visibilityState === "visible" && this.isSessionExpired()) {
+        void this.signOut();
+      }
+    });
+  }
+
   // ------------------------------------
   // EMAIL LOGIN
   // ------------------------------------
-  async signInWithEmail(email, password) {
+  async signInWithEmail(email, password, options = {}) {
     const res = await fetchSupabaseAuth("/auth/v1/token?grant_type=password", {
       method: "POST",
       headers: {
@@ -160,12 +223,17 @@ class AuthManagerClass {
     SessionStore.accessToken = data.access_token;
     SessionStore.refreshToken = data.refresh_token;
     SessionStore.isAnonymousSession = false;
+    this.applySessionLifetime(options?.rememberMe !== false);
 
     await this.establishAuthenticatedSession();
   }
 
   async signOut() {
     this.sessionGeneration += 1;
+    if (this.sessionExpiryTimer) {
+      clearTimeout(this.sessionExpiryTimer);
+      this.sessionExpiryTimer = null;
+    }
     SessionStore.clear();
     this.cachedEffectiveUserId = null;
     this.cachedEffectiveUserSourceUserId = null;
@@ -224,11 +292,17 @@ class AuthManagerClass {
     } catch (_) {}
     this.cachedEffectiveUserId = ownerId;
     this.setState(AuthState.AUTHENTICATED);
+    this.scheduleSessionExpiry();
   }
 
   async refreshSessionIfNeeded({ force = false } = {}) {
     if (this.refreshPromise) {
       return this.refreshPromise;
+    }
+
+    if (this.isSessionExpired()) {
+      void this.signOut();
+      return false;
     }
 
     this.lastRefreshFailureKind = null;

@@ -1,6 +1,10 @@
 import { Router } from "../../navigation/router.js";
 import { ScreenUtils } from "../../navigation/screen.js";
 import { AuthManager } from "../../../core/auth/authManager.js";
+import {
+  isRememberMeEnabled,
+  setRememberMeEnabled
+} from "../../../core/auth/rememberMePreference.js";
 import { I18n } from "../../../i18n/index.js";
 import { Platform } from "../../../platform/index.js";
 import { continueWithoutAccount } from "./authQrSignInScreen.js";
@@ -25,6 +29,7 @@ function escapeHtml(value) {
 export const AuthSignInScreen = {
   async mount() {
     this.container = document.getElementById("account");
+    this.rememberMe = isRememberMeEnabled();
     ScreenUtils.show(this.container);
     this.render();
   },
@@ -86,6 +91,9 @@ export const AuthSignInScreen = {
   },
 
   renderDesktopBrowser() {
+    if (typeof this.rememberMe !== "boolean") {
+      this.rememberMe = isRememberMeEnabled();
+    }
     const errorMessage = this.desktopError
       ? `<p class="desktop-auth-error" role="alert">${escapeHtml(this.desktopError)}</p>`
       : "";
@@ -134,6 +142,21 @@ export const AuthSignInScreen = {
                 </button>
               </span>
             </label>
+            <button
+              type="button"
+              id="desktop-auth-remember"
+              class="desktop-auth-remember${this.rememberMe ? " is-on" : ""}"
+              role="switch"
+              aria-checked="${this.rememberMe ? "true" : "false"}"
+              ${submitting ? "disabled" : ""}
+            >
+              <span class="desktop-auth-remember-title">${escapeHtml(
+                t("account_signin_remember", "Remember me")
+              )}</span>
+              <span class="desktop-auth-switch" aria-hidden="true">
+                <span class="desktop-auth-switch-thumb"></span>
+              </span>
+            </button>
             ${errorMessage}
             <button class="desktop-auth-submit" type="submit" ${submitting ? "disabled" : ""}>
               ${submitting ? "Signing in…" : "Sign In"}
@@ -182,6 +205,13 @@ export const AuthSignInScreen = {
           restored.setSelectionRange?.(caret, caret);
         }
       });
+    this.container.querySelector("#desktop-auth-remember")?.addEventListener("click", (event) => {
+      this.rememberMe = !this.rememberMe;
+      const button = event.currentTarget;
+      button.classList.toggle("is-on", this.rememberMe);
+      button.setAttribute("aria-checked", this.rememberMe ? "true" : "false");
+      setRememberMeEnabled(this.rememberMe);
+    });
     this.container.querySelector("[data-action='installApp']")?.addEventListener("click", () => {
       void requestInstall();
     });
@@ -214,7 +244,9 @@ export const AuthSignInScreen = {
     try {
       // This is the same email/password authentication used by the existing TV dialog.
       // AuthManager's subscription continues the normal profile and sync startup flow.
-      await AuthManager.signInWithEmail(email, password);
+      await AuthManager.signInWithEmail(email, password, {
+        rememberMe: this.rememberMe !== false
+      });
     } catch (error) {
       console.error("SignIn failed", error);
       this.desktopError = "Sign-in failed. Check your email and password.";

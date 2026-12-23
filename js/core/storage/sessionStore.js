@@ -45,9 +45,24 @@ export const SessionStore = {
     localStorage.setItem("refresh_token", normalized);
   },
 
+  get sessionExpiresAt() {
+    const value = Number(localStorage.getItem("session_expires_at") || 0);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  },
+
+  set sessionExpiresAt(value) {
+    const ms = Number(value);
+    if (!Number.isFinite(ms) || ms <= 0) {
+      localStorage.removeItem("session_expires_at");
+      return;
+    }
+    localStorage.setItem("session_expires_at", String(Math.trunc(ms)));
+  },
+
   clear() {
     localStorage.removeItem("access_token");
     localStorage.removeItem("refresh_token");
     localStorage.removeItem("is_anonymous_session");
+    localStorage.removeItem("session_expires_at");
   }
 };
