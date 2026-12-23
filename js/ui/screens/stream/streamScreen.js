@@ -2205,8 +2205,15 @@ export const StreamScreen = {
   // panel is drawn by the operating system and cannot be styled to match
   // anything around it.
   renderStreamListCards(streams = [], streamBadgesEnabled = true, badgeSettings = null) {
+    const lastUsedEntry = this.getLastUsedStreamEntry();
     const card = (stream, index) =>
-      this.renderStreamCard(stream, index, streamBadgesEnabled, badgeSettings);
+      this.renderStreamCard(
+        stream,
+        index,
+        streamBadgesEnabled,
+        badgeSettings,
+        this.isLastUsedStream(stream, lastUsedEntry)
+      );
     if (this.addonFilter !== "all") {
       return streams.map((stream, index) => card(stream, index)).join("");
     }
@@ -2222,6 +2229,28 @@ export const StreamScreen = {
         );
       })
       .join("");
+  },
+  getLastUsedStreamEntry() {
+    return StreamPreferencesStore.getEntry(
+      this.params?.itemId,
+      this.params?.videoId || this.params?.itemId
+    );
+  },
+  isLastUsedStream(stream, saved = this.getLastUsedStreamEntry()) {
+    if (!stream || !saved) {
+      return false;
+    }
+    if (matchesReusableStream(stream, saved)) {
+      return true;
+    }
+    const savedBingeGroup = String(saved.bingeGroup || "").trim();
+    if (!savedBingeGroup || String(stream?.streamOrigin?.kind || "") !== "plugin") {
+      return false;
+    }
+    const streamBingeGroup = String(
+      stream?.behaviorHints?.bingeGroup || stream?.raw?.behaviorHints?.bingeGroup || ""
+    ).trim();
+    return Boolean(streamBingeGroup) && streamBingeGroup === savedBingeGroup;
   },
   getStreamSourceGroupLabel(group) {
     const kind =
@@ -2606,7 +2635,13 @@ export const StreamScreen = {
     return `<button type="button" class="stream-route-offline-action ${className}" data-offline-action="${action}" data-stream-id="${escapeHtml(streamId)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${escapeHtml(icon)}</button>`;
   },
 
-  renderStreamCard(stream, index, streamBadgesEnabled = true, badgeSettings = null) {
+  renderStreamCard(
+    stream,
+    index,
+    streamBadgesEnabled = true,
+    badgeSettings = null,
+    lastUsed = false
+  ) {
     if (Platform.isBrowser()) {
       return renderBrowserStreamCard(stream, {
         badgeSettings,
@@ -2615,6 +2650,8 @@ export const StreamScreen = {
         classes: `focusable${this.isCardActionFocused(index, "play") ? " focused" : ""}`,
         attributes: `style="position: relative;" data-action="playStream" data-card-action="play" data-stream-id="${escapeHtml(stream.id)}" data-stream-row="${index}"`,
         rowAttributes: `data-stream-row="${index}"`,
+        lastUsed,
+        lastUsedLabel: t("stream_last_used", {}, "Last used"),
         afterContent: this.renderOfflineDownloadActions(stream)
       });
     }
@@ -2666,6 +2703,7 @@ export const StreamScreen = {
             ${bottomBadges || ""}
           </div>
           ${addonIdentity}
+          ${lastUsed ? `<div class="stream-route-last-used" role="note">${escapeHtml(t("stream_last_used", {}, "Last used"))}</div>` : ""}
           ${this.renderOfflineDownloadActions(stream)}
         </article>
       </div>

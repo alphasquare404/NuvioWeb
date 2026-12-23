@@ -73,7 +73,7 @@ async function loadStreamScreen(instance = "") {
             ],
             [
               "stream-preferences",
-              `export const StreamPreferencesStore = { getValid: () => globalThis.__NUVIO_TEST_REUSABLE_STREAM__ || null };`
+              `export const StreamPreferencesStore = { getValid: () => globalThis.__NUVIO_TEST_REUSABLE_STREAM__ || null, getEntry: () => globalThis.__NUVIO_TEST_STREAM_ENTRY__ || null };`
             ],
             [
               "addon-repository",
@@ -510,5 +510,49 @@ test("Source picker exposes the plugin repository before and after an empty sear
   } finally {
     finish({ status: "success", data: [] });
     delete globalThis.__NUVIO_TEST_PLUGIN_RESULTS__;
+  }
+});
+
+test("the stream page marks the saved last stream with a Last used label", async () => {
+  const { StreamScreen } = await loadStreamScreen();
+  StreamScreen.params = { itemId: "tt-last-used", itemType: "movie" };
+  StreamScreen.addonFilter = "all";
+  StreamScreen.addonLogoLookup = {};
+  StreamScreen.focusState = { zone: "card", index: 0, action: "play" };
+  StreamScreen.sourcesFocus = { zone: "list", index: 0 };
+  globalThis.__NUVIO_TEST_STREAM_ENTRY__ = { streamId: "remembered" };
+  try {
+    const streams = [
+      {
+        id: "other",
+        title: "Other",
+        description: "",
+        addonName: "Addon",
+        url: "https://example.com/other"
+      },
+      {
+        id: "remembered",
+        title: "Remembered",
+        description: "",
+        addonName: "Addon",
+        url: "https://example.com/remembered"
+      }
+    ];
+    const html = StreamScreen.renderStreamListCards(streams, false, { showAddonLogo: false });
+    assert.equal((html.match(/stream-route-last-used/g) || []).length, 1);
+    assert.match(html, /Last used/);
+    assert.match(html, /data-stream-id="remembered"[\s\S]*stream-route-last-used/);
+
+    globalThis.__NUVIO_TEST_STREAM_ENTRY__ = { streamId: "old-url-id", bingeGroup: "plugin-group" };
+    assert.equal(
+      StreamScreen.isLastUsedStream({
+        id: "new-signed-url-id",
+        streamOrigin: { kind: "plugin" },
+        behaviorHints: { bingeGroup: "plugin-group" }
+      }),
+      true
+    );
+  } finally {
+    delete globalThis.__NUVIO_TEST_STREAM_ENTRY__;
   }
 });
