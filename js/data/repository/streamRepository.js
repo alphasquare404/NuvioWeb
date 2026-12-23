@@ -164,7 +164,10 @@ class StreamRepository {
 
     const sourceAddons = options.preferredPluginOnly ? [] : installedAddons;
     for (const addon of sourceAddons) options.onSourceState?.("addons", addon.displayName, false);
+    let failedAddons = 0;
     const addonTasks = sourceAddons.map(async (addon) => {
+      let requestFailed = false;
+      let requestAnswered = false;
       try {
         const tried = new Set();
         let announced = false;
@@ -212,7 +215,9 @@ class StreamRepository {
               streamRequestType,
               id
             );
+            if (streamsResult.status !== "success") requestFailed = true;
             if (streamsResult.status === "success") {
+              requestAnswered = true;
               streamRequestSucceeded = true;
               if (streamsResult.data.length) {
                 addonStreams = streamsResult.data;
@@ -248,6 +253,7 @@ class StreamRepository {
           }
         }
         if (addonStreams.length === 0) {
+          if (requestFailed && !requestAnswered) failedAddons += 1;
           return null;
         }
 
@@ -283,6 +289,7 @@ class StreamRepository {
         };
         return await prepareDebridGroup(group);
       } catch (_) {
+        failedAddons += 1;
         return null;
       } finally {
         options.onSourceState?.("addons", addon.displayName, true);
@@ -419,7 +426,9 @@ class StreamRepository {
       );
     return {
       status: "success",
-      data: [...addonsWithStreams, ...pluginStreams, ...servers.filter(Boolean)]
+      data: [...addonsWithStreams, ...pluginStreams, ...servers.filter(Boolean)],
+      // Lets a screen tell "nothing to play" from "nobody answered".
+      ...(failedAddons ? { failedAddons } : {})
     };
   }
 
