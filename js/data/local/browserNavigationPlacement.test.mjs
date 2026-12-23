@@ -48,9 +48,27 @@ test("the resolved style is always one of the three placements", () => {
   assert.equal(resolveBrowserNavigationStyle({ browserNavigationStyle: "rail" }), "rail");
   assert.equal(resolveBrowserNavigationStyle({ browserNavigationStyle: "top" }), "top");
   assert.equal(resolveBrowserNavigationStyle({ browserNavigationStyle: "bottom" }), "bottom");
-  // No choice stored: a device with no class reads as a touch device.
-  assert.equal(resolveBrowserNavigationStyle({}), "bottom");
   assert.equal(resolveBrowserNavigationStyle({ browserNavigationPlacement: "sidebar" }), "rail");
+});
+
+test("the navbar defaults to the bottom only on phones", (t) => {
+  const previousDocument = globalThis.document;
+  t.after(() => {
+    globalThis.document = previousDocument;
+  });
+  const dataset = {};
+  globalThis.document = { documentElement: { dataset } };
+
+  for (const [device, expected] of [
+    ["phone", "bottom"],
+    ["tablet", "top"],
+    ["desktop", "top"]
+  ]) {
+    dataset.device = device;
+    assert.equal(resolveBrowserNavigationStyle({}), expected, device);
+    assert.equal(resolveFloatingNavigationPlacement(), expected, device);
+    assert.equal(resolveBrowserNavigationStyle({ browserNavigationStyle: "rail" }), "rail");
+  }
 });
 
 test("the three rail corners are kept as they are", () => {
@@ -66,19 +84,4 @@ test("a corner with no rules reads as the default one", () => {
   assert.equal(normalizeBrowserNavigationRailCorner("center"), "top-right");
   assert.equal(normalizeBrowserNavigationRailCorner(""), "top-right");
   assert.equal(normalizeBrowserNavigationRailCorner(null), "top-right");
-});
-
-// The floating bar's edge is not a preference: the shape of the thing in the hand
-// answers it. A phone is narrow whichever way it is held, a tablet is not.
-test("the floating bar sits on the edge the device asks for", () => {
-  const onScreen = (width, height) => {
-    globalThis.innerWidth = width;
-    globalThis.innerHeight = height;
-    return resolveFloatingNavigationPlacement();
-  };
-  assert.equal(onScreen(414, 896), "bottom");
-  assert.equal(onScreen(896, 414), "bottom");
-  assert.equal(onScreen(820, 1180), "top");
-  assert.equal(onScreen(1180, 820), "top");
-  assert.equal(onScreen(1920, 1080), "top");
 });

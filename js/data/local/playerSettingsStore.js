@@ -3,6 +3,7 @@ import {
   normalizeAutoplaySourcePriority
 } from "../../core/streams/autoplaySourcePolicy.js";
 import { normalizeMediabunnyMode } from "../../core/player/mediabunnySettings.js";
+import { resolveDeviceClass } from "../../ui/navigation/deviceLayout.js";
 import {
   DECODE_STREAM_METHODS,
   filenameStreamDisplayMode,
@@ -137,7 +138,7 @@ const DEFAULTS = {
 // Apply these only when there are no saved preferences for the profile.
 const INITIAL_PLAYER_SETTINGS = {
   browserExternalPlayer: "disabled",
-  mediabunnyMode: "decode",
+  mediabunnyMode: resolveDeviceClass() === "desktop" ? "decode" : "process",
   filenamePlaybackRoutingEnabled: true,
   filenameStreamFilter: ["all"],
   decodeStreamFilter: ["all"]

@@ -43,6 +43,31 @@ test("fresh playback defaults leave saved and legacy settings intact", () => {
   assert.equal(StreamBadgeSettingsStore.getForProfile("1").showPlaybackLabels, true);
 });
 
+test("fresh playback mode follows the device while saved modes are retained", async (t) => {
+  storage.clear();
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  t.after(() => {
+    if (navigator) Object.defineProperty(globalThis, "navigator", navigator);
+    else delete globalThis.navigator;
+  });
+
+  for (const [device, userAgent, expected] of [
+    ["desktop", "Windows", "decode"],
+    ["phone", "Android Mobile", "process"],
+    ["tablet", "iPad", "process"]
+  ]) {
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent } });
+    const { PlayerSettingsStore: store } = await import(
+      `../../data/local/playerSettingsStore.js?${device}`
+    );
+    assert.equal(store.getDefaults().mediabunnyMode, expected, device);
+    assert.equal(store.getForProfile(device).mediabunnyMode, expected, device);
+    const selected = expected === "decode" ? "process" : "decode";
+    store.setForProfile(device, { mediabunnyMode: selected }, { silentSync: true });
+    assert.equal(store.getForProfile(device).mediabunnyMode, selected, device);
+  }
+});
+
 test("new and existing profiles enter Home without an onboarding screen", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   storage.clear();

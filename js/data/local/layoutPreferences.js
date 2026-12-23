@@ -1,5 +1,6 @@
 import { createProfileScopedStore } from "./profileScopedStore.js";
 import { LocalStore } from "../../core/storage/localStore.js";
+import { resolveDeviceClass } from "../../ui/navigation/deviceLayout.js";
 
 const KEY = "layoutPreferences";
 
@@ -44,7 +45,7 @@ const DEFAULTS = {
   collapseSidebar: false,
   // How the browser build draws its primary navigation: a floating bar, or a
   // side rail. Where the floating bar sits is not a preference -- it follows the
-  // layout, bottom on a phone and top on a desktop -- so only the shape is stored.
+  // device, bottom on a phone and top on tablets and desktops.
   browserNavigationStyle: "",
   // Which corner the side rail hangs from. Only read when the style is the rail;
   // the floating bar has no corner to put anywhere.
@@ -121,17 +122,11 @@ const BROWSER_NAVIGATION_RAIL_CORNERS = ["top-right", "bottom-right", "bottom-le
  * it stays where it has always been: a bar at the top, always visible and
  * costing nothing to reach.
  *
- * Phone-shaped is measured on the shorter side, not the width: a phone turned
- * sideways is still a phone, and a tablet held upright is still a tablet. The
- * short side of a phone is around 400 points and of a tablet around 750, so the
- * line sits between them and neither orientation moves anything.
+ * Use the device class so rotation and window resizing keep the same default.
  */
 export function resolveDefaultBrowserNavigationPlacement() {
-  const shortestSide = Math.min(
-    Number(globalThis.innerWidth || 0) || Number.POSITIVE_INFINITY,
-    Number(globalThis.innerHeight || 0) || Number.POSITIVE_INFINITY
-  );
-  return shortestSide <= 600 ? "bottom" : "top";
+  const device = globalThis.document?.documentElement?.dataset?.device || resolveDeviceClass();
+  return device === "phone" ? "bottom" : "top";
 }
 
 /**
@@ -168,17 +163,12 @@ export function normalizeBrowserNavigationStyle(value, legacyPlacement = "") {
   return "";
 }
 
-function defaultStyleForDevice() {
-  const device = String(globalThis?.document?.documentElement?.dataset?.device || "");
-  return device === "desktop" ? "top" : "bottom";
-}
-
 export function resolveBrowserNavigationStyle(settings = {}) {
   return (
     normalizeBrowserNavigationStyle(
       settings?.browserNavigationStyle,
       settings?.browserNavigationPlacement
-    ) || defaultStyleForDevice()
+    ) || resolveDefaultBrowserNavigationPlacement()
   );
 }
 

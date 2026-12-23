@@ -84,7 +84,7 @@ import {
   describeHeroArtworkCache
 } from "../../../data/local/heroArtworkCache.js";
 import {
-  normalizeBrowserNavigationStyle,
+  resolveBrowserNavigationStyle,
   normalizeBrowserNavigationRailCorner,
   normalizeCatalogCardOrientation,
   LayoutPreferences
@@ -4795,11 +4795,7 @@ export const SettingsScreen = {
     const onOff = (value) =>
       value ? t("settings_state_on", {}, "On") : t("settings_state_off", {}, "Off");
     const layout = model.layout;
-    const nav =
-      normalizeBrowserNavigationStyle(
-        layout.browserNavigationStyle,
-        layout.browserNavigationPlacement
-      ) || (String(document.documentElement.dataset.device) === "desktop" ? "top" : "bottom");
+    const nav = resolveBrowserNavigationStyle(layout);
     const summaries = {
       navStyle: labelForOptionId(BROWSER_NAV_STYLE_OPTIONS, nav),
       homeContent: `Hero ${onOff(layout.heroSectionEnabled)}`,
@@ -5206,11 +5202,7 @@ export const SettingsScreen = {
     const navStyleOptions = wideDevice
       ? BROWSER_NAV_STYLE_OPTIONS.filter((option) => option.id !== "bottom")
       : BROWSER_NAV_STYLE_OPTIONS;
-    const selectedNavStyle =
-      normalizeBrowserNavigationStyle(
-        model.layout.browserNavigationStyle,
-        model.layout.browserNavigationPlacement
-      ) || (wideDevice ? "top" : "bottom");
+    const selectedNavStyle = resolveBrowserNavigationStyle(model.layout);
     // Browser only: the television has its own navigation and none of these
     // three describe it.
     const selectedCardOrientation = normalizeCatalogCardOrientation(
