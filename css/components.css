@@ -4049,6 +4049,7 @@ button:focus-visible {
   font-weight: 400;
   line-height: 1.2;
   margin-bottom: min(0.21vw, 4px);
+  cursor: pointer;
   transition:
     background-color 120ms cubic-bezier(0.2, 0, 0, 1),
     color 120ms cubic-bezier(0.2, 0, 0, 1);
@@ -4066,6 +4067,13 @@ button:focus-visible {
 .library-picker-option.focused {
   background: var(--secondary-color);
   color: var(--on-secondary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .library-picker-option:not(.focused):not(:disabled):hover {
+    background: rgb(var(--secondary-color-rgb) / 0.16);
+    color: var(--text-color);
+  }
 }
 
 .library-actions-row {
