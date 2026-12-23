@@ -24237,3 +24237,28 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
 .series-stream-group-label {
   white-space: nowrap;
 }
+
+/* Labelled divider between stream sources on the Streams screen. */
+.stream-route-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 8px;
+  color: rgba(244, 248, 253, 0.62);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.stream-route-group:first-child {
+  margin-top: 0;
+}
+.stream-route-group::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.stream-route-group-label {
+  white-space: nowrap;
+}

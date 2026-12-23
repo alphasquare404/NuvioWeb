@@ -15,6 +15,7 @@ import {
 } from "../../../core/streams/autoplayDiscovery.js";
 import { BrowserOfflineDownloadOptions } from "../../components/browserOfflineDownloadOptions.js";
 import { filterFilenameStreams } from "../../../core/streams/filenameStreamPolicy.js";
+import { groupStreamsBySource } from "../../../core/streams/streamSourceGroups.js";
 import { renderFilenamePlaybackBadge } from "../../components/filenamePlaybackBadge.js";
 import { PartyRepository } from "../../../core/party/partyRepository.js";
 import {
@@ -2203,6 +2204,39 @@ export const StreamScreen = {
   // the one Library and Discover already use, rather than a native select whose
   // panel is drawn by the operating system and cannot be styled to match
   // anything around it.
+  renderStreamListCards(streams = [], streamBadgesEnabled = true, badgeSettings = null) {
+    const card = (stream, index) =>
+      this.renderStreamCard(stream, index, streamBadgesEnabled, badgeSettings);
+    if (this.addonFilter !== "all") {
+      return streams.map((stream, index) => card(stream, index)).join("");
+    }
+    const indexByStream = new Map(streams.map((stream, index) => [stream, index]));
+    return groupStreamsBySource(streams)
+      .map((group) => {
+        const label = this.getStreamSourceGroupLabel(group);
+        const heading = label
+          ? `<div class="stream-route-group" role="presentation"><span class="stream-route-group-label">${escapeHtml(label)}</span></div>`
+          : "";
+        return (
+          heading + group.streams.map((stream) => card(stream, indexByStream.get(stream))).join("")
+        );
+      })
+      .join("");
+  },
+  getStreamSourceGroupLabel(group) {
+    const kind =
+      group?.kind === "plugin"
+        ? t("stream_group_plugin", {}, "Plugin")
+        : group?.kind === "mediaServer"
+          ? t("stream_group_media_server", {}, "Media server")
+          : group?.kind === "addon"
+            ? t("stream_group_addon", {}, "Addon")
+            : group?.kind === "party"
+              ? t("party_title", {}, "Watch party")
+              : t("stream_group_source", {}, "Source");
+    const name = String(group?.name || "").trim();
+    return name ? `${kind} · ${name}` : kind;
+  },
   renderAddonFilterPicker() {
     const options = this.getAddonFilterOptions();
     const selectedIndex = Math.max(
@@ -2718,11 +2752,7 @@ export const StreamScreen = {
 
     let body = "";
     if (filtered.length && addonLogosReady) {
-      body = filtered
-        .map((stream, index) =>
-          this.renderStreamCard(stream, index, streamBadgesEnabled, badgeSettings)
-        )
-        .join("");
+      body = this.renderStreamListCards(filtered, streamBadgesEnabled, badgeSettings);
       if (hasPendingForFilter) {
         body += this.renderLoadingCards(1);
       }
