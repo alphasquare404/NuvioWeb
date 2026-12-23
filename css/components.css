@@ -24212,3 +24212,28 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
     order: 5;
   }
 }
+
+/* Labelled divider between stream sources in the stream chooser. */
+.series-stream-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 8px;
+  color: rgba(244, 248, 253, 0.62);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.series-stream-group:first-child {
+  margin-top: 0;
+}
+.series-stream-group::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.series-stream-group-label {
+  white-space: nowrap;
+}

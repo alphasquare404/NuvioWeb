@@ -3536,4 +3536,8 @@
     <string name="player_subtitle_appearance_sync_hint">Font, outline, delay and line sync</string>
     <string name="subtitle_no_tracks">No subtitles for this title.</string>
     <string name="player_track_unsupported_short">Unsupported</string>
+  <string name="stream_group_addon">Addon</string>
+  <string name="stream_group_plugin">Plugin</string>
+  <string name="stream_group_media_server">Media server</string>
+  <string name="stream_group_source">Source</string>
 </resources>

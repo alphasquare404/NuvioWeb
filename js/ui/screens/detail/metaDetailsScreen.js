@@ -20,6 +20,7 @@ import {
 import { buildHeroBackdropSources } from "../../../core/media/heroArtworkSources.js";
 import { renderFilenamePlaybackBadge } from "../../components/filenamePlaybackBadge.js";
 import { filterFilenameStreams } from "../../../core/streams/filenameStreamPolicy.js";
+import { groupStreamsBySource } from "../../../core/streams/streamSourceGroups.js";
 import {
   StartupLoadingOverlay,
   usesUnifiedStartup
@@ -11207,6 +11208,54 @@ export const MetaDetailsScreen = {
       : visible.filter((stream) => stream.addonName === pending.addonFilter);
   },
 
+  renderStreamChooserCard(stream, action) {
+    return `
+          <article class="series-stream-card focusable"
+                   data-action="${action}"
+                   data-stream-id="${stream.id}">
+            <div class="series-stream-title">${stream.label || "Stream"}</div>
+            <div class="series-stream-desc">${stream.description || ""}</div>
+            <div class="series-stream-meta">
+              ${renderStreamAddonIcon(stream.addonName)}
+              <span>${stream.addonName || "Addon"}${stream.sourceType ? ` - ${stream.sourceType}` : ""}</span>
+            </div>
+            <div class="series-stream-tags">
+              ${renderFilenamePlaybackBadge(stream, StreamBadgeSettingsStore.snapshot())}
+              <span class="series-stream-tag">${detectQuality(stream.label || stream.description || "")}</span>
+              <span class="series-stream-tag">${
+                String(stream.sourceType || "")
+                  .toLowerCase()
+                  .includes("torrent")
+                  ? "Torrent"
+                  : "Stream"
+              }</span>
+            </div>
+          </article>
+        `;
+  },
+  renderStreamChooserCards(streams, action) {
+    if (this.getActivePendingSelection()?.addonFilter !== "all") {
+      return streams.map((stream) => this.renderStreamChooserCard(stream, action)).join("");
+    }
+    return groupStreamsBySource(streams)
+      .map((group) => {
+        const label = this.getStreamSourceGroupLabel(group);
+        return `<div class="series-stream-group" role="presentation"><span class="series-stream-group-label">${escapeHtml(label)}</span></div>${group.streams.map((stream) => this.renderStreamChooserCard(stream, action)).join("")}`;
+      })
+      .join("");
+  },
+  getStreamSourceGroupLabel(group) {
+    const kind =
+      group?.kind === "plugin"
+        ? t("stream_group_plugin", {}, "Plugin")
+        : group?.kind === "mediaServer"
+          ? t("stream_group_media_server", {}, "Media server")
+          : group?.kind === "addon"
+            ? t("stream_group_addon", {}, "Addon")
+            : t("stream_group_source", {}, "Source");
+    const name = String(group?.name || "").trim();
+    return name ? `${kind} · ${name}` : kind;
+  },
   renderEpisodeStreamChooser() {
     const mount = this.container.querySelector("#episodeStreamChooserMount");
     if (!mount) {
@@ -11234,33 +11283,7 @@ export const MetaDetailsScreen = {
     ].join("");
 
     const streamCards = filtered.length
-      ? filtered
-          .map(
-            (stream) => `
-          <article class="series-stream-card focusable"
-                   data-action="playEpisodeStream"
-                   data-stream-id="${stream.id}">
-            <div class="series-stream-title">${stream.label || "Stream"}</div>
-            <div class="series-stream-desc">${stream.description || ""}</div>
-            <div class="series-stream-meta">
-              ${renderStreamAddonIcon(stream.addonName)}
-              <span>${stream.addonName || "Addon"}${stream.sourceType ? ` - ${stream.sourceType}` : ""}</span>
-            </div>
-            <div class="series-stream-tags">
-              ${renderFilenamePlaybackBadge(stream, StreamBadgeSettingsStore.snapshot())}
-              <span class="series-stream-tag">${detectQuality(stream.label || stream.description || "")}</span>
-              <span class="series-stream-tag">${
-                String(stream.sourceType || "")
-                  .toLowerCase()
-                  .includes("torrent")
-                  ? "Torrent"
-                  : "Stream"
-              }</span>
-            </div>
-          </article>
-        `
-          )
-          .join("")
+      ? this.renderStreamChooserCards(filtered, "playEpisodeStream")
       : pending.loading
         ? `
           <div class="series-stream-empty series-stream-loading">
@@ -11319,33 +11342,7 @@ export const MetaDetailsScreen = {
     ].join("");
 
     const streamCards = filtered.length
-      ? filtered
-          .map(
-            (stream) => `
-          <article class="series-stream-card focusable"
-                   data-action="playPendingStream"
-                   data-stream-id="${stream.id}">
-            <div class="series-stream-title">${stream.label || "Stream"}</div>
-            <div class="series-stream-desc">${stream.description || ""}</div>
-            <div class="series-stream-meta">
-              ${renderStreamAddonIcon(stream.addonName)}
-              <span>${stream.addonName || "Addon"}${stream.sourceType ? ` - ${stream.sourceType}` : ""}</span>
-            </div>
-            <div class="series-stream-tags">
-              ${renderFilenamePlaybackBadge(stream, StreamBadgeSettingsStore.snapshot())}
-              <span class="series-stream-tag">${detectQuality(stream.label || stream.description || "")}</span>
-              <span class="series-stream-tag">${
-                String(stream.sourceType || "")
-                  .toLowerCase()
-                  .includes("torrent")
-                  ? "Torrent"
-                  : "Stream"
-              }</span>
-            </div>
-          </article>
-        `
-          )
-          .join("")
+      ? this.renderStreamChooserCards(filtered, "playPendingStream")
       : pending.loading
         ? `
           <div class="series-stream-empty series-stream-loading">

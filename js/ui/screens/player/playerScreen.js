@@ -24,6 +24,7 @@ import { prepareDecodeAudioFromGesture } from "../../../core/player/decodeAudioC
 import { normalizeTrackLanguageCode } from "../../../core/player/trackLanguage.js";
 import { BrowserOfflineDownloadOptions } from "../../components/browserOfflineDownloadOptions.js";
 import { filterFilenameStreams } from "../../../core/streams/filenameStreamPolicy.js";
+import { groupStreamsBySource } from "../../../core/streams/streamSourceGroups.js";
 import { TmdbService } from "../../../core/tmdb/tmdbService.js";
 import { renderFilenamePlaybackBadge } from "../../components/filenamePlaybackBadge.js";
 import { classifyStreamFilename } from "../../../core/streams/streamCompatibilityFilter.js";
@@ -19795,6 +19796,93 @@ export const PlayerScreen = {
     }
   },
 
+  renderSourceListItems(streams = []) {
+    if (this.sourceFilter !== "all") {
+      return streams.map((stream, index) => this.renderSourceCard(stream, index)).join("");
+    }
+    const indexByStream = new Map(streams.map((stream, index) => [stream, index]));
+    return groupStreamsBySource(streams)
+      .map((group) => {
+        const label = this.getStreamSourceGroupLabel(group);
+        const heading = label
+          ? `<div class="player-sources-group" role="presentation"><span class="player-sources-group-label">${escapeHtml(label)}</span></div>`
+          : "";
+        const cards = group.streams
+          .map((stream) => this.renderSourceCard(stream, indexByStream.get(stream)))
+          .join("");
+        return heading + cards;
+      })
+      .join("");
+  },
+  renderSourceCard(stream, index) {
+    const badgeSettings = StreamBadgeSettingsStore.snapshot();
+    const showAddonLogo = badgeSettings.showAddonLogo === true;
+    const badgePlacement = resolvePlayerSourceBadgePlacement(badgeSettings);
+    const focused = this.sourcesFocus.zone === "list" && this.sourcesFocus.index === index;
+    const currentStream = Environment.isBrowser() ? this.getCurrentStreamCandidate() : null;
+    const isCurrent = Environment.isBrowser()
+      ? Boolean(currentStream) && streamMergeKey(currentStream) === streamMergeKey(stream)
+      : this.streamCandidates[this.currentStreamIndex]?.url === stream.url;
+    if (Environment.isBrowser()) {
+      const model = normalizeSourceForDisplay(
+        {
+          ...stream,
+          name: stream.raw?.name || stream.name || stream.label,
+          description: stream.raw?.description || stream.raw?.title || stream.description
+        },
+        { badgeSettings }
+      );
+      if (model.showAddonLogo && stream.addonLogo)
+        model.addonLogoUrl = getPlayerSourceLogoDisplayUrl(stream.addonLogo, () =>
+          this.scheduleSourceLogoRender()
+        );
+      return `<article class="stream-route-card stream-route-card-action player-source-card focusable${focused ? " focused" : ""}${isCurrent ? " selected" : ""}" data-sources-zone="list" data-sources-index="${index}" aria-label="${escapeAttribute(model.accessibleLabel)}">${renderBrowserSourceCardContent(model)}${this.renderPanelDownloadButton(index, "source", stream)}${isCurrent ? `<div class="player-source-playing">${escapeHtml(t("sources_playing", {}, "Playing"))}</div>` : ""}</article>`;
+    }
+    const badges = renderPlayerSourceBadges(stream, badgeSettings);
+    const topBadges = badgePlacement === "TOP" ? badges : "";
+    const bottomBadges = badgePlacement === "BOTTOM" ? badges : "";
+    const addonLogoUrl = showAddonLogo
+      ? getPlayerSourceLogoDisplayUrl(stream.addonLogo, () => this.scheduleSourceLogoRender())
+      : "";
+    const playingMarker = isCurrent
+      ? `<div class="player-source-playing">${escapeHtml(t("sources_playing", {}, "Playing"))}</div>`
+      : "";
+    const sourceTitle = `<div class="player-source-title">${escapeHtml(stream.label || "Stream")}</div>`;
+    const mainTitle =
+      !showAddonLogo && playingMarker
+        ? `<div class="player-source-title-row">${sourceTitle}${playingMarker}</div>`
+        : sourceTitle;
+    const sourceSide = showAddonLogo
+      ? `<div class="player-source-side">
+                  ${addonLogoUrl ? `<img class="player-source-logo" src="${escapeAttribute(addonLogoUrl)}" alt="" decoding="async" loading="lazy" referrerpolicy="no-referrer" />` : ""}
+                  <div class="player-source-addon">${escapeHtml(stream.addonName || t("nav_addons", {}, "Addon"))}</div>
+                  ${playingMarker}
+                </div>`
+      : "";
+    return `
+              <article class="player-source-card${sourceSide ? "" : " no-side"} focusable${focused ? " focused" : ""}${isCurrent ? " selected" : ""}" data-sources-zone="list" data-sources-index="${index}">
+                <div class="player-source-main">
+                  ${topBadges}
+                  ${mainTitle}
+                  <div class="player-source-desc">${escapeHtml(stream.description || stream.addonName || "")}</div>
+                  ${bottomBadges}
+                </div>
+                ${sourceSide}
+              </article>
+            `;
+  },
+  getStreamSourceGroupLabel(group) {
+    const kind =
+      group?.kind === "plugin"
+        ? t("stream_group_plugin", {}, "Plugin")
+        : group?.kind === "mediaServer"
+          ? t("stream_group_media_server", {}, "Media server")
+          : group?.kind === "addon"
+            ? t("stream_group_addon", {}, "Addon")
+            : t("stream_group_source", {}, "Source");
+    const name = String(group?.name || "").trim();
+    return name ? `${kind} · ${name}` : kind;
+  },
   renderSourcesPanel() {
     if (Environment.isBrowser() && this.renderProposalFile?.()) return;
     const panel = this.uiRefs?.sourcesPanel;
@@ -19818,9 +19906,6 @@ export const PlayerScreen = {
     const orderedSources = this.getOrderedStreamCandidates();
     const filters = this.getSourceFilters(orderedSources);
     const filtered = this.getFilteredSources(orderedSources);
-    const badgeSettings = StreamBadgeSettingsStore.snapshot();
-    const showAddonLogo = badgeSettings.showAddonLogo === true;
-    const badgePlacement = resolvePlayerSourceBadgePlacement(badgeSettings);
     this.ensureSourcesFocus(filters, filtered);
 
     panel.innerHTML = `
@@ -19865,69 +19950,7 @@ export const PlayerScreen = {
         ${
           !this.sourcesLoading && !filtered.length
             ? `<div class="player-sources-empty">${escapeHtml(this._playerListProbePending?.size ? t("stream_finding_source", {}, "Finding stream source") : t("sources_no_streams", {}, "No streams found"))}</div>`
-            : filtered
-                .map((stream, index) => {
-                  const focused =
-                    this.sourcesFocus.zone === "list" && this.sourcesFocus.index === index;
-                  const currentStream = Environment.isBrowser()
-                    ? this.getCurrentStreamCandidate()
-                    : null;
-                  const isCurrent = Environment.isBrowser()
-                    ? Boolean(currentStream) &&
-                      streamMergeKey(currentStream) === streamMergeKey(stream)
-                    : this.streamCandidates[this.currentStreamIndex]?.url === stream.url;
-                  if (Environment.isBrowser()) {
-                    const model = normalizeSourceForDisplay(
-                      {
-                        ...stream,
-                        name: stream.raw?.name || stream.name || stream.label,
-                        description:
-                          stream.raw?.description || stream.raw?.title || stream.description
-                      },
-                      { badgeSettings }
-                    );
-                    if (model.showAddonLogo && stream.addonLogo)
-                      model.addonLogoUrl = getPlayerSourceLogoDisplayUrl(stream.addonLogo, () =>
-                        this.scheduleSourceLogoRender()
-                      );
-                    return `<article class="stream-route-card stream-route-card-action player-source-card focusable${focused ? " focused" : ""}${isCurrent ? " selected" : ""}" data-sources-zone="list" data-sources-index="${index}" aria-label="${escapeAttribute(model.accessibleLabel)}">${renderBrowserSourceCardContent(model)}${this.renderPanelDownloadButton(index, "source", stream)}${isCurrent ? `<div class="player-source-playing">${escapeHtml(t("sources_playing", {}, "Playing"))}</div>` : ""}</article>`;
-                  }
-                  const badges = renderPlayerSourceBadges(stream, badgeSettings);
-                  const topBadges = badgePlacement === "TOP" ? badges : "";
-                  const bottomBadges = badgePlacement === "BOTTOM" ? badges : "";
-                  const addonLogoUrl = showAddonLogo
-                    ? getPlayerSourceLogoDisplayUrl(stream.addonLogo, () =>
-                        this.scheduleSourceLogoRender()
-                      )
-                    : "";
-                  const playingMarker = isCurrent
-                    ? `<div class="player-source-playing">${escapeHtml(t("sources_playing", {}, "Playing"))}</div>`
-                    : "";
-                  const sourceTitle = `<div class="player-source-title">${escapeHtml(stream.label || "Stream")}</div>`;
-                  const mainTitle =
-                    !showAddonLogo && playingMarker
-                      ? `<div class="player-source-title-row">${sourceTitle}${playingMarker}</div>`
-                      : sourceTitle;
-                  const sourceSide = showAddonLogo
-                    ? `<div class="player-source-side">
-                  ${addonLogoUrl ? `<img class="player-source-logo" src="${escapeAttribute(addonLogoUrl)}" alt="" decoding="async" loading="lazy" referrerpolicy="no-referrer" />` : ""}
-                  <div class="player-source-addon">${escapeHtml(stream.addonName || t("nav_addons", {}, "Addon"))}</div>
-                  ${playingMarker}
-                </div>`
-                    : "";
-                  return `
-              <article class="player-source-card${sourceSide ? "" : " no-side"} focusable${focused ? " focused" : ""}${isCurrent ? " selected" : ""}" data-sources-zone="list" data-sources-index="${index}">
-                <div class="player-source-main">
-                  ${topBadges}
-                  ${mainTitle}
-                  <div class="player-source-desc">${escapeHtml(stream.description || stream.addonName || "")}</div>
-                  ${bottomBadges}
-                </div>
-                ${sourceSide}
-              </article>
-            `;
-                })
-                .join("")
+            : this.renderSourceListItems(filtered)
         }
       </div>
     `;

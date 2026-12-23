@@ -353,6 +353,12 @@ class StreamRepository {
             addonId: server.id,
             addonName: server.name,
             sourceProviderId: server.id,
+            streamOrigin: {
+              kind: "mediaServer",
+              addonId: server.id,
+              sourceProviderId: server.id,
+              addonName: server.name
+            },
             streams: items
               .filter((item) => item.Id)
               .map((item) => ({
@@ -361,6 +367,12 @@ class StreamRepository {
                 title: mediaItemFilename(item),
                 url: mediaServerPlaybackUrl(server, item.Id),
                 behaviorHints: { filename: mediaItemFilename(item) },
+                streamOrigin: {
+                  kind: "mediaServer",
+                  addonId: server.id,
+                  sourceProviderId: server.id,
+                  addonName: server.name
+                },
                 clientResolve: {
                   mediaServer: {
                     connectionId: server.id,
