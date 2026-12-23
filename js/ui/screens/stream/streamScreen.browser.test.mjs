@@ -543,6 +543,25 @@ test("the stream page marks the saved last stream with a Last used label", async
     assert.match(html, /Last used/);
     assert.match(html, /data-stream-id="remembered"[\s\S]*stream-route-last-used/);
 
+    globalThis.__NUVIO_TEST_STREAM_ENTRY__ = { streamId: "server-1:item-2" };
+    const serverHtml = StreamScreen.renderStreamListCards(
+      [
+        {
+          id: "server-1:item-2",
+          title: "Server movie",
+          description: "",
+          addonName: "Jellyfin",
+          url: "https://jellyfin.example/Items/item-2",
+          behaviorHints: {},
+          streamOrigin: { kind: "mediaServer", addonName: "Jellyfin" },
+          clientResolve: { mediaServer: { connectionId: "server-1", itemId: "item-2" } }
+        }
+      ],
+      false,
+      { showAddonLogo: false }
+    );
+    assert.match(serverHtml, /stream-route-last-used/);
+
     globalThis.__NUVIO_TEST_STREAM_ENTRY__ = { streamId: "old-url-id", bingeGroup: "plugin-group" };
     assert.equal(
       StreamScreen.isLastUsedStream({

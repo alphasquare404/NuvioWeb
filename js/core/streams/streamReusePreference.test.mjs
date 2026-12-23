@@ -122,3 +122,39 @@ test("retry accepts a fresh URL for the same identity ahead of other sources", (
   failed.add(rememberedAttemptKey(updated));
   assert.equal(selectRememberedRetry([first, remembered, updated], preference, failed), first);
 });
+
+test("media server streams keep their identity without caching the URL", () => {
+  values.clear();
+  const serverStream = {
+    id: "server-1:item-2",
+    name: "Jellyfin",
+    title: "Movie.mkv",
+    url: "https://jellyfin.example/Items/item-2/Download",
+    addonName: "Jellyfin",
+    addonId: "server-1",
+    streamOrigin: { kind: "mediaServer", addonId: "server-1", addonName: "Jellyfin" },
+    behaviorHints: { filename: "Movie.mkv" },
+    clientResolve: { mediaServer: { connectionId: "server-1", itemId: "item-2" } }
+  };
+  assert.equal(rememberableStreamCandidate(serverStream), null);
+  store.set("tt1", "tt1", serverStream.id, {
+    playbackConfirmed: true,
+    resumeIdentity: buildStreamResumeIdentity(serverStream)
+  });
+  const preference = reusableStreamPreference(settings, "tt1", "tt1");
+  assert.equal(preference.streamId, serverStream.id);
+  assert.equal(preference.candidate, undefined);
+  const other = {
+    id: "other",
+    name: "Other",
+    url: "https://example.com/other",
+    addonName: "Jellyfin",
+    streamOrigin: { kind: "addon", addonName: "Jellyfin" }
+  };
+  const selected = selectAutoPlayStream([other, serverStream], {
+    mode: "FIRST_STREAM",
+    selectedServers: ["server-1"],
+    reusableStream: preference
+  });
+  assert.equal(selected?.id, serverStream.id);
+});

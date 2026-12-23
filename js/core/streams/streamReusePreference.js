@@ -37,6 +37,10 @@ export function rememberableStreamCandidate(stream) {
   const url = reusablePlaybackUrl(stream?.url || stream?.externalUrl);
   const hints = stream?.behaviorHints || stream?.raw?.behaviorHints || {};
   if (!url || Object.keys(hints.proxyHeaders?.request || {}).length) return null;
+  // A media server stream is bound to that server connection and item; its URL
+  // is only valid for that session, so reuse keeps the identity, never the URL.
+  const resolve = stream?.clientResolve || stream?.raw?.clientResolve || {};
+  if (resolve.mediaServer) return null;
   return {
     id: stream.id,
     url,

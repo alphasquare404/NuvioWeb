@@ -486,3 +486,13 @@ test("leaving the startup audio gate pushes the element volume to decoded playba
   screen.syncDecodeAudioVolume();
   assert.deepEqual(volumes, [0.8, 0]);
 });
+
+test("media server streams are remembered by identity so reuse can match them", async () => {
+  const playerSource = await readFile(playerScreenUrl, "utf8");
+  const guard =
+    /rememberSelectedStreamPreference\(streamCandidate\)[\s\S]*?if \(([\s\S]*?)\) \{\s*return;\s*\}/.exec(
+      playerSource
+    );
+  assert.ok(guard, "rememberSelectedStreamPreference guard not found");
+  assert.doesNotMatch(guard[1], /mediaServer/);
+});

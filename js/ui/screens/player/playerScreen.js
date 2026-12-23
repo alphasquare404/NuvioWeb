@@ -2766,12 +2766,7 @@ export const PlayerScreen = {
   rememberSelectedStreamPreference(streamCandidate) {
     const prefContentId = String(this.params?.itemId || "").trim();
     const prefVideoId = String(this.params?.videoId || this.params?.itemId || "").trim();
-    if (
-      this.offlineDownloadId ||
-      !streamCandidate?.id ||
-      !prefContentId ||
-      (streamCandidate.clientResolve || streamCandidate.raw?.clientResolve)?.mediaServer
-    ) {
+    if (this.offlineDownloadId || !streamCandidate?.id || !prefContentId) {
       return;
     }
     StreamPreferencesStore.set(prefContentId, prefVideoId, streamCandidate.id, {
