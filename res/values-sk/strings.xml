@@ -4,6 +4,7 @@
     <string name="type_movie">Film</string>
     <string name="type_movies">Filmy</string>
     <string name="type_series">Seriál</string>
+    <string name="type_channel">Kanály</string>
     <string name="type_series_plural">Seriály</string>
     <string name="type_unknown">Neznáme</string>
     <string name="web_manage_addons_title">Spravovať doplnky</string>

@@ -4,6 +4,7 @@
     <string name="type_movie">Ταινία</string>
     <string name="type_movies">Ταινίες</string>
     <string name="type_series">Σειρά</string>
+    <string name="type_channel">Κανάλια</string>
     <string name="type_series_plural">Σειρές</string>
     <string name="type_unknown">Άγνωστο</string>
     <string name="web_manage_addons_title">Διαχείριση πρόσθετων</string>

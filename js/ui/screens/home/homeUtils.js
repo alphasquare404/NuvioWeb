@@ -64,7 +64,7 @@ export function formatContentTypeLabel(type, fallback = "") {
     return I18n.t("type_series", {}, { fallback: "Series" });
   }
   if (normalized === "channel") {
-    return I18n.t("stream_info_channels", {}, { fallback: "Channels" });
+    return I18n.t("type_channel", {}, { fallback: "Channels" });
   }
   if (normalized === "anime") {
     return I18n.t("profile_avatar_category_anime", {}, { fallback: "Anime" });
@@ -79,7 +79,9 @@ function escapeRegExp(value) {
 export function formatCatalogRowTitle(catalogName, type, showTypeSuffix = true) {
   const rawBase = String(catalogName || "").trim();
   const base = rawBase ? rawBase.charAt(0).toUpperCase() + rawBase.slice(1) : "";
-  const typeLabel = formatContentTypeLabel(type || "movie", "movie");
+  // In an add-on catalog "tv" means live channels, not series.
+  const isLiveTv = String(type || "").toLowerCase() === "tv";
+  const typeLabel = formatContentTypeLabel(isLiveTv ? "channel" : type || "movie", "movie");
   if (!base) {
     return typeLabel;
   }

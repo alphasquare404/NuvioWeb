@@ -2,6 +2,7 @@
     <string name="app_name">Nuvio</string>
     <string name="type_movie">Film</string>
     <string name="type_series">Serial</string>
+    <string name="type_channel">Canale</string>
     <string name="home_no_addons">Nu sunt instalate extensii. Adaugă una pentru a începe.</string>
     <string name="home_no_catalog_addons">Nu sunt instalate extensii de catalog. Instalează o extensie de catalog pentru a vedea conținutul.</string>
     <string name="error_generic">A apărut o eroare</string>

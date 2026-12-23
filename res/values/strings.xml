@@ -4,6 +4,7 @@
     <string name="type_movie">Movie</string>
     <string name="type_movies">Movies</string>
     <string name="type_series">Series</string>
+    <string name="type_channel">Channels</string>
     <string name="type_series_plural">Series</string>
     <string name="type_unknown">Unknown</string>
     <string name="web_manage_addons_title">Manage Addons</string>

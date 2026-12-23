@@ -4,6 +4,7 @@
     <string name="type_movie">Film</string>
     <string name="type_movies">Filmler</string>
     <string name="type_series">Dizi</string>
+    <string name="type_channel">Kanallar</string>
     <string name="type_series_plural">Diziler</string>
     <string name="type_unknown">Bilinmiyor</string>
     <string name="web_manage_addons_title">Eklentileri Yönet</string>
