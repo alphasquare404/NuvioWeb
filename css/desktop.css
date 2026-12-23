@@ -13700,6 +13700,7 @@ body.desktop-browser {
 }
 .home-offline-downloads-action:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 .home-offline-reconnect { max-width: 380px; font-size: .9rem; }
+.home-catalog-error { display: grid; justify-items: center; gap: 12px; padding: 32px 24px; text-align: center; }
 
 /* Home and Search still declared their own heading size, rail gap and poster
    radius. Pointing them at the shared tokens is what makes the standard poster
