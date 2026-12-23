@@ -1,5 +1,6 @@
 import { renderAutoplaySources, bindAutoplaySources } from "./autoplaySourcesDialog.js";
 import { renderDownloadSources, bindDownloadSources } from "./downloadSourcesDialog.js";
+import { LibrarySyncService } from "../../../core/profile/librarySyncService.js";
 import { listAutoplayStreamAddons } from "./autoplayAddonSelection.js";
 import { getDownloadAutoSourcePolicy } from "../../../core/offline/downloadSourcePolicy.js";
 import { MediaConnectionsStore } from "../../../core/media/mediaConnections.js";
@@ -3262,13 +3263,16 @@ export const SettingsScreen = {
       : `<span class="settings-account-card-avatar is-initial" style="background:${escapeHtml(colour)}" aria-hidden="true">${escapeHtml(
           (name || "?").slice(0, 1).toUpperCase()
         )}</span>`;
-    // Reachability, which the app can actually observe, rather than a sync
-    // state it cannot vouch for.
+    // Only what was observed: the device being offline, or the last pull from
+    // the account service having failed.
     const online = globalThis.navigator?.onLine !== false;
-    const status = `<span class="settings-account-card-status${online ? "" : " is-offline"}">${escapeHtml(
-      online
-        ? t("network_connection_online", {}, "Online")
-        : t("network_connection_offline", {}, "Offline")
+    const paused = online && LibrarySyncService.getLastPullStatus().state === "error";
+    const status = `<span class="settings-account-card-status${online && !paused ? "" : " is-offline"}">${escapeHtml(
+      paused
+        ? t("account_sync_paused", {}, "Sync paused")
+        : online
+          ? t("network_connection_online", {}, "Online")
+          : t("network_connection_offline", {}, "Offline")
     )}</span>`;
     return `
       <button class="settings-nav-item settings-account-card focusable${
@@ -4273,10 +4277,15 @@ export const SettingsScreen = {
   },
 
   renderAccountStatusCard(value) {
+    const paused = LibrarySyncService.getLastPullStatus().state === "error";
     return `
       <div class="settings-account-status-card">
-        <span class="settings-account-status-icon material-icons" aria-hidden="true">check_circle</span>
-        <span class="settings-account-status-label">${escapeHtml(t("account_signed_in_label", {}, "Signed in"))}</span>
+        <span class="settings-account-status-icon material-icons" aria-hidden="true">${paused ? "sync_problem" : "check_circle"}</span>
+        <span class="settings-account-status-label">${escapeHtml(
+          paused
+            ? t("account_sync_paused", {}, "Sync paused")
+            : t("account_signed_in_label", {}, "Signed in")
+        )}</span>
         <strong class="settings-account-status-value">${escapeHtml(value)}</strong>
       </div>
     `;
