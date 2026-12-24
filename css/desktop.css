@@ -9673,19 +9673,25 @@ html.desktop-browser[data-nav-placement] body .desktop-navigation.is-search-open
 }
 
 .desktop-browser .desktop-navigation-item.is-active {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgb(var(--secondary-color-rgb) / 0.18);
   color: var(--text-color);
 }
 
-.desktop-browser .desktop-navigation-item:focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: 2px;
+.desktop-browser .desktop-navigation .desktop-navigation-item:focus-visible {
+  background: rgb(var(--secondary-color-rgb) / 0.18);
+  color: var(--text-color);
+  outline: none !important;
+  box-shadow: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .desktop-browser .desktop-navigation-item:hover {
-    background: rgba(255, 255, 255, 0.1);
+  .desktop-browser .desktop-navigation .desktop-navigation-item:hover {
+    background: rgb(var(--secondary-color-rgb) / 0.14);
     color: var(--text-color);
+  }
+
+  .desktop-browser .desktop-navigation .desktop-navigation-item.is-active:hover {
+    background: rgb(var(--secondary-color-rgb) / 0.2);
   }
 }
 
@@ -16189,8 +16195,9 @@ html[data-nav-placement="sidebar"].desktop-browser .desktop-navigation-reveal sv
 }
 
 html[data-nav-placement="sidebar"].desktop-browser .desktop-navigation-reveal:focus-visible {
-  outline: 2px solid var(--focus-color);
-  outline-offset: 2px;
+  color: var(--secondary-color);
+  outline: none !important;
+  box-shadow: none;
 }
 
 /* Off to the left until asked for. Translated rather than hidden so it can
@@ -16246,7 +16253,7 @@ html[data-nav-placement="sidebar"].desktop-browser .desktop-navigation-item {
 
 @media (hover: hover) and (pointer: fine) {
   html[data-nav-placement="sidebar"].desktop-browser .desktop-navigation-reveal:hover {
-    color: var(--text-color);
+    color: var(--secondary-color);
   }
 }
 
@@ -16555,6 +16562,297 @@ html[data-nav-rail-corner="bottom-left"][data-nav-placement="sidebar"].nav-rail-
   right: auto;
   left: 8px;
 }
+
+/* --- Sidebar: a persistent, hover-expanding rail --------------------------- */
+
+/* The Sidebar style is always on screen and rests as an icon rail. Hovering
+   the rail widens it into an overlay; leaving the rail folds it back. The strip
+   reserved for the rail never changes, so expanding paints over the page
+   rather than resizing it. Its glass surface comes from the shared navigation
+   rule, so it matches the top bar instead of carrying its own darker paint. */
+html[data-nav-style="sidepanel"].desktop-browser {
+  /* Fluid widths: the rail and the open panel follow the viewport height,
+     with bounds so very short and very tall windows stay usable. */
+  --browser-nav-sidepanel-collapsed-width: min(
+    clamp(64px, 8vh, 88px),
+    calc(100vw - 32px)
+  );
+  --browser-nav-sidepanel-expanded-width: min(
+    clamp(220px, 30vh, 360px),
+    calc(100vw - 32px)
+  );
+  --browser-nav-sidepanel-radius: 22px;
+  --browser-nav-sidepanel-width: var(--browser-nav-sidepanel-collapsed-width);
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-expanded="true"].desktop-browser {
+  --browser-nav-sidepanel-width: var(--browser-nav-sidepanel-expanded-width);
+}
+
+/* The persistent Sidebar has no opener button; the rail's reveal buttons are
+   hidden completely whenever this style is the one in force. */
+html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation-reveal {
+  display: none !important;
+}
+
+/* The rail's corner rules concern its floating panel. The Sidebar is always
+   full-height and always visible, docked by its own left/right side. The
+   extra attribute keeps these overrides ahead of the rail's bottom-corner
+   geometry, which still matches because the placement is shared. */
+html[data-nav-style="sidepanel"][data-nav-rail-corner].desktop-browser
+  .desktop-navigation {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: auto;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: var(--browser-nav-sidepanel-width);
+  max-width: none;
+  height: auto;
+  padding: 24px 14px 18px;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--browser-nav-sidepanel-radius) 0 0
+    var(--browser-nav-sidepanel-radius);
+  box-shadow: -10px 0 30px rgba(0, 0, 0, 0.26);
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transform-origin: center;
+  transition: width 220ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+html[data-nav-style="sidepanel"][data-nav-rail-corner][data-nav-sidebar-side="left"].desktop-browser
+  .desktop-navigation {
+  right: auto;
+  left: 0;
+  border-left: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 0 var(--browser-nav-sidepanel-radius)
+    var(--browser-nav-sidepanel-radius) 0;
+  box-shadow: 10px 0 30px rgba(0, 0, 0, 0.26);
+}
+
+html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+  gap: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation-item {
+  width: 100%;
+  height: 46px;
+  justify-content: center;
+  padding: 0;
+  gap: 0;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation-label {
+  display: none;
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-expanded="true"].desktop-browser
+  .desktop-navigation-item {
+  justify-content: flex-start;
+  padding: 0 14px;
+  gap: 12px;
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-expanded="true"].desktop-browser
+  .desktop-navigation-label {
+  display: block;
+}
+
+html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation-profile {
+  margin-top: auto;
+}
+
+html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation-search {
+  top: 24px;
+  right: 14px;
+  bottom: auto;
+  left: 14px;
+  min-height: 44px;
+  padding-inline: 0;
+}
+
+/* The icon rail keeps its own strip whether it is resting or hovered. Expanding
+   only paints the extra width over the active page; it never grows the space
+   the layout clears for the Sidebar. */
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="left"]
+  .desktop-navigation-enabled {
+  padding-left: var(--browser-nav-sidepanel-collapsed-width);
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="right"]
+  .desktop-navigation-enabled {
+  padding-right: var(--browser-nav-sidepanel-collapsed-width);
+}
+
+/* The Home shelves are deliberately full-bleed and center against the
+   viewport, so the shell clearance above can still leave their first content
+   a few pixels underneath the rail. Give that content the same inset as the
+   reserved Sidebar strip. Continue Watching adds its own 8px inline gutter to
+   the heading and track, so its row padding stops 8px short of that inset. */
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="left"].desktop-browser
+  .home-screen-shell.desktop-navigation-enabled.home-layout-modern
+  .home-modern-catalogs {
+  padding-left: var(--browser-nav-sidepanel-collapsed-width);
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="left"].desktop-browser
+  .home-screen-shell.desktop-navigation-enabled.home-layout-modern
+  .home-row-continue {
+  padding-left: calc(var(--browser-nav-sidepanel-collapsed-width) - 8px);
+}
+
+/* Restore the ordinary left gutter that the centered full-bleed row loses when
+   the shell reserves room on the right. */
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="right"].desktop-browser
+  .home-screen-shell.desktop-navigation-enabled.home-layout-modern
+  .home-modern-catalogs {
+  padding-left: calc(
+    clamp(24px, 2vw, 40px) + var(--browser-nav-sidepanel-collapsed-width) / 2
+  );
+  padding-right: var(--browser-nav-sidepanel-collapsed-width);
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="right"].desktop-browser
+  .home-screen-shell.desktop-navigation-enabled.home-layout-modern
+  .home-row-continue {
+  padding-left: calc(
+    clamp(24px, 2vw, 40px) - 8px + var(--browser-nav-sidepanel-collapsed-width) / 2
+  );
+  padding-right: calc(var(--browser-nav-sidepanel-collapsed-width) - 8px);
+}
+
+/* The hero stays full width behind the Sidebar glass; an inset hero edge shows
+   through the translucent rail, so only the copy and the right-docked hero
+   controls move clear of it. The Home scrollbar gauge (published above) keeps
+   the full-bleed edge exact against the viewport. */
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="left"].desktop-browser
+  .home-screen-shell
+  .home-hero {
+  margin-left: calc(
+    50% - 50vw -
+      (var(--browser-nav-sidepanel-collapsed-width) - var(--browser-home-scrollbar-width, 0px)) / 2
+  );
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="left"].desktop-browser
+  .home-screen-shell
+  .home-hero
+  .home-hero-copy {
+  left: calc(var(--browser-nav-sidepanel-collapsed-width) - var(--browser-nav-sidepanel-radius));
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="right"].desktop-browser
+  .home-screen-shell
+  .home-hero {
+  margin-left: calc(
+    50% - 50vw +
+      (var(--browser-nav-sidepanel-collapsed-width) + var(--browser-home-scrollbar-width, 0px)) / 2
+  );
+}
+
+html[data-nav-style="sidepanel"][data-nav-sidebar-side="right"].desktop-browser
+  .home-screen-shell.home-layout-modern
+  .desktop-hero-carousel {
+  right: calc(
+    var(--browser-hero-gutter) + var(--browser-nav-sidepanel-collapsed-width) -
+      var(--browser-nav-sidepanel-radius)
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-nav-style="sidepanel"].desktop-browser .desktop-navigation {
+    transition: none;
+  }
+}
+
+/* Settings illustration of the same drawer. */
+.desktop-browser .settings-nav-preview-stage.is-sidepanel.is-right .settings-nav-preview-page {
+  inset: 10px 46% 10px 10px;
+}
+
+.desktop-browser .settings-nav-preview-stage.is-sidepanel.is-left .settings-nav-preview-page {
+  inset: 10px 10px 10px 46%;
+}
+
+.desktop-browser .settings-nav-preview-sidepanel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  box-sizing: border-box;
+  width: 40%;
+  padding: 12px 8px 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px 0 0 12px;
+  background: rgba(18, 18, 20, 0.78);
+  box-shadow: -8px 0 16px rgba(0, 0, 0, 0.3);
+}
+
+.desktop-browser .settings-nav-preview-stage.is-sidepanel.is-left .settings-nav-preview-sidepanel {
+  right: auto;
+  left: 0;
+  border-left: 0;
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0 12px 12px 0;
+  box-shadow: 8px 0 16px rgba(0, 0, 0, 0.3);
+}
+
+.desktop-browser .settings-nav-preview-sidepanel .settings-nav-preview-item {
+  display: block;
+  flex: 0 0 auto;
+  width: 100%;
+  height: 10px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.desktop-browser .settings-nav-preview-sidepanel .settings-nav-preview-item.is-active {
+  background: var(--secondary-color);
+}
+
+.desktop-browser .settings-nav-preview-sidepanel .settings-nav-preview-profile {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 12px;
+  margin-top: auto;
+}
+
+.desktop-browser .settings-nav-preview-sidepanel .settings-nav-preview-avatar {
+  flex: 0 0 auto;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.desktop-browser .settings-nav-preview-sidepanel .settings-nav-preview-name {
+  flex: 0 1 auto;
+  width: 42%;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
 
 /* ---------------------------------------------------------------------------
    Landscape cards outside Home.
@@ -24044,5 +24342,26 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
 
   .desktop-browser .settings-shell .desktop-plugin-repository .desktop-plugin-source-list > .desktop-plugin-source > .desktop-plugin-source-actions {
     justify-content: flex-start;
+  }
+}
+
+/* The persistent Sidebar is a viewport overlay. Screens have rail-specific
+   clearances and page offsets for the floating rail; those must not shrink or
+   slide the Sidebar on any of them. */
+html[data-nav-style="sidepanel"][data-layout][data-nav-placement="sidebar"][data-nav-rail-corner][data-nav-sidebar-side].desktop-browser[data-device]
+  .desktop-navigation {
+  top: 0;
+  bottom: 0;
+  height: auto;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transition: width 220ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-nav-style="sidepanel"][data-layout][data-nav-placement="sidebar"][data-nav-rail-corner][data-nav-sidebar-side].desktop-browser[data-device]
+    .desktop-navigation {
+    transition: none;
   }
 }

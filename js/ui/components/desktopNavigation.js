@@ -78,8 +78,9 @@ function renderProfile(profile, selectedRoute) {
 // The rail placement keeps the navigation off screen until it is asked for,
 // which needs something to ask with. It is rendered beside the bar rather than
 // by each screen because the bar is already rendered by all of them, and a
-// screen that forgot the button would have no way back to anywhere.
-// The other two placements keep the bar on screen, so CSS hides this.
+// screen that forgot the button would have no way back to anywhere. The
+// floating bars keep their navigation on screen, and the Sidebar style has its
+// own persistent icon rail, so CSS hides this button for both of those.
 // Both marks are drawn and CSS shows whichever one is true, so the button
 // never has to be rebuilt to change what it says.
 export function renderNavigationRevealButton() {
@@ -122,7 +123,8 @@ export function renderDesktopNavigation({
           return `
             <button class="desktop-navigation-item${isActive ? " is-active" : ""}"
                     type="button"
-                    data-desktop-route="${item.route}"${item.route === "search" ? ' aria-expanded="false"' : ""}${isActive ? ' aria-current="page"' : ""}>
+                    data-desktop-route="${item.route}"
+                    aria-label="${escapeHtml(label)}"${item.route === "search" ? ' aria-expanded="false"' : ""}${isActive ? ' aria-current="page"' : ""}>
               ${renderIcon(item)}
               <span class="desktop-navigation-label">${escapeHtml(label)}</span>
             </button>
@@ -307,6 +309,22 @@ export function closeNavigationRail() {
   setNavigationRailOpen(false);
 }
 
+function setNavigationSidebarExpanded(expanded) {
+  const root = globalThis?.document?.documentElement;
+  if (!root?.dataset) return;
+  if (expanded) root.dataset.navSidebarExpanded = "true";
+  else delete root.dataset.navSidebarExpanded;
+}
+
+// The search action can also be reached by keyboard, without a hover. Keep its
+// inline form usable by expanding the rail for that action as well.
+function ensureSidebarExpanded() {
+  const root = globalThis?.document?.documentElement;
+  if (!root?.dataset || root.dataset.navStyle !== "sidepanel") return;
+  if (root.dataset.navSidebarExpanded === "true") return;
+  setNavigationSidebarExpanded(true);
+}
+
 // Bound once for the page rather than per render: these screens rebuild their
 // markup often, and a listener added on each of those would stack up.
 let dismissBound = false;
@@ -338,6 +356,10 @@ function bindNavigationRailDismiss() {
   // what Back does, which is a bigger decision than this component.
   // Pressing elsewhere closes it, and so does going anywhere.
 }
+
+// The persistent Sidebar expands while the pointer is over its icon rail and
+// folds back to that rail as soon as the pointer leaves it. There is no toggle
+// button; those are the only two transitions.
 
 // --- The bottom bar, which gets out of the way while you read ---------------
 //
@@ -417,6 +439,19 @@ export function bindDesktopNavigationEvents(container) {
   // Every screen opens with the bar at its full size, whatever the last one
   // was left at.
   setBottomNavigationCollapsed(false);
+  container?.querySelectorAll(".desktop-navigation").forEach((nav) => {
+    nav.onmouseenter = () => {
+      const root = globalThis?.document?.documentElement;
+      if (root?.dataset?.navStyle === "sidepanel") setNavigationSidebarExpanded(true);
+    };
+    nav.onmouseleave = () => {
+      const root = globalThis?.document?.documentElement;
+      if (root?.dataset?.navStyle !== "sidepanel") return;
+      // A folded search cannot be used, so leaving the bar closes it as well.
+      if (activeSearch?.form.isConnected) closeNavigationSearch();
+      setNavigationSidebarExpanded(false);
+    };
+  });
   container?.querySelectorAll("[data-desktop-navigation-reveal]").forEach((button) => {
     button.onclick = (event) => {
       event.preventDefault();
@@ -432,9 +467,10 @@ export function bindDesktopNavigationEvents(container) {
       event.preventDefault();
       event.stopPropagation();
       const route = String(button.dataset.desktopRoute || "");
-      if (route === "search")
+      if (route === "search") {
+        ensureSidebarExpanded();
         openNavigationSearch(container, button.closest(".desktop-navigation"), { focus: true });
-      else navigateTo(route);
+      } else navigateTo(route);
     };
   });
   const resultsNav = container?.querySelector(".desktop-navigation[data-search-query]");

@@ -798,6 +798,11 @@
     <string name="layout_modern_sidebar_sub">Aktifkan navigasi bilah sisi mengambang.</string>
     <string name="layout_modern_sidebar_blur">Blur Bilah Sisi Modern</string>
     <string name="layout_modern_sidebar_blur_sub">Aktifkan efek blur untuk permukaan bilah sisi modern.</string>
+    <string name="settings_nav_style_sidebar">Sidebar</string>
+    <string name="settings_nav_sidepanel_side_title">Posisi sidebar</string>
+    <string name="settings_nav_sidepanel_side_subtitle">Sisi tempat sidebar berada. Sidebar membesar saat di-hover dan menciut menjadi ikon saat kursor keluar dari bar.</string>
+    <string name="settings_nav_sidepanel_side_left">Kiri</string>
+    <string name="settings_nav_sidepanel_side_right">Kanan</string>
     <string name="layout_fullscreen_hero_backdrop">Latar Belakang Hero Layar Penuh</string>
     <string name="layout_fullscreen_hero_backdrop_sub">Perluas latar belakang hero untuk mengisi seluruh layar.</string>
     <string name="layout_classic_focus_gradient">Gradien Item Terfokus</string>

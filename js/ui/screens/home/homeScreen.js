@@ -12623,6 +12623,16 @@ export const HomeScreen = {
   // once and handed to CSS rather than restated in each of them.
   syncBrowserHeroGeometry() {
     if (!Platform.isBrowser()) return;
+    // The hero's full-bleed geometry is measured against the Home scroll
+    // container. Publish how much that container spends on its scrollbar so
+    // the Sidebar-aware hero inset can still meet the rail exactly.
+    if (this.container?.style) {
+      const scrollbarWidth = Math.max(
+        0,
+        Number(this.container.offsetWidth || 0) - Number(this.container.clientWidth || 0)
+      );
+      this.container.style.setProperty("--browser-home-scrollbar-width", `${scrollbarWidth}px`);
+    }
     const hero = this.container?.querySelector(".home-modern-hero-card");
     const next = this.container?.querySelector(
       ".home-continue-card:not(.home-continue-card-loading), .home-content-card"

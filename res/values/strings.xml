@@ -501,8 +501,13 @@
     <string name="settings_nav_placement_top">Floating top</string>
     <string name="settings_nav_placement_bottom">Bottom bar</string>
     <string name="settings_nav_placement_sidebar">Side rail</string>
+    <string name="settings_nav_style_sidebar">Sidebar</string>
     <string name="settings_nav_rail_corner_title">Rail corner</string>
     <string name="settings_nav_rail_corner_subtitle">Where the button that opens the rail sits. Top left is left free for Back.</string>
+    <string name="settings_nav_sidepanel_side_title">Sidebar position</string>
+    <string name="settings_nav_sidepanel_side_subtitle">Which side the sidebar sits on. It expands when you hover it and collapses to icons when the pointer leaves it.</string>
+    <string name="settings_nav_sidepanel_side_left">Left</string>
+    <string name="settings_nav_sidepanel_side_right">Right</string>
     <string name="settings_nav_rail_corner_top_right">Top right</string>
     <string name="settings_nav_rail_corner_bottom_right">Bottom right</string>
     <string name="settings_nav_rail_corner_bottom_left">Bottom left</string>

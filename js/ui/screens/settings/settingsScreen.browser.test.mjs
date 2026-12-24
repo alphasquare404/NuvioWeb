@@ -396,3 +396,14 @@ test("wide Settings switches in place while narrow Settings opens a section rout
   }
   assert.match(source, /usesPanels \|\| this\.container\.id !== SETTINGS_SECTION_ROUTE/);
 });
+
+test("the Sidebar navigation choice is withheld from phones and offered to tablets", async () => {
+  const source = await settingsScreenSource();
+  assert.match(source, /const allowSidebarNavigation = deviceClass !== "phone";/);
+  assert.match(source, /option\.id !== "sidepanel" \|\| allowSidebarNavigation/);
+  assert.match(
+    source,
+    /isDesktopBrowser && allowSidebarNavigation && selectedNavStyle === "sidepanel"/
+  );
+  assert.doesNotMatch(source, /option\.id !== "sidepanel" \|\| selectedNavStyle === "sidepanel"/);
+});

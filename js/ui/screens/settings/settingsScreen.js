@@ -86,6 +86,7 @@ import {
 import {
   resolveBrowserNavigationStyle,
   normalizeBrowserNavigationRailCorner,
+  normalizeBrowserNavigationSidebarSide,
   normalizeCatalogCardOrientation,
   LayoutPreferences
 } from "../../../data/local/layoutPreferences.js";
@@ -835,6 +836,11 @@ const BROWSER_NAV_STYLE_OPTIONS = [
     id: "rail",
     labelKey: "settings_nav_style_rail",
     label: "Side rail"
+  },
+  {
+    id: "sidepanel",
+    labelKey: "settings_nav_style_sidebar",
+    label: "Sidebar"
   }
 ];
 
@@ -854,6 +860,19 @@ const BROWSER_NAV_RAIL_CORNER_OPTIONS = [
     id: "bottom-left",
     labelKey: "settings_nav_rail_corner_bottom_left",
     label: "Bottom left"
+  }
+];
+
+const BROWSER_NAV_SIDEPANEL_SIDE_OPTIONS = [
+  {
+    id: "left",
+    labelKey: "settings_nav_sidepanel_side_left",
+    label: "Left"
+  },
+  {
+    id: "right",
+    labelKey: "settings_nav_sidepanel_side_right",
+    label: "Right"
   }
 ];
 
@@ -889,6 +908,24 @@ function renderNavPlacementPreviewMarkup(placementId, railCorner = "top-right") 
         ${page}
         <span class="settings-nav-preview-fab"></span>
         <span class="settings-nav-preview-rail">${items(4)}</span>
+      </span>
+    `;
+  }
+  if (normalized === "sidepanel") {
+    // The persistent sidebar docks left or right; there is no opener button to
+    // draw on these cards.
+    const orientation = String(railCorner || "").toLowerCase();
+    const side = orientation === "left" || orientation === "bottom-left" ? "is-left" : "is-right";
+    return `
+      <span class="settings-nav-preview-stage is-sidepanel ${side}">
+        ${page}
+        <span class="settings-nav-preview-sidepanel">
+          ${items(4)}
+          <span class="settings-nav-preview-profile">
+            <span class="settings-nav-preview-avatar"></span>
+            <span class="settings-nav-preview-name"></span>
+          </span>
+        </span>
       </span>
     `;
   }
@@ -4893,6 +4930,12 @@ export const SettingsScreen = {
       });
     });
 
+    BROWSER_NAV_SIDEPANEL_SIDE_OPTIONS.forEach((option) => {
+      this.actionMap.set(`layout:navSidebarSide:${option.id}`, () => {
+        LayoutPreferences.set({ browserNavigationSidebarSide: option.id });
+      });
+    });
+
     CARD_ORIENTATION_OPTIONS.forEach((option) => {
       this.actionMap.set(`layout:cardOrientation:${option.id}`, () => {
         LayoutPreferences.set({ catalogCardOrientation: option.id });
@@ -5221,14 +5264,18 @@ export const SettingsScreen = {
           ? t("settings.layout.continueWatchingSort.streamingStyle", {}, "Streaming Style")
           : t("settings.layout.continueWatchingSort.default", {}, "Default");
 
-    const wideDevice =
-      String(globalThis?.document?.documentElement?.dataset?.device || "") === "desktop";
+    const deviceClass = String(globalThis?.document?.documentElement?.dataset?.device || "");
+    const wideDevice = deviceClass === "desktop";
+    // Phones leave the persistent Sidebar out; tablets may use it as well.
+    const allowSidebarNavigation = deviceClass !== "phone";
+    const selectedNavStyle = resolveBrowserNavigationStyle(model.layout);
     const navStyleOptions = wideDevice
       ? BROWSER_NAV_STYLE_OPTIONS.filter((option) => option.id !== "bottom")
-      : BROWSER_NAV_STYLE_OPTIONS;
-    const selectedNavStyle = resolveBrowserNavigationStyle(model.layout);
+      : BROWSER_NAV_STYLE_OPTIONS.filter(
+          (option) => option.id !== "sidepanel" || allowSidebarNavigation
+        );
     // Browser only: the television has its own navigation and none of these
-    // three describe it.
+    // four describe it.
     const selectedCardOrientation = normalizeCatalogCardOrientation(
       model.layout.catalogCardOrientation
     );
@@ -5258,8 +5305,11 @@ export const SettingsScreen = {
     const selectedNavRailCorner = normalizeBrowserNavigationRailCorner(
       model.layout.browserNavigationRailCorner
     );
-    // Only the rail has a corner to choose, so the choice only appears once
-    // the rail is the placement in force.
+    const selectedNavSidebarSide = normalizeBrowserNavigationSidebarSide(
+      model.layout.browserNavigationSidebarSide
+    );
+    // The floating side rail keeps its three trigger corners. The persistent
+    // Sidebar style instead docks left or right and has no trigger to place.
     const navRailCornerBody =
       isDesktopBrowser && selectedNavStyle === "rail"
         ? `
@@ -5283,6 +5333,29 @@ export const SettingsScreen = {
         </div>`
         : "";
 
+    const navSidebarSideBody =
+      isDesktopBrowser && allowSidebarNavigation && selectedNavStyle === "sidepanel"
+        ? `
+        <div class="settings-group-card settings-subsection-card">
+          <div class="settings-stack">
+            <div class="settings-group-heading settings-inline-group-heading">
+              <div class="settings-group-title">${escapeHtml(t("settings_nav_sidepanel_side_title", {}, "Sidebar position"))}</div>
+              <div class="settings-group-subtitle">${escapeHtml(t("settings_nav_sidepanel_side_subtitle", {}, "Which side the sidebar sits on. It expands when you hover it and collapses to icons when the pointer leaves it."))}</div>
+            </div>
+            <div class="settings-layout-grid settings-nav-placement-grid">
+              ${BROWSER_NAV_SIDEPANEL_SIDE_OPTIONS.map((option) =>
+                this.renderNavPlacementCard(
+                  option,
+                  selectedNavSidebarSide === option.id,
+                  `layout:navSidebarSide:${option.id}`,
+                  renderNavPlacementPreviewMarkup("sidepanel", option.id)
+                )
+              ).join("")}
+            </div>
+          </div>
+        </div>`
+        : "";
+
     const navStyleBody = isDesktopBrowser
       ? `
         <div class="settings-stack">
@@ -5295,12 +5368,15 @@ export const SettingsScreen = {
                   `layout:navStyle:${option.id}`,
                   option.id === "rail"
                     ? renderNavPlacementPreviewMarkup("sidebar", selectedNavRailCorner)
-                    : renderNavPlacementPreviewMarkup(option.id)
+                    : option.id === "sidepanel"
+                      ? renderNavPlacementPreviewMarkup("sidepanel", selectedNavSidebarSide)
+                      : renderNavPlacementPreviewMarkup(option.id)
                 )
               )
               .join("")}
           </div>
           ${navRailCornerBody}
+          ${navSidebarSideBody}
         </div>`
       : "";
 

@@ -50,6 +50,9 @@ const DEFAULTS = {
   // Which corner the side rail hangs from. Only read when the style is the rail;
   // the floating bar has no corner to put anywhere.
   browserNavigationRailCorner: "top-right",
+  // The Sidebar style is a persistent overlay docked left or right. Its
+  // hover-expanded state is transient and lives on the document element.
+  browserNavigationSidebarSide: "left",
   modernSidebar: false,
   modernSidebarBlur: false,
   hideUnreleasedContent: false,
@@ -136,10 +139,10 @@ export function resolveDefaultBrowserNavigationPlacement() {
  * collapsible side rail, which also owns its corner. Anything unrecognised reads
  * as floating, which is what every build did before the rail existed.
  */
-// Three placements again, but for a different reason than before: a touch device
-// may carry the bar at either edge, while the rail keeps its corner. "floating"
-// is read for older profiles and means the placement the layout would pick.
-const BROWSER_NAVIGATION_STYLES = ["top", "bottom", "rail"];
+// Four placements: a bar at either edge, the compact side rail, and the
+// full-height side panel styled like the navigation bar. "floating" is read
+// for older profiles and means the placement the layout would pick.
+const BROWSER_NAVIGATION_STYLES = ["top", "bottom", "rail", "sidepanel"];
 
 export function normalizeBrowserNavigationStyle(value, legacyPlacement = "") {
   const normalized = String(value || "")
@@ -188,6 +191,15 @@ export function normalizeBrowserNavigationRailCorner(value) {
     .trim()
     .toLowerCase();
   return BROWSER_NAVIGATION_RAIL_CORNERS.includes(normalized) ? normalized : "top-right";
+}
+
+/** The Sidebar style is docked left or right; left is the resting side. */
+export function normalizeBrowserNavigationSidebarSide(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase() === "right"
+    ? "right"
+    : "left";
 }
 
 function normalizeLayoutPreferences(value = {}) {
@@ -281,6 +293,9 @@ function normalizeLayoutPreferences(value = {}) {
     browserNavigationRailCorner: normalizeBrowserNavigationRailCorner(
       merged.browserNavigationRailCorner
     ),
+    browserNavigationSidebarSide: normalizeBrowserNavigationSidebarSide(
+      merged.browserNavigationSidebarSide
+    ),
     modernSidebar,
     modernSidebarBlur: modernSidebar
       ? Boolean(merged.modernSidebarBlur)
@@ -329,11 +344,26 @@ function applyLayoutPresentation(settings) {
   // Only the shape is stored. A floating bar sits on the edge the layout asks
   // for -- bottom on a phone, top on a desktop -- so the placement is derived
   // here, every time, instead of being a third thing to choose and keep in sync.
+  const previousNavStyle = root.dataset.navStyle;
   const navStyle = resolveBrowserNavigationStyle(settings);
   root.dataset.navStyle = navStyle;
+  // The expanded Sidebar is a hover state, not a preference: switching the
+  // navigation style always starts it at its resting icon rail.
+  if (previousNavStyle !== navStyle) {
+    delete root.dataset.navSidebarExpanded;
+  }
   root.dataset.navPlacement =
-    navStyle === "rail" ? "sidebar" : navStyle === "top" ? "top" : "bottom";
+    navStyle === "rail" || navStyle === "sidepanel"
+      ? "sidebar"
+      : navStyle === "top"
+        ? "top"
+        : "bottom";
+  // The rail keeps its floating button corner. The Sidebar style has its own
+  // dock side; hover expansion is tracked separately on the document element.
   root.dataset.navRailCorner = settings.browserNavigationRailCorner;
+  root.dataset.navSidebarSide = normalizeBrowserNavigationSidebarSide(
+    settings.browserNavigationSidebarSide
+  );
 }
 
 export const LayoutPreferences = {
