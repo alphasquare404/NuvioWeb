@@ -55,6 +55,11 @@ import {
   mergeRelayRenditionTracks
 } from "../../../core/player/relayTracks.js";
 import { createEmbeddedSubtitles } from "../../../core/player/clientRemux/embeddedSubtitles.mjs";
+import { isAssSubtitleContent } from "../../../core/player/assSubtitle.js";
+import {
+  createAssSubtitleRenderer,
+  supportsAssSubtitleRendering
+} from "../../../core/player/assRenderer.js";
 import {
   chooseSubtitleAutoSyncReference,
   matchSubtitleAutoSync,
@@ -2347,6 +2352,13 @@ export const PlayerScreen = {
     this.htmlSubtitleRenderTimer = null;
     this.htmlSubtitleActiveCueKey = "";
     this.htmlSubtitleSelectedId = null;
+    this.assSubtitleRenderer = null;
+    this.assSubtitleRendererPromise = null;
+    this.assSubtitleRenderFrame = null;
+    this.assSubtitleActive = false;
+    this.assSubtitleLoadToken = 0;
+    this.assSubtitleLastFrameTime = NaN;
+    this.assSubtitleLastPaused = true;
     this.subtitleCueStyleBindings = new Map();
     this.subtitleCueOriginalState = new WeakMap();
 
@@ -4359,7 +4371,14 @@ export const PlayerScreen = {
         },
         onCues: () => {
           if (!referenceOnly && active()) this.refreshSubtitleCueStyles();
-        }
+        },
+        ...(this.supportsAssSubtitlePlayback?.()
+          ? {
+              onAssScript: (script) => {
+                if (!referenceOnly && active()) this.showPlaybackAssScript(script);
+              }
+            }
+          : {})
       });
       if (!referenceOnly) {
         this.relayTextSubtitles = reader;
@@ -4723,6 +4742,13 @@ export const PlayerScreen = {
       onDecodedCues: (cues) => {
         if (active()) this.showPlaybackSubtitleCues(cues);
       },
+      ...(this.supportsAssSubtitlePlayback?.()
+        ? {
+            onAssScript: (script) => {
+              if (active()) this.showPlaybackAssScript(script);
+            }
+          }
+        : {}),
       makeTransport: () => createRelaySubtitleTransport(context)
     });
     this.relayTextSubtitles.setDelay(Number(this.subtitleDelayMs || 0) / 1000);
@@ -5164,6 +5190,7 @@ export const PlayerScreen = {
         <div id="playerGestureFeedback" class="player-gesture-feedback hidden" aria-live="polite"></div>
 
         <div id="playerHtmlSubtitles" class="player-html-subtitles hidden" aria-hidden="true"></div>
+        <canvas id="playerAssSubtitles" class="player-ass-subtitles hidden" aria-hidden="true"></canvas>
         <canvas id="playerBitmapSubtitles" class="player-bitmap-subtitles hidden" aria-hidden="true"></canvas>
         <div id="playerNativeSubtitles" class="player-html-subtitles player-native-subtitles hidden" aria-hidden="true"><div class="player-native-subtitle-lines"></div></div>
 
@@ -6726,6 +6753,7 @@ export const PlayerScreen = {
           gestureFeedback: uiRoot.querySelector("#playerGestureFeedback"),
           swipeSeekPreview: uiRoot.querySelector("#playerSwipeSeekPreview"),
           htmlSubtitles: uiRoot.querySelector("#playerHtmlSubtitles"),
+          assSubtitles: uiRoot.querySelector("#playerAssSubtitles"),
           bitmapSubtitles: uiRoot.querySelector("#playerBitmapSubtitles"),
           nativeSubtitles: uiRoot.querySelector("#playerNativeSubtitles"),
           seekOverlay: uiRoot.querySelector("#playerSeekOverlay"),
@@ -7760,7 +7788,10 @@ export const PlayerScreen = {
     context = {
       ...context,
       trackingIds: { imdbId, tmdbId, traktId },
-      onSubtitleCues: (cues) => this.showPlaybackSubtitleCues(cues)
+      onSubtitleCues: (cues) => this.showPlaybackSubtitleCues(cues),
+      ...(this.supportsAssSubtitlePlayback?.()
+        ? { onSubtitleAssScript: (script) => this.showPlaybackAssScript(script) }
+        : {})
     };
     const adaptiveKind =
       this.params?.unverifiedPlayback?.sourceUrl === playbackUrl
@@ -10064,6 +10095,8 @@ export const PlayerScreen = {
     this.applySubtitleSdhFilter();
     this.updateBrowserNativeSubtitleOffset();
     this.refreshSubtitleCueStyles();
+    this.assSubtitleLastFrameTime = NaN;
+    this.syncAssSubtitlePlaybackFrame?.({ force: true });
     if (refreshTrackRendering) {
       this.refreshSubtitleTrackRendering();
     }
@@ -10846,6 +10879,7 @@ export const PlayerScreen = {
       this.applyAudioAmplification();
       this.applySubtitlePresentationSettings();
       this.applyAspectMode({ showToast: false });
+      this.syncAssSubtitlePlaybackFrame?.({ force: true });
       this.attemptPendingPlaybackRestore();
       this.setLoadingLogoFillTarget(1);
       this.markPlaybackPresentedAfterAdvance();
@@ -10913,6 +10947,7 @@ export const PlayerScreen = {
       }
       this.attemptPendingPlaybackRestore();
       this.renderHtmlSubtitleOverlayAtCurrentTime();
+      this.syncAssSubtitlePlaybackFrame?.();
       this.syncRotatedNativeSubtitles?.();
       this.updateUiTick();
     };
@@ -13367,6 +13402,7 @@ export const PlayerScreen = {
     this.clearPlaybackStallGuard();
     this.clearRelayTrackData();
     this.clearHtmlSubtitleOverlay();
+    this.clearAssSubtitleOverlay?.();
     this.clearSubtitleCueStyleBindings();
     if (resetSilentAudioState) {
       this.silentAudioFallbackAttempts.clear();
@@ -15124,13 +15160,10 @@ export const PlayerScreen = {
     return this.applySubtitleAssAlignmentToVtt(`WEBVTT\n\n${normalized}`);
   },
 
-  async resolveSubtitlePlaybackUrl(url, { timeoutMs = 0 } = {}) {
+  async fetchSubtitlePlaybackSource(url, { timeoutMs = 0 } = {}) {
     const original = String(url || "").trim();
-    if (!original) {
-      return "";
-    }
-    if (/^(blob:|data:)/i.test(original)) {
-      return original;
+    if (!original || /^(blob:|data:)/i.test(original)) {
+      return null;
     }
     const effectiveTimeoutMs = Number(timeoutMs) > 0 ? Number(timeoutMs) : 0;
     const requestController =
@@ -15165,13 +15198,28 @@ export const PlayerScreen = {
       }
       const body = await response.text();
       const contentType = String(response.headers?.get("content-type") || "").toLowerCase();
-      return this.createSubtitleObjectUrl(body, original, contentType);
-    } catch (_) {
-      return original;
+      return { body, contentType, sourceUrl: original };
     } finally {
       if (requestTimeoutId) {
         clearTimeout(requestTimeoutId);
       }
+    }
+  },
+
+  async resolveSubtitlePlaybackUrl(url, { timeoutMs = 0 } = {}) {
+    const original = String(url || "").trim();
+    if (!original) {
+      return "";
+    }
+    if (/^(blob:|data:)/i.test(original)) {
+      return original;
+    }
+    try {
+      const source = await this.fetchSubtitlePlaybackSource(original, { timeoutMs });
+      if (!source) return original;
+      return this.createSubtitleObjectUrl(source.body, original, source.contentType);
+    } catch (_) {
+      return original;
     }
   },
 
@@ -15396,6 +15444,171 @@ export const PlayerScreen = {
     );
     this.renderHtmlSubtitleOverlayCue(activeCues);
     return true;
+  },
+
+  supportsAssSubtitlePlayback() {
+    return Environment.isBrowser() && supportsAssSubtitleRendering();
+  },
+
+  assSubtitleCanvas() {
+    return this.uiRefs?.assSubtitles || document.getElementById("playerAssSubtitles");
+  },
+
+  assSubtitleMediaTime() {
+    const mediaTime = Math.max(0, Number(this.getPlaybackCurrentSeconds?.() || 0));
+    const delaySeconds = Number(this.subtitleDelayMs || 0) / 1000;
+    const alignment = this.subtitleAutoSyncAlignment;
+    return Math.max(
+      0,
+      (mediaTime - delaySeconds - Number(alignment?.offsetSeconds || 0)) /
+        (Number(alignment?.scale) || 1)
+    );
+  },
+
+  async ensureAssSubtitleRenderer() {
+    if (this.assSubtitleRenderer) return this.assSubtitleRenderer;
+    if (!this.assSubtitleRendererPromise) {
+      const canvas = this.assSubtitleCanvas();
+      if (!canvas) throw Error("ass-subtitle-canvas-unavailable");
+      this.positionAssSubtitleCanvas();
+      const video = PlayerController.video;
+      this.assSubtitleRendererPromise = createAssSubtitleRenderer({
+        canvas,
+        videoWidth: Number(video?.videoWidth || 0) || 1920,
+        videoHeight: Number(video?.videoHeight || 0) || 1080
+      })
+        .then((renderer) => {
+          this.assSubtitleRenderer = renderer;
+          return renderer;
+        })
+        .catch((error) => {
+          this.assSubtitleRendererPromise = null;
+          throw error;
+        });
+    }
+    return this.assSubtitleRendererPromise;
+  },
+
+  positionAssSubtitleCanvas() {
+    const canvas = this.assSubtitleCanvas();
+    const root = this.uiRefs?.root;
+    const video = PlayerController.video;
+    if (!canvas || !root || !video) return;
+    const surface = PlayerController.clientRemux?.canvas || video;
+    const picture = playerLocalRect(surface, this.browserOrientation);
+    const shell = playerLocalRect(root, this.browserOrientation);
+    if (!picture || !shell || !(picture.width > 0) || !(picture.height > 0)) return;
+    Object.assign(canvas.style, {
+      position: "absolute",
+      right: "auto",
+      bottom: "auto",
+      left: `${picture.left - shell.left}px`,
+      top: `${picture.top - shell.top}px`,
+      width: `${picture.width}px`,
+      height: `${picture.height}px`
+    });
+  },
+
+  stopAssSubtitleRenderLoop() {
+    if (this.assSubtitleRenderFrame != null) {
+      if (typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(this.assSubtitleRenderFrame);
+      } else {
+        clearTimeout(this.assSubtitleRenderFrame);
+      }
+    }
+    this.assSubtitleRenderFrame = null;
+  },
+
+  async showPlaybackAssScript(payload) {
+    if (!payload?.content) {
+      this.clearAssSubtitleOverlay();
+      return;
+    }
+    if (!this.supportsAssSubtitlePlayback()) return;
+    const loadToken = Number(this.assSubtitleLoadToken || 0) + 1;
+    this.assSubtitleLoadToken = loadToken;
+    this.clearHtmlSubtitleOverlay();
+    const canvas = this.assSubtitleCanvas();
+    if (canvas) {
+      this.positionAssSubtitleCanvas();
+      canvas.classList.remove("hidden");
+      canvas.setAttribute("aria-hidden", "false");
+    }
+    this.assSubtitleActive = true;
+    try {
+      const renderer = await this.ensureAssSubtitleRenderer();
+      if (loadToken !== this.assSubtitleLoadToken) return;
+      await renderer.show({ content: payload.content, fonts: payload.fonts || [] });
+      if (loadToken !== this.assSubtitleLoadToken || !this.assSubtitleActive) return;
+      this.assSubtitleLastFrameTime = NaN;
+      this.assSubtitleLastPaused = true;
+      this.syncAssSubtitlePlaybackFrame({ force: true });
+    } catch (_) {
+      if (loadToken === this.assSubtitleLoadToken) this.clearAssSubtitleOverlay();
+    }
+  },
+
+  clearAssSubtitleOverlay() {
+    this.assSubtitleLoadToken = Number(this.assSubtitleLoadToken || 0) + 1;
+    this.assSubtitleActive = false;
+    this.assSubtitleLastFrameTime = NaN;
+    this.assSubtitleLastPaused = true;
+    this.stopAssSubtitleRenderLoop();
+    const canvas = this.assSubtitleCanvas();
+    if (canvas) {
+      canvas.classList.add("hidden");
+      canvas.setAttribute("aria-hidden", "true");
+    }
+    if (this.assSubtitleRenderer) {
+      void this.assSubtitleRenderer.show({ content: null }).catch(() => {});
+    }
+  },
+
+  startAssSubtitleRenderLoop() {
+    if (!this.assSubtitleActive || this.assSubtitleRenderFrame != null) return;
+    const tick = () => {
+      this.assSubtitleRenderFrame = null;
+      if (!this.assSubtitleActive) return;
+      this.renderAssSubtitleFrame();
+      if (PlayerController.video?.paused) return;
+      this.assSubtitleRenderFrame =
+        typeof requestAnimationFrame === "function"
+          ? requestAnimationFrame(tick)
+          : setTimeout(tick, 33);
+    };
+    this.assSubtitleRenderFrame =
+      typeof requestAnimationFrame === "function"
+        ? requestAnimationFrame(tick)
+        : setTimeout(tick, 33);
+  },
+
+  renderAssSubtitleFrame({ force = false } = {}) {
+    if (!this.assSubtitleActive) return;
+    const renderer = this.assSubtitleRenderer;
+    if (!renderer?.hasContent) return;
+    const time = this.assSubtitleMediaTime();
+    const paused = Boolean(PlayerController.video?.paused);
+    if (!force && paused && this.assSubtitleLastPaused && this.assSubtitleLastFrameTime === time) {
+      return;
+    }
+    this.assSubtitleLastFrameTime = time;
+    this.assSubtitleLastPaused = paused;
+    this.positionAssSubtitleCanvas();
+    const video = PlayerController.video;
+    const width = Number(video?.videoWidth || 0) || 1920;
+    const height = Number(video?.videoHeight || 0) || 1080;
+    void renderer.renderAt(time, { width, height }).catch(() => {});
+  },
+
+  syncAssSubtitlePlaybackFrame({ force = false } = {}) {
+    if (!this.assSubtitleActive) return;
+    if (PlayerController.video?.paused) {
+      this.renderAssSubtitleFrame({ force: true });
+      return;
+    }
+    if (force) this.renderAssSubtitleFrame({ force: true });
+    this.startAssSubtitleRenderLoop();
   },
 
   startBitmapSubtitleRenderLoop(durationMs = 20000) {
@@ -17607,6 +17820,7 @@ export const PlayerScreen = {
     }
     const selectionToken = Number(this.subtitleSelectionToken || 0) + 1;
     this.subtitleSelectionToken = selectionToken;
+    this.clearAssSubtitleOverlay?.();
     this.cancelAddonSubtitleAutoSync?.();
     const pointerScrollTransaction = this.subtitlePointerScrollTransaction;
     if (pointerScrollTransaction) {
@@ -18098,9 +18312,33 @@ export const PlayerScreen = {
     this.clearMountedExternalSubtitleTracks();
     if (this.usesPlaybackSubtitleOverlay()) this.clearHtmlSubtitleOverlay();
 
-    const resolvedSubtitleUrl = await this.resolveSubtitlePlaybackUrl(subtitle.url, {
-      timeoutMs: 10000
-    });
+    let source = null;
+    try {
+      source = await this.fetchSubtitlePlaybackSource(subtitle.url, { timeoutMs: 10000 });
+    } catch (_) {
+      source = null;
+    }
+    if (!isCurrentSelection()) {
+      this.settleSubtitlePointerScrollTransaction(selectionToken);
+      return;
+    }
+    if (source && this.supportsAssSubtitlePlayback?.() && isAssSubtitleContent(source.body)) {
+      this.showPlaybackAssScript({
+        trackId: subtitleId,
+        codec: "S_TEXT/ASS",
+        language: subtitle.lang || "",
+        name: subtitle.fileName || "",
+        source: "addon",
+        content: source.body
+      });
+      this.settleSubtitlePointerScrollTransaction(selectionToken);
+      return;
+    }
+    const resolvedSubtitleUrl = source
+      ? this.createSubtitleObjectUrl(source.body, subtitle.url, source.contentType)
+      : await this.resolveSubtitlePlaybackUrl(subtitle.url, {
+          timeoutMs: 10000
+        });
     if (!isCurrentSelection() || !resolvedSubtitleUrl) {
       this.settleSubtitlePointerScrollTransaction(selectionToken);
       return;
@@ -20183,6 +20421,7 @@ export const PlayerScreen = {
         });
     }
     this.updateBrowserNativeSubtitleOffset();
+    this.positionAssSubtitleCanvas?.();
     if (showToast) {
       this.showAspectToast(mode.label);
     }
@@ -23678,6 +23917,15 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       this.subtitleLoading = false;
       this.manifestLoading = false;
       this.clearHtmlSubtitleOverlay();
+      this.clearAssSubtitleOverlay();
+      const assRenderer = this.assSubtitleRenderer;
+      const pendingAssRenderer = this.assSubtitleRendererPromise;
+      this.assSubtitleRenderer = null;
+      this.assSubtitleRendererPromise = null;
+      if (assRenderer) void assRenderer.destroy().catch(() => {});
+      else if (pendingAssRenderer) {
+        void pendingAssRenderer.then((renderer) => renderer.destroy()).catch(() => {});
+      }
       if (this.sourceLogoRenderTimer) {
         clearTimeout(this.sourceLogoRenderTimer);
         this.sourceLogoRenderTimer = null;

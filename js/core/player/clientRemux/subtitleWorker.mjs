@@ -60,7 +60,17 @@ self.onmessage = ({ data }) => {
     abort = new AbortController();
     serial = reader
       .open(abort.signal)
-      .then((tracks) => postMessage({ type: "tracks", sourceId, tracks, limits: SUBTITLE_LIMITS }))
+      .then((tracks) =>
+        postMessage({
+          type: "tracks",
+          sourceId,
+          tracks,
+          limits: SUBTITLE_LIMITS,
+          fontAttachments: reader
+            .fontAttachments()
+            .map(({ name, mime, size }) => ({ name, mime, size }))
+        })
+      )
       .catch((error) => postMessage({ type: "error", sourceId, reason: reason(error) }));
     return;
   }
@@ -72,7 +82,12 @@ self.onmessage = ({ data }) => {
   }
   latest = data.requestId;
   abort?.abort();
-  if (data.type === "window" || data.type === "timeline" || data.type === "bitmap")
+  if (
+    data.type === "window" ||
+    data.type === "timeline" ||
+    data.type === "bitmap" ||
+    data.type === "fonts"
+  )
     serial = serial
       .catch(() => {})
       .then(async () => {
@@ -84,11 +99,21 @@ self.onmessage = ({ data }) => {
               ? await reader.timeline(data.trackId, abort.signal)
               : data.type === "bitmap"
                 ? await reader.readBitmapTrack(data.trackId, abort.signal)
-                : await reader.window(data.trackId, data.time, { signal: abort.signal });
+                : data.type === "fonts"
+                  ? await reader.readFontAttachments(abort.signal)
+                  : await reader.window(data.trackId, data.time, {
+                      signal: abort.signal,
+                      ...(Number.isFinite(data.ahead) ? { ahead: data.ahead } : {}),
+                      ...(Number.isFinite(data.behind) ? { behind: data.behind } : {})
+                    });
           if (data.requestId === latest)
             postMessage(
               { type: data.type, sourceId, requestId: data.requestId, result },
-              data.type === "bitmap" && result?.bytes ? [result.bytes.buffer] : []
+              data.type === "bitmap" && result?.bytes
+                ? [result.bytes.buffer]
+                : data.type === "fonts"
+                  ? result.map((font) => font.bytes.buffer)
+                  : []
             );
         } catch (error) {
           if (error.name !== "AbortError" && data.requestId === latest)

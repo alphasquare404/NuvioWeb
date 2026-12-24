@@ -1,6 +1,7 @@
 import { cueText } from "./mkvTextSubtitles.mjs";
 import { bitmapSubtitleFormat } from "./bitmapSubtitleTrack.js";
 import { BitmapSubtitleDecoder } from "../bitmapSubtitleDecoder.js";
+import { buildAssScriptFromMkvEvents, isAssSubtitleCodec } from "../assSubtitle.js";
 export function clearSubtitleCues(track) {
   if (!track) return;
   track.mode = "hidden";
@@ -17,6 +18,7 @@ export function createEmbeddedSubtitles({
   onTracks,
   onCues,
   onDecodedCues,
+  onAssScript,
   onStatus,
   makeTransport = null,
   resolveSource,
@@ -41,8 +43,16 @@ export function createEmbeddedSubtitles({
     timelineRequest = null,
     bitmap = null,
     bitmapSelected = false,
-    bitmapFormat = null;
+    bitmapFormat = null,
+    fontAttachments = [],
+    assFonts = [],
+    assFontState = "idle",
+    assFontRequestId = null,
+    assFontsDelivered = false;
   const track = () => node?.track;
+  const selectedTrack = () => list.find((entry) => String(entry.id) === String(selected));
+  const usesAssRenderer = (candidate = selectedTrack()) =>
+    Boolean(onAssScript && candidate && isAssSubtitleCodec(candidate.codec));
   function notify() {
     onStatus({ subtitle: snapshot() });
   }
@@ -52,10 +62,43 @@ export function createEmbeddedSubtitles({
   function clear() {
     revision++;
     onDecodedCues?.([]);
+    if (usesAssRenderer()) onAssScript(null);
     clearSubtitleCues(track());
     bitmap?.dispose?.();
     bitmap = null;
     bitmapFormat = null;
+  }
+  function resetAssFonts() {
+    fontAttachments = [];
+    assFonts = [];
+    assFontState = "idle";
+    assFontRequestId = null;
+    assFontsDelivered = false;
+  }
+  function beginAssFontLoad() {
+    if (!onAssScript) return;
+    if (!fontAttachments.length) {
+      assFontState = "ready";
+      return;
+    }
+    if (assFontState !== "idle") return;
+    assFontState = "loading";
+    assFontRequestId = ++request;
+    worker?.postMessage({ type: "fonts", sourceId, requestId: assFontRequestId });
+  }
+  function finishAssFontLoad(fonts = []) {
+    assFonts = fonts.map((font) => font?.bytes).filter(Boolean);
+    assFontState = "ready";
+    assFontRequestId = null;
+    if (selected !== null && usesAssRenderer()) load(getTime(), true);
+    notify();
+  }
+  function failAssFontLoad() {
+    assFonts = [];
+    assFontState = "failed";
+    assFontRequestId = null;
+    if (selected !== null && usesAssRenderer()) load(getTime(), true);
+    notify();
   }
   function dispose() {
     bitmap?.dispose?.();
@@ -80,6 +123,7 @@ export function createEmbeddedSubtitles({
     state = "off";
     reason = null;
     stats = {};
+    resetAssFonts();
   }
   function cancelPreparation() {
     if (!preparation) return;
@@ -112,7 +156,8 @@ export function createEmbeddedSubtitles({
       sourceId,
       requestId: request,
       trackId: candidate.id,
-      time: Math.max(0, getTime() - delay)
+      time: Math.max(0, getTime() - delay),
+      ...(onAssScript && isAssSubtitleCodec(candidate.codec) ? { ahead: 20, behind: 10 } : {})
     });
     return promise;
   }
@@ -160,6 +205,23 @@ export function createEmbeddedSubtitles({
     stats = result.stats;
     state = "showing";
     reason = null;
+    const candidate = selectedTrack();
+    if (usesAssRenderer(candidate)) {
+      const fonts = assFontsDelivered ? [] : assFonts.slice();
+      if (fonts.length) assFontsDelivered = true;
+      onAssScript({
+        trackId: candidate.id,
+        codec: candidate.codec,
+        language: candidate.language || "",
+        name: candidate.name || "",
+        from: result.from,
+        to: result.to,
+        fonts,
+        content: buildAssScriptFromMkvEvents(candidate.assHeader || "", result.cues)
+      });
+      notify();
+      return;
+    }
     if (onDecodedCues) {
       onDecodedCues(result.cues.map((cue) => ({ ...cue, text: cueText(cue.text) })));
       notify();
@@ -187,6 +249,18 @@ export function createEmbeddedSubtitles({
   function load(time, force = false) {
     if (bitmapSelected) return;
     if (!worker || selected === null) return;
+    const candidate = selectedTrack();
+    if (usesAssRenderer(candidate)) {
+      beginAssFontLoad();
+      if (assFontState === "loading") {
+        pending = false;
+        if (state !== "loading") {
+          state = "loading";
+          notify();
+        }
+        return;
+      }
+    }
     const target = Math.max(0, time - delay);
     if (!force && (pending || (window && target >= window.from && target < window.to - 8))) return;
     pending = true;
@@ -199,7 +273,8 @@ export function createEmbeddedSubtitles({
       sourceId,
       requestId: request,
       trackId: selected,
-      time: target
+      time: target,
+      ...(usesAssRenderer() ? { ahead: 20, behind: 10 } : {})
     });
   }
   function select(id) {
@@ -208,8 +283,15 @@ export function createEmbeddedSubtitles({
     cancelPreparation();
     if (!candidate && selected === null && (id === null || id === -1 || id === "off")) return true;
     if (id !== null && id !== -1 && id !== "off" && !candidate?.supported) return false;
-    request++;
-    worker?.postMessage({ type: "cancel", sourceId, requestId: request });
+    const preserveFontLoad = usesAssRenderer(candidate) && assFontState === "loading";
+    if (!preserveFontLoad) {
+      request++;
+      worker?.postMessage({ type: "cancel", sourceId, requestId: request });
+      if (assFontState === "loading") {
+        assFontState = "idle";
+        assFontRequestId = null;
+      }
+    }
     pending = false;
     clear();
     window = null;
@@ -233,6 +315,18 @@ export function createEmbeddedSubtitles({
     if (selected === null) {
       state = "off";
       notify();
+      return true;
+    }
+    if (usesAssRenderer(candidate)) {
+      state = "loading";
+      reason = null;
+      beginAssFontLoad();
+      notify();
+      if (assFontState !== "loading") {
+        if (preparedAtCurrentTime(selected)) showWindow(prepared.result);
+        else load(getTime(), true);
+      }
+      prepared = null;
       return true;
     }
     if (onDecodedCues) {
@@ -301,10 +395,31 @@ export function createEmbeddedSubtitles({
             reason: "bitmap-subtitle-extraction-unsupported"
           };
         });
+        fontAttachments = Array.isArray(data.fontAttachments) ? data.fontAttachments : [];
+        assFonts = [];
+        assFontsDelivered = false;
+        assFontRequestId = null;
+        assFontState = fontAttachments.length ? "idle" : "ready";
         state = "ready";
         onTracks();
         notify();
         beginTimeline();
+        return;
+      }
+      if (
+        data.type === "fonts" &&
+        assFontRequestId !== null &&
+        data.requestId === assFontRequestId
+      ) {
+        finishAssFontLoad(data.result);
+        return;
+      }
+      if (
+        data.type === "error" &&
+        assFontState === "loading" &&
+        data.requestId === assFontRequestId
+      ) {
+        failAssFontLoad();
         return;
       }
       if (data.requestId !== undefined && data.requestId !== request) return;

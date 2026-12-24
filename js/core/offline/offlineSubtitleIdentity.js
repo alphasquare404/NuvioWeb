@@ -63,10 +63,10 @@ export function offlineSubtitleExtension(track = {}) {
   return subtitleExtension(track);
 }
 
-// Native browser text tracks require WebVTT. The Player converts SubRip to
-// VTT, but ASS/SSA need a full dialogue-to-VTT conversion that it does not
-// currently provide. Keep this check shared by download persistence and local
-// playback so an unreadable response can never be recorded as completed.
+// Native browser text tracks require WebVTT. Online playback renders ASS/SSA
+// through libass, but the offline file path still stores only VTT/SRT text
+// tracks. Keep this check shared by download persistence and local playback so
+// an unreadable response can never be recorded as completed.
 export function detectOfflineSubtitleFormat(content = "") {
   const value = String(content || "").replace(/^\uFEFF/, "").trim();
   if (/^WEBVTT(?:\s|$)/i.test(value)) return "vtt";

@@ -50,7 +50,8 @@ export function createClientRemux({
   onError = () => {},
   onTracks = () => {},
   onCues = () => {},
-  onDecodedCues
+  onDecodedCues,
+  onAssScript
 }) {
   const DefaultSource = globalThis.ManagedMediaSource || globalThis.MediaSource;
   const useMemoryStaging = memoryStaging && !transcode;
@@ -85,6 +86,7 @@ export function createClientRemux({
     onTracks,
     onCues,
     onDecodedCues,
+    onAssScript,
     resolveSource: (url, signal) => (canResolveSource(url) ? resolveSource(url, signal) : null),
     resolveHead: (url, signal) =>
       resolveMediaHead?.(

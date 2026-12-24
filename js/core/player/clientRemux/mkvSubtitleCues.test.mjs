@@ -74,15 +74,31 @@ test("oversized cue catalogs still fall back within the byte limit", async () =>
   assert.equal(index.records, 0);
 });
 
-test("AutoSync reads cue timing without block offsets and keeps playback validation strict", async () => {
+test("AutoSync timing remains readable and a Cues entry without duration stays resolvable", async () => {
   const timingOnlyPoint = element("bb", [
     element("b3", Buffer.from([42])),
-    element("b7", [element("f7", Buffer.from([3])), element("f1", Buffer.from([1]))])
+    element("b7", [
+      element("f7", Buffer.from([3])),
+      element("f1", Buffer.from([1])),
+      element("f0", Buffer.from([1]))
+    ])
   ]);
   const { index } = reader(element("1c53bb6b", [timingOnlyPoint]));
 
   assert.deepEqual(await index.timeline(3), [{ startMs: 42, durationMs: null }]);
   await index.load(undefined, 3);
-  assert.equal(index.availability(3), "subtitle-cue-duration-missing");
-  assert.equal(index.records, 0);
+  assert.equal(index.availability(3), null);
+  assert.equal(index.records, 1);
+  assert.ok(
+    Number.isNaN(index.data[2]),
+    "playback keeps the duration unknown until it reads the block"
+  );
+});
+
+test("a Cues entry without duration is only a candidate while its start is recent", () => {
+  const index = new MkvSubtitleCues({});
+  index.records = 2;
+  index.data = new Float64Array([4, 90, NaN, 0, 0, 90, 4, 20, NaN, 0, 0, 20]);
+  assert.deepEqual(index.candidates(4, 100, 120), [0]);
+  assert.deepEqual(index.candidates(4, 200, 220), []);
 });

@@ -7,7 +7,15 @@ import { clientMediaUrlResolver } from "../streams/clientMediaUrlResolver.js";
 import { normalizeTrackLanguageCode } from "./trackLanguage.js";
 import { rankPreferredAudioOptions } from "./audioTrackRoles.js";
 
-export function createDecodePlayer({ video, requestHeaders, languages, emit, onError, onCues }) {
+export function createDecodePlayer({
+  video,
+  requestHeaders,
+  languages,
+  emit,
+  onError,
+  onCues,
+  onAssScript
+}) {
   const audioContext = takeDecodeAudioContext();
   const abort = new AbortController();
   const { signal } = abort;
@@ -207,6 +215,7 @@ export function createDecodePlayer({ video, requestHeaders, languages, emit, onE
           getTime: () => time() + playback.sourceStart,
           onTracks: () => emit("audiotrackschanged"),
           onCues: () => {},
+          onAssScript,
           onDecodedCues: (cues) =>
             onCues(
               cues.map((cue) => ({

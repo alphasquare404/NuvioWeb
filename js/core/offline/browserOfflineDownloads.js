@@ -793,7 +793,10 @@ export async function downloadBrowserOfflineSubtitle(input = {}) {
     const loadable = isOfflineSubtitleTextLoadable(body);
     if (!body.trim()) throw new Error("Subtitle download was empty.");
     if (!loadable) {
-      const reason = detectedFormat === "ass" ? "ASS/SSA subtitle playback is unsupported." : "Subtitle response is not a supported text track.";
+      const reason =
+        detectedFormat === "ass"
+          ? "Offline ASS/SSA subtitle files are not supported yet."
+          : "Subtitle response is not a supported text track.";
       throw new Error(reason);
     }
     const extension = detectedFormat;

@@ -1860,7 +1860,8 @@ export const PlayerController = {
       playbackPlan = null,
       decodePlayback = null,
       cloudSessionToken = null,
-      onSubtitleCues = null
+      onSubtitleCues = null,
+      onSubtitleAssScript = null
     } = {}
   ) {
     if (!this.video) return;
@@ -1949,6 +1950,9 @@ export const PlayerController = {
         },
         onCues: (cues) => {
           if (active()) onSubtitleCues?.(cues);
+        },
+        onAssScript: (script) => {
+          if (active()) onSubtitleAssScript?.(script);
         }
       });
       this.clientRemux = runtime;
@@ -2003,6 +2007,11 @@ export const PlayerController = {
           onSubtitleCues &&
           ((cues) => {
             if (this.isPlaybackRequestActive(playToken, requestedUrl)) onSubtitleCues(cues);
+          }),
+        onAssScript:
+          onSubtitleAssScript &&
+          ((script) => {
+            if (this.isPlaybackRequestActive(playToken, requestedUrl)) onSubtitleAssScript(script);
           }),
         onStatus: () => {
           if (this.isPlaybackRequestActive(playToken, requestedUrl))

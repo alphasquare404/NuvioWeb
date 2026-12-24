@@ -1,12 +1,16 @@
 // Optional Matroska subtitle index. No video-index lookback guesses.
 export const CUE_LIMITS = Object.freeze({
-  cueRecords: 16384,
-  cueIndexBytes: 4 * 1024 ** 2,
+  cueRecords: 65536,
+  cueIndexBytes: 8 * 1024 ** 2,
   // Multilingual files can have hundreds of thousands of tiny cue elements
-  // even within the 4 MiB index limit (45 subtitle tracks need ~295k).
+  // even within the index byte limit (45 subtitle tracks need ~295k).
   // Keep CPU work bounded independently of bytes and retained track records.
   cueElements: 1000000,
-  cueResolvedEntries: 512,
+  cueResolvedEntries: 8192,
+  // ASS signs can contain dozens of overdrawn events per second. A window of
+  // several seconds of a single karaoke/sign effect routinely exceeds 512
+  // events, so this is bounded by the reader's own window budget instead.
+  cueWindowCandidates: 8192,
   seekHeads: 4
 });
 const C = {
@@ -25,6 +29,10 @@ const C = {
   codecState: 0xea
 };
 const FIELDS = 6,
+  // Only used for Cues entries without CueDuration. The block itself still
+  // supplies the exact end; this bounds how far back such a position is kept
+  // as a candidate before it is resolved.
+  UNKNOWN_DURATION_LOOKBACK = 60,
   invalid = () => {
     throw Error("subtitle-cues-invalid");
   };
@@ -148,24 +156,19 @@ export class MkvSubtitleCues {
         if (time === null) invalid();
         for (const pos of positions) {
           if (pos.cluster === undefined) invalid();
-          if (
-            !timingOnly &&
-            (!(pos.duration > 0) || pos.relative === undefined || pos.codecState)
-          ) {
+          if (!timingOnly && (pos.relative === undefined || pos.codecState)) {
             reasons.set(
               pos.track,
-              !(pos.duration > 0)
-                ? "subtitle-cue-duration-missing"
-                : pos.relative === undefined
-                  ? "subtitle-cue-position-missing"
-                  : "subtitle-cue-codec-state"
+              pos.relative === undefined
+                ? "subtitle-cue-position-missing"
+                : "subtitle-cue-codec-state"
             );
             continue;
           }
           if (records >= CUE_LIMITS.cueRecords) throw Error("subtitle-cues-record-budget");
-          const start = time * r.scale - track.delay,
-            end = start + (pos.duration ?? 0) * r.scale;
-          if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) invalid();
+          const start = time * r.scale - track.delay;
+          const end = pos.duration > 0 ? start + pos.duration * r.scale : timingOnly ? start : NaN;
+          if (!Number.isFinite(start) || (Number.isFinite(end) && end < start)) invalid();
           data.set(
             [pos.track, start, end, this.absolute(pos.cluster), pos.relative ?? 0, time],
             records++ * FIELDS
@@ -257,8 +260,18 @@ export class MkvSubtitleCues {
     const selected = [];
     for (let i = 0; i < this.records; i++) {
       const n = i * FIELDS;
-      if (this.data[n] === track && this.data[n + 2] > from && this.data[n + 1] < to) {
-        if (selected.length >= 512) throw Error("subtitle-window-budget");
+      const start = this.data[n + 1];
+      const end = this.data[n + 2];
+      // A Matroska Cues entry may omit CueDuration. Keep the position and
+      // resolve the real end from the block on demand; a recent-start lookback
+      // catches long effects that started before the window.
+      const overlaps = Number.isFinite(end)
+        ? end > from && start < to
+        : start < to && start >= from - UNKNOWN_DURATION_LOOKBACK;
+      if (this.data[n] === track && overlaps) {
+        if (selected.length >= CUE_LIMITS.cueWindowCandidates) {
+          throw Error("subtitle-window-budget");
+        }
         selected.push(i);
       }
     }
@@ -275,6 +288,7 @@ export class MkvSubtitleCues {
     const r = this.reader,
       n = index * FIELDS,
       [, expectedStart, expectedEnd, clusterAt, relative] = this.data.subarray(n, n + FIELDS),
+      hasExpectedEnd = Number.isFinite(expectedEnd),
       cluster = await r.header(clusterAt, r.end, signal);
     if (cluster.id !== 0x1f43b675 || cluster.unknown) invalid();
     let timestamp = null;
@@ -315,9 +329,10 @@ export class MkvSubtitleCues {
       !record ||
       record[0] !== track.id ||
       Math.abs(record[1] - expectedStart) > 1e-6 ||
-      Math.abs(record[2] - expectedEnd) > 1e-6
+      (hasExpectedEnd && Math.abs(record[2] - expectedEnd) > 1e-6)
     )
       throw Error("subtitle-cue-timing-mismatch");
+    if (!hasExpectedEnd) this.data[n + 2] = record[2];
     if (this.resolved.size >= CUE_LIMITS.cueResolvedEntries)
       this.resolved.delete(this.resolved.keys().next().value);
     this.resolved.set(index, record);

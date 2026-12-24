@@ -20,6 +20,7 @@ const distDir = process.argv.includes("--preview-stage")
   ? path.join(rootDir, ".cache", "preview-stage")
   : path.join(rootDir, "dist");
 let remuxAssetId = "dev";
+let jassubAssetId = "dev";
 let pluginWorkerPath = "";
 const requireConfiguredRuntimeEnv = /^(1|true|yes|on)$/i.test(
   String(process.env.NUVIO_REQUIRE_LOCAL_PROPERTIES || "")
@@ -505,6 +506,7 @@ async function buildBundle() {
     define: {
       "process.env.NODE_ENV": '"production"',
       __NUVIO_REMUX_ASSET_ID__: JSON.stringify(remuxAssetId),
+      __NUVIO_JASSUB_ASSET_ID__: JSON.stringify(jassubAssetId),
       __NUVIO_PLUGIN_WORKER_PATH__: JSON.stringify(pluginWorkerPath),
       __NUVIO_APP_VERSION__: JSON.stringify(version),
       __NUVIO_APP_IDENTITY__: JSON.stringify(identity),
@@ -660,6 +662,59 @@ async function buildRemuxRuntime(outputDir) {
   return remuxAssetId;
 }
 
+async function buildJassubRuntime(outputDir) {
+  // JASSUB ships as an ES module because its worker and WASM URLs are resolved
+  // relative to import.meta.url. The app bundle only imports its asset path.
+  const sourceDir = path.join(rootDir, "js/core/player/jassub");
+  const jassubDist = path.join(rootDir, "node_modules/jassub/dist");
+  const runtimeEntry = path.join(sourceDir, "assSubtitleRenderer.js");
+  const wasmFiles = [
+    "jassub-worker.js",
+    "jassub-worker.wasm",
+    "jassub-worker-modern.js",
+    "jassub-worker-modern.wasm"
+  ];
+  const id = assetBuildId(
+    Buffer.concat([
+      await readFile(runtimeEntry),
+      await readFile(path.join(jassubDist, "worker/worker.js")),
+      await readFile(path.join(jassubDist, "jassub.js")),
+      await readFile(path.join(jassubDist, "default.woff2")),
+      ...(await Promise.all(
+        wasmFiles.map((name) => readFile(path.join(jassubDist, "wasm", name)))
+      )),
+      await readFile(path.join(rootDir, "package-lock.json"))
+    ])
+  );
+  const dest = path.join(outputDir, id);
+  await mkdir(path.join(dest, "wasm"), { recursive: true });
+  await Promise.all([
+    build({
+      entryPoints: [runtimeEntry],
+      outfile: path.join(dest, "ass-subtitle-renderer.js"),
+      bundle: true,
+      format: "esm",
+      minify: true,
+      target: ["chrome85", "safari15"]
+    }),
+    build({
+      entryPoints: [path.join(jassubDist, "worker/worker.js")],
+      outfile: path.join(dest, "worker.js"),
+      bundle: true,
+      format: "esm",
+      minify: true,
+      target: ["chrome85", "safari15"]
+    }),
+    ...wasmFiles.map((name) =>
+      cp(path.join(jassubDist, "wasm", name), path.join(dest, "wasm", name))
+    ),
+    cp(path.join(jassubDist, "default.woff2"), path.join(dest, "default.woff2")),
+    cp(path.join(rootDir, "node_modules/jassub/LICENSE"), path.join(dest, "LICENSE"))
+  ]);
+  console.log(`JASSUB runtime: ${id}`);
+  return id;
+}
+
 async function buildStreamTest() {
   const sourceDir = path.join(rootDir, "tools", "stream-test");
   const outputDir = path.join(rootDir, ".cache", "stream-test");
@@ -766,6 +821,7 @@ async function runBuild() {
     ]);
 
     remuxAssetId = await buildRemuxRuntime(path.join(distDir, "assets/libs/remux"));
+    jassubAssetId = await buildJassubRuntime(path.join(distDir, "assets/libs/jassub"));
 
     // js bundle processing (final step to ensure all transformations are applied correctly and we end up with a single, minified bundle file)
     await buildPluginWorker();
