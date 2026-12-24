@@ -4,6 +4,7 @@ import {
   shouldThrottleAhead,
   playbackBufferLimits,
   BufferBudget,
+  MAX_MEDIA_FRAGMENT_BYTES,
   MAX_PLAYBACK_COMPRESSED_BYTES
 } from "./bufferBudget.mjs";
 test("the byte ledger releases groups fully evicted by the browser", () => {
@@ -48,7 +49,10 @@ test("a ready decoder can fill beyond two minutes when the app uses only its byt
 test("large buffer budgets require the browser to report sufficient device memory", () => {
   const mib = 1024 * 1024;
   for (const memory of [undefined, 2, 4, Infinity]) {
-    assert.deepEqual(playbackBufferLimits(memory), { baseBytes: 50 * mib, maxBytes: 100 * mib });
+    assert.deepEqual(playbackBufferLimits(memory), {
+      baseBytes: 50 * mib,
+      maxBytes: Math.max(100 * mib, 2 * MAX_MEDIA_FRAGMENT_BYTES + 64 * 1024)
+    });
   }
   assert.deepEqual(playbackBufferLimits(8), { baseBytes: 300 * mib, maxBytes: 300 * mib });
   assert.deepEqual(playbackBufferLimits(16), { baseBytes: 400 * mib, maxBytes: 400 * mib });
@@ -58,6 +62,24 @@ test("large buffer budgets require the browser to report sufficient device memor
     budget.append(50 * mib, index * 10, true);
   }
   assert.throws(() => budget.reserve(1), /compressed-byte-budget/);
+});
+
+test("a low-memory budget can admit one long-GOP media fragment", () => {
+  const mib = 1024 * 1024,
+    limits = playbackBufferLimits(undefined),
+    budget = new BufferBudget(limits),
+    fragmentBytes = 64 * mib;
+  const plan = budget.plan(fragmentBytes, 0);
+  assert.equal(plan.bytePressure, false);
+  assert.ok(budget.limitBytes >= 2 * fragmentBytes + 64 * 1024);
+  assert.ok(budget.limitBytes <= limits.maxBytes);
+  assert.throws(
+    () => budget.plan(MAX_MEDIA_FRAGMENT_BYTES + 1, 0),
+    /output-write-exceeds-buffer-budget/
+  );
+  budget.reserve(fragmentBytes);
+  budget.append(fragmentBytes, 10, true);
+  assert.equal(budget.heldBytes, fragmentBytes);
 });
 
 test("readiness buffering still refuses output that exceeds the hard compressed-byte budget", () => {

@@ -1,3 +1,5 @@
+import { rangeErrorDetail } from "./errorDiagnostics.mjs";
+
 const phases = new Set([
   "runtime-import",
   "runtime-create",
@@ -54,12 +56,14 @@ const playbackReasons = new Set([
   "OperationError",
   "QuotaExceededError",
   "SecurityError",
+  "RangeError",
   "TypeError",
   "audio-probe-mismatch",
   "audio-track-limit",
   "audio-track-unavailable",
   "buffer-budget-cannot-progress",
   "cache-capacity-unavailable",
+  "cache-entry-invalid",
   "cache-file-invalid",
   "cache-file-missing",
   "cache-media-invalid",
@@ -99,7 +103,8 @@ const playbackReasons = new Set([
   "staging-write-failed",
   "startup-window-exceeds-buffer-budget",
   "video-keyframe-unavailable",
-  "worker-error"
+  "worker-error",
+  "worker-range-error"
 ]);
 
 const codecNames = new Set([
@@ -147,6 +152,9 @@ export function clientRemuxFailureFacts(phase, error, stats, video) {
   };
   const errorName = String(error?.workerErrorName || error?.name || "");
   if (/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(errorName)) facts.errorName = errorName;
+  const errorDetail =
+    error?.workerErrorDetail ?? rangeErrorDetail(error, error?.workerErrorName ? "worker" : "main");
+  if (errorDetail) facts.errorDetail = errorDetail;
   for (const [key, allowed] of Object.entries({
     pipelinePhase: [
       "worker-storage",
@@ -194,7 +202,10 @@ export function clientRemuxFailureFacts(phase, error, stats, video) {
     "lastHeadStatus",
     "lastRangeBodyBytes",
     "bytes",
+    "startSeconds",
+    "sourceDurationS",
     "audioTrackCount",
+    "audioSoftwareRegistered",
     "audioIndex",
     "outputBytes",
     "hostResolveAttempted",

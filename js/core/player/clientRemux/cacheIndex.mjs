@@ -1,3 +1,4 @@
+import { MAX_MEDIA_FRAGMENT_BYTES } from "./bufferBudget.mjs";
 import { mergeRanges, includesTime } from "./mediaFragments.mjs";
 export const MAX_CACHE_BYTES = 2048 * 1024 * 1024,
   MIN_CACHE_BYTES = 128 * 1024 * 1024,
@@ -36,7 +37,7 @@ export class CacheIndex {
       !["init", "media"].includes(value.kind) ||
       !Number.isSafeInteger(value.bytes) ||
       value.bytes <= 0 ||
-      value.bytes > (value.kind === "init" ? 1024 * 1024 : 32 * 1024 * 1024)
+      value.bytes > (value.kind === "init" ? 1024 * 1024 : MAX_MEDIA_FRAGMENT_BYTES)
     )
       throw Error("cache-entry-invalid");
     if (value.kind === "media") {

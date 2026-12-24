@@ -9,7 +9,7 @@ import {
   Output,
   StreamTarget
 } from "mediabunny";
-import { MAX_COMPRESSED_BYTES } from "./bufferBudget.mjs";
+import { MAX_MEDIA_FRAGMENT_BYTES } from "./bufferBudget.mjs";
 import { boxes, IO_BYTES, MAX_INIT_BYTES } from "./mediaFragments.mjs";
 import { readVideoFragmentTiming, readVideoTrackTiming } from "./fragmentTiming.mjs";
 import {
@@ -293,8 +293,11 @@ async function transcodeToContainer({
   if (audioTracks.length > 32) throw Error("audio-track-limit");
   if (!video || (audioTracks.length && !audio) || (audioOnly && !audio))
     throw Error("transcode-track-unavailable");
+  stats.startSeconds = start;
   const duration = await input.getDurationFromMetadata();
-  if (!Number.isFinite(duration) || duration <= start) throw Error("duration-unavailable");
+  if (Number.isFinite(duration)) stats.sourceDurationS = duration;
+  if (!Number.isFinite(duration)) throw Error("duration-unavailable");
+  if (duration <= start) throw Error("seek-outside-duration");
 
   if (!audioOnly) {
     stats.videoDecoder = "native";
@@ -539,7 +542,7 @@ async function transcodeToContainer({
         new WritableStream({
           async write(chunk) {
             if (signal.aborted) throw Error("cancelled");
-            if (chunk.position !== position || chunk.data.length > MAX_COMPRESSED_BYTES)
+            if (chunk.position !== position || chunk.data.length > MAX_MEDIA_FRAGMENT_BYTES)
               throw Error("output-write-exceeds-buffer-budget");
             position += chunk.data.length;
             stats.muxedBytes = position;
@@ -555,6 +558,7 @@ async function transcodeToContainer({
               }
               const mime = (await output.getMimeType()).replace(/\bhev1(?=\.)/g, "hvc1");
               if (!(await supportsOutput({ mime }))) throw Error("output-codecs-unsupported");
+              stats.audioSoftwareRegistered = softwareAacEncoderRegistered;
               await metadata({
                 audioIndex,
                 audioTracks: tracks,

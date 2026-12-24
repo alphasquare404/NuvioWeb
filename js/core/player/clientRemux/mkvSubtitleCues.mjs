@@ -10,7 +10,13 @@ export const CUE_LIMITS = Object.freeze({
   // ASS signs can contain dozens of overdrawn events per second. A window of
   // several seconds of a single karaoke/sign effect routinely exceeds 512
   // events, so this is bounded by the reader's own window budget instead.
-  cueWindowCandidates: 8192,
+  // Dense modified ASS sign/karaoke windows can hold >13k candidates. Keep a
+  // finite guard, but do not let one busy OP/ED window abort the track.
+  cueWindowCandidates: 32768,
+  // Matroska displays a subtitle block without BlockDuration until the next
+  // block for the same track. The last block has no successor, so use a short
+  // fallback instead of rejecting an otherwise readable track.
+  implicitCueSeconds: 5,
   seekHeads: 4,
   // A dense ASS window has thousands of tiny subtitle blocks scattered
   // through video-sized clusters. Each separate block read is an HTTP range
@@ -104,6 +110,28 @@ export class MkvSubtitleCues {
     this.resolved = new Map();
     this.clusters = new Map();
     this.reason = null;
+    this.startIndex = null;
+  }
+  nextTrackStart(trackId, start) {
+    if (!this.data) return null;
+    let starts = this.startIndex?.get(trackId);
+    if (!starts) {
+      starts = [];
+      for (let i = 0; i < this.records; i++) {
+        const n = i * FIELDS;
+        if (this.data[n] === trackId) starts.push(this.data[n + 1]);
+      }
+      starts.sort((a, b) => a - b);
+      (this.startIndex ??= new Map()).set(trackId, starts);
+    }
+    let low = 0,
+      high = starts.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (starts[mid] <= start) low = mid + 1;
+      else high = mid;
+    }
+    return low < starts.length ? starts[low] : null;
   }
   absolute(relative) {
     const at = this.reader.segmentStart + relative;
@@ -152,6 +180,7 @@ export class MkvSubtitleCues {
     this.reasons.clear();
     this.resolved.clear();
     this.reason = null;
+    this.startIndex = null;
     const r = this.reader,
       priorElements = r.elements,
       priorLimit = r.elementLimit,
@@ -253,6 +282,7 @@ export class MkvSubtitleCues {
       this.data = null;
       this.storage = null;
       this.records = 0;
+      this.startIndex = null;
       this.loaded = true;
     } finally {
       r.stats.subtitleCueIndexReadBytes = (r.stats.bytes || 0) - started;
@@ -395,7 +425,10 @@ export class MkvSubtitleCues {
     if (e.id !== 0xa0 && e.id !== 0xa3) invalid();
     if (e.unknown) invalid();
     let block = e,
-      duration = track.defaultDuration;
+      // A Cues duration is still authoritative when the block is a SimpleBlock
+      // without its own BlockDuration. Resolve it before the block read so the
+      // timing verification below can validate against it.
+      duration = hasExpectedEnd ? Math.max(0, expectedEnd - expectedStart) : track.defaultDuration;
     if (e.id === 0xa0) {
       block = null;
       for (let at = e.start; at < e.end;) {
@@ -409,6 +442,16 @@ export class MkvSubtitleCues {
     // Use the same bounded block parser as the sequential path, then verify the
     // catalog against actual track, timestamp and duration before trusting it.
     const record = await r.blockRecord(block, duration, timestamp, signal);
+    let implicitEnd = false;
+    if (record && record[6] === 2 && !hasExpectedEnd) {
+      // No duration anywhere in the Cues or block: Matroska keeps the event on
+      // screen until the next block for this track. Multiple blocks can share a
+      // start time (layered signs), so the next strictly later start is used.
+      record[2] =
+        this.nextTrackStart(track.id, record[1]) ?? record[1] + CUE_LIMITS.implicitCueSeconds;
+      record[6] = 0;
+      implicitEnd = true;
+    }
     if (
       !record ||
       record[0] !== track.id ||
@@ -416,7 +459,10 @@ export class MkvSubtitleCues {
       (hasExpectedEnd && Math.abs(record[2] - expectedEnd) > 1e-6)
     )
       throw Error("subtitle-cue-timing-mismatch");
-    if (!hasExpectedEnd) this.data[n + 2] = record[2];
+    // Keep inferred durations out of the Cues catalog. Otherwise a later window
+    // would treat the inference as an authoritative CueDuration and reject the
+    // block if its own duration differs (for example an explicit zero duration).
+    if (!hasExpectedEnd && !implicitEnd) this.data[n + 2] = record[2];
     if (this.resolved.size >= CUE_LIMITS.cueResolvedEntries)
       this.resolved.delete(this.resolved.keys().next().value);
     this.resolved.set(index, record);

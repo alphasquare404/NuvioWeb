@@ -132,3 +132,93 @@ test("a Cues entry without duration is only a candidate while its start is recen
   assert.deepEqual(index.candidates(4, 100, 120), [0]);
   assert.deepEqual(index.candidates(4, 200, 220), []);
 });
+
+test("dense sign windows may select more than 8192 Cues candidates", () => {
+  const index = new MkvSubtitleCues({});
+  const count = 9000;
+  index.records = count;
+  index.data = new Float64Array(count * 6);
+  for (let i = 0; i < count; i++) {
+    const at = i * 6;
+    index.data.set([4, i * 0.01, i * 0.01 + 0.5, 0, 0, i], at);
+  }
+  assert.equal(index.candidates(4, 0, 100).length, count);
+});
+
+function cueIndexFixture() {
+  const reader = {
+    scale: 0.001,
+    end: 1000,
+    async header(at) {
+      return { id: 0xa3, at, start: at, end: at + 1, unknown: false };
+    },
+    async blockRecord(block, duration, timestamp) {
+      const start = timestamp * 0.001;
+      const end = start + (duration || 0);
+      return [3, start, end, 0, 0, block.at, duration > 0 ? 0 : 2];
+    }
+  };
+  const index = new MkvSubtitleCues(reader);
+  index.records = 5;
+  index.data = new Float64Array([
+    3,
+    1,
+    NaN,
+    100,
+    1,
+    1000,
+    3,
+    1,
+    NaN,
+    200,
+    1,
+    1000,
+    3,
+    2,
+    NaN,
+    300,
+    1,
+    2000,
+    3,
+    3,
+    3.5,
+    400,
+    1,
+    3000,
+    3,
+    4,
+    NaN,
+    500,
+    1,
+    4000
+  ]);
+  for (const [at, timestamp] of [
+    [100, 1000],
+    [200, 1000],
+    [300, 2000],
+    [400, 3000],
+    [500, 4000]
+  ]) {
+    index.clusters.set(at, { start: at + 1, end: at + 50, timestamp });
+  }
+  return index;
+}
+
+test("a Cues entry without block duration ends at the next distinct cue start", async () => {
+  const index = cueIndexFixture();
+  const track = { id: 3, defaultDuration: 0 };
+  const first = await index.resolve(0, track);
+  assert.deepEqual([first[1], first[2], first[6]], [1, 2, 0]);
+  assert.ok(Number.isNaN(index.data[2]), "an inferred end must not become Cues authority");
+  index.resolved.clear();
+  const repeated = await index.resolve(0, track);
+  assert.deepEqual([repeated[1], repeated[2], repeated[6]], [1, 2, 0]);
+  assert.equal((await index.resolve(2, track))[2], 3);
+  assert.equal((await index.resolve(4, track))[2], 9);
+});
+
+test("an explicit Cues duration resolves a block that has no BlockDuration", async () => {
+  const index = cueIndexFixture();
+  const result = await index.resolve(3, { id: 3, defaultDuration: 0 });
+  assert.deepEqual([result[1], result[2], result[6]], [3, 3.5, 0]);
+});

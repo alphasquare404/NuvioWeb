@@ -21,6 +21,10 @@ export function isManagedBufferBlocked({ signalSeen, allowed, seekApplied, hasBu
 
 const MIB = 1024 * 1024;
 export const MAX_COMPRESSED_BYTES = 50 * MIB;
+// The fragmented MP4 muxer can only close a fragment at a video keyframe, so a
+// long-GOP source can produce one fragment larger than the base byte budget.
+// Allow that size for pending packets and one cached output fragment.
+export const MAX_MEDIA_FRAGMENT_BYTES = 96 * MIB;
 export const MAX_PLAYBACK_COMPRESSED_BYTES = 400 * MIB;
 
 export function playbackBufferLimits(deviceMemory) {
@@ -28,7 +32,10 @@ export function playbackBufferLimits(deviceMemory) {
     const bytes = deviceMemory >= 16 ? MAX_PLAYBACK_COMPRESSED_BYTES : 300 * MIB;
     return { baseBytes: bytes, maxBytes: bytes };
   }
-  return { baseBytes: MAX_COMPRESSED_BYTES, maxBytes: 100 * MIB };
+  return {
+    baseBytes: MAX_COMPRESSED_BYTES,
+    maxBytes: Math.max(100 * MIB, 2 * MAX_MEDIA_FRAGMENT_BYTES + 64 * 1024)
+  };
 }
 
 // Account a complete muxer write before appending its first OPFS piece. Pieces
@@ -78,7 +85,11 @@ export class BufferBudget {
     return this.pendingBytes + this.entries.reduce((n, x) => n + x.bytes, 0);
   }
   plan(writeBytes, currentTime) {
-    if (!Number.isSafeInteger(writeBytes) || writeBytes <= 0 || writeBytes > MAX_COMPRESSED_BYTES)
+    if (
+      !Number.isSafeInteger(writeBytes) ||
+      writeBytes <= 0 ||
+      writeBytes > MAX_MEDIA_FRAGMENT_BYTES
+    )
       throw Error("output-write-exceeds-buffer-budget");
     // Keep room for the playing GOP and its successor. A one-GOP window can
     // deadlock before the final frame, since safe eviction waits past its end.

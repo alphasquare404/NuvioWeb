@@ -138,6 +138,62 @@ test("the original WebCodecs error name survives the worker while its message st
   assert.equal(clientRemuxFailureFacts("producer", unsafe, {}, video).errorName, undefined);
 });
 
+test("RangeError facts carry only a sanitized bounded worker or main diagnostic", () => {
+  const video = { readyState: 0, networkState: 2 };
+  const direct = new RangeError(
+    "Invalid typed array length: https://private.invalid/?token=secret"
+  );
+  direct.stack =
+    "RangeError: Invalid typed array length: https://private.invalid/?token=secret\n    at decode (https://private.invalid/assets/worker.js?token=secret:1:2)";
+  const main = clientRemuxFailureFacts("producer", direct, {}, video);
+  assert.equal(main.reason, "RangeError");
+  assert.equal(main.errorName, "RangeError");
+  assert.equal(main.errorDetail.origin, "main");
+  assert.equal(main.errorDetail.message, "Invalid typed array length: [url]");
+  assert.equal(/private\.invalid|secret/.test(JSON.stringify(main)), false);
+
+  const workerError = Error("worker-range-error");
+  workerError.workerErrorName = "RangeError";
+  workerError.workerErrorDetail = {
+    origin: "worker",
+    message: "Array buffer allocation failed",
+    frames: ["at encode ([url]:1:2)"]
+  };
+  const worker = clientRemuxFailureFacts("producer", workerError, {}, video);
+  assert.equal(worker.reason, "worker-range-error");
+  assert.equal(worker.errorName, "RangeError");
+  assert.deepEqual(worker.errorDetail, workerError.workerErrorDetail);
+
+  const software = clientRemuxFailureFacts(
+    "producer",
+    Error("private-token"),
+    { audioSoftwareRegistered: true },
+    video
+  );
+  assert.equal(software.audioSoftwareRegistered, true);
+});
+
+test("cache rejection and out-of-range source starts remain observable", () => {
+  const video = { readyState: 0, networkState: 2 };
+  const cache = clientRemuxFailureFacts(
+    "producer",
+    Error("cache-entry-invalid"),
+    { bytes: 64 * 1024 * 1024 },
+    video
+  );
+  assert.equal(cache.reason, "cache-entry-invalid");
+  assert.equal(cache.bytes, 64 * 1024 * 1024);
+  const duration = clientRemuxFailureFacts(
+    "producer",
+    Error("seek-outside-duration"),
+    { startSeconds: 1422.5, sourceDurationS: 1422.011 },
+    video
+  );
+  assert.equal(duration.reason, "seek-outside-duration");
+  assert.equal(duration.startSeconds, 1422.5);
+  assert.equal(duration.sourceDurationS, 1422.011);
+});
+
 test("software decoder failure logs its allowlisted operation and numeric error code", () => {
   const video = { readyState: 0, networkState: 2 };
   const error = Error("client-transcode-software-video-decode-failed");

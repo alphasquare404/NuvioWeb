@@ -16,9 +16,12 @@ export const SUBTITLE_LIMITS = Object.freeze({
   // ASS signs are overdrawn: one karaoke sequence can use thousands of events
   // in a few seconds. Windows stay bounded but cover enough time to keep
   // animations and long-positioned lines alive while the script plays.
-  cues: 4096,
+  // Modified ASS OP/ED tracks can carry >13k sign events in one window, and
+  // some releases put megabytes of per-event styling in that window. The caps
+  // stay finite, but large enough to keep the whole track readable.
+  cues: 32768,
   cueBytes: 64 * 1024,
-  windowTextBytes: 2 * 1024 ** 2,
+  windowTextBytes: 32 * 1024 ** 2,
   assHeaderBytes: 256 * 1024,
   attachments: 64,
   fontBytes: 32 * 1024 ** 2,
@@ -666,6 +669,16 @@ export class MkvTextSubtitles {
       this.clearPrefetch();
     }
   }
+  nextIndexedCueStart(trackId, start) {
+    let next = Infinity;
+    for (let i = 0; i < this.recordCount; i++) {
+      const n = i * RECORD_FIELDS;
+      if (this.index[n] !== trackId) continue;
+      const candidate = this.index[n + 1];
+      if (candidate > start && candidate < next) next = candidate;
+    }
+    return Number.isFinite(next) ? next : null;
+  }
   async window(trackId, time, { ahead = 25, behind = 2, signal } = {}) {
     signal?.throwIfAborted();
     if (!this.initialized) throw Error("subtitle-not-open");
@@ -743,8 +756,11 @@ export class MkvTextSubtitles {
             [id, start, end, , , , error] = record;
           if (id !== track.id) continue;
           if (error === 1) throw Error("subtitle-lacing-unsupported");
-          if (error === 2) throw Error("subtitle-duration-unavailable");
-          if (end <= from || start >= to) continue;
+          const effectiveEnd =
+            error === 2
+              ? (this.nextIndexedCueStart(track.id, start) ?? start + CUE_LIMITS.implicitCueSeconds)
+              : end;
+          if (effectiveEnd <= from || start >= to) continue;
           if (error === 3) throw Error("subtitle-cue-budget");
           const cached = await this.textFor(record, track.codec, signal);
           textBytes += cached.bytes;
@@ -754,7 +770,7 @@ export class MkvTextSubtitles {
             cues.push({
               id: `${track.id}-${record[5]}`,
               start: Math.max(0, start),
-              end,
+              end: effectiveEnd,
               text: cached.text,
               ...(cached.ass ? { ass: cached.ass } : {})
             });

@@ -5,6 +5,7 @@ import { createRangeFetcher } from "./range.mjs";
 import { isTorBoxCdnHost } from "./sourceHttpMetrics.mjs";
 import { createMemorySourcePageReader, openSourcePageReader } from "./remuxSourceCache.mjs";
 import { SHARED_SOURCE_READ_AHEAD_BYTES } from "./sourcePrefetchPolicy.mjs";
+import { rangeErrorDetail } from "./errorDiagnostics.mjs";
 let jobId = null,
   sequence = 0,
   stats,
@@ -327,9 +328,16 @@ async function start(data) {
       stats.softwareVideoStage = error.softwareVideoStage;
       stats.softwareVideoCode = error.softwareVideoCode;
     }
+    const detail = rangeErrorDetail(error, "worker");
     send("error", {
-      reason: /^[a-z0-9-]+$/.test(error.message) ? error.message : error.name,
-      name: String(error?.name || "")
+      reason:
+        error?.name === "RangeError"
+          ? "worker-range-error"
+          : /^[a-z0-9-]+$/.test(error?.message || "")
+            ? error.message
+            : error.name,
+      name: String(error?.name || ""),
+      ...(detail ? { errorDetail: detail } : {})
     });
   } finally {
     clearInterval(ticker);

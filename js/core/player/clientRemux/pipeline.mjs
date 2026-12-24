@@ -14,7 +14,7 @@ import { readRange } from "./range.mjs";
 import { openAdaptiveInput } from "./adaptiveInput.mjs";
 import { transcodeInput } from "./transcodePipeline.mjs";
 import { createSourceReader, LIBRARY_CACHE_BYTES } from "./sourceReader.mjs";
-import { MAX_COMPRESSED_BYTES } from "./bufferBudget.mjs";
+import { MAX_MEDIA_FRAGMENT_BYTES } from "./bufferBudget.mjs";
 import { createAudioGridNormalizer, inspectCopiedAudioTiming } from "./audioTiming.mjs";
 import {
   readVideoTrackTiming,
@@ -31,7 +31,7 @@ import {
 
 // Separate component budgets, not a cap on total browser or decoder memory.
 // The muxer closes fragments at keyframes; a 1s minimum does not bound GOP size.
-export const MAX_PENDING_PACKET_BYTES = MAX_COMPRESSED_BYTES;
+export const MAX_PENDING_PACKET_BYTES = MAX_MEDIA_FRAGMENT_BYTES;
 
 // Pinned non-chunked StreamTarget writes complete top-level ISO BMFF boxes.
 // Count only encoded mdat payload, never moov/moof headers, and retain no bytes.
@@ -81,7 +81,7 @@ export async function remux({
       stats[name] = Math.round(performance.now() - started);
     };
   stats.packetBudgetBytes = MAX_PENDING_PACKET_BYTES;
-  stats.outputWriteBudgetBytes = MAX_COMPRESSED_BYTES;
+  stats.outputWriteBudgetBytes = MAX_MEDIA_FRAGMENT_BYTES;
   stats.pipelinePhase = "source-open";
   if (!adaptiveKind && !stats.size) await readRange(url, 0, 1, signal, stats, fetcher);
   const input = adaptiveKind
@@ -348,7 +348,7 @@ export async function remux({
           async write(chunk) {
             if (signal.aborted) throw Error("cancelled");
             if (chunk.position !== outputPosition) throw Error("non-sequential-output");
-            if (chunk.data.length > MAX_COMPRESSED_BYTES)
+            if (chunk.data.length > MAX_MEDIA_FRAGMENT_BYTES)
               throw Error("output-write-exceeds-buffer-budget");
             stats.muxedBytes = chunk.position + chunk.data.length;
             pendingBytes -= webm ? pendingClusterPayload : mediaPayloadBytes(chunk.data);

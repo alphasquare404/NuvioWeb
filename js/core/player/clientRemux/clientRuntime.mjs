@@ -1022,6 +1022,7 @@ export function createClientRemux({
         } else if (data.type === "error") {
           const error = Error(data.reason);
           if (data.name) error.workerErrorName = data.name;
+          if (data.errorDetail) error.workerErrorDetail = data.errorDetail;
           throw error;
         }
         render();

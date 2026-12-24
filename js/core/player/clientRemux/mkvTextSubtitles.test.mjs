@@ -66,6 +66,94 @@ test("prefetched subtitle ranges serve reads without another transport request",
   assert.equal(requested.length, 2, "uncovered reads still fall back to page reads");
 });
 
+function elementSize(value) {
+  let width = 1;
+  while (value >= 2 ** (7 * width) - 1) width++;
+  const out = Buffer.alloc(width);
+  let n = value;
+  for (let i = width - 1; i >= 0; i--) {
+    out[i] = n % 256;
+    n = Math.floor(n / 256);
+  }
+  out[0] |= 1 << (8 - width);
+  return out;
+}
+function element(hex, content) {
+  const body = Buffer.isBuffer(content) ? content : Buffer.concat(content);
+  return Buffer.concat([Buffer.from(hex, "hex"), elementSize(body.length), body]);
+}
+function unsigned(value) {
+  const out = [];
+  let n = value;
+  do {
+    out.unshift(n % 256);
+    n = Math.floor(n / 256);
+  } while (n > 0);
+  return Buffer.from(out);
+}
+function simpleSubtitleBlock(track, relative, text) {
+  const header = Buffer.alloc(4);
+  header[0] = 0x80 | track;
+  header.writeInt16BE(relative, 1);
+  header[3] = 0;
+  return element("a3", Buffer.concat([header, Buffer.from(text)]));
+}
+function subtitleFixture() {
+  const tracks = element("1654ae6b", [
+    element("ae", [
+      element("d7", unsigned(2)),
+      element("83", unsigned(17)),
+      element("86", Buffer.from("S_TEXT/ASS"))
+    ])
+  ]);
+  const clusters = [
+    element("1f43b675", [
+      element("e7", unsigned(1000)),
+      simpleSubtitleBlock(2, 0, "1,0,Default,,0,0,0,,First")
+    ]),
+    element("1f43b675", [
+      element("e7", unsigned(2000)),
+      simpleSubtitleBlock(2, 0, "2,0,Default,,0,0,0,,Second")
+    ])
+  ];
+  return element("18538067", [tracks, ...clusters]);
+}
+async function openSubtitleFixture() {
+  const bytes = subtitleFixture();
+  const reader = new MkvTextSubtitles({
+    url: "https://fixture.invalid/durationless.mkv",
+    stats: { size: bytes.length },
+    fetcher: async (_url, options) => {
+      const [, start, end] = new Headers(options.headers).get("range").match(/bytes=(\d+)-(\d+)/);
+      const from = Number(start),
+        to = Number(end);
+      return new Response(bytes.subarray(from, to + 1), {
+        status: 206,
+        headers: {
+          "Content-Range": `bytes ${from}-${to}/${bytes.length}`,
+          "Content-Length": to - from + 1
+        }
+      });
+    }
+  });
+  return { reader, tracks: await reader.open(new AbortController().signal) };
+}
+
+test("subtitle blocks without a duration last until the next cue in sequential mode", async () => {
+  const { reader, tracks } = await openSubtitleFixture();
+  const track = tracks.find((entry) => entry.id === 2);
+  assert.ok(track);
+  const window = await reader.window(track.id, 1, { ahead: 5, behind: 2 });
+  assert.equal(reader.stats.subtitleIndexMethod, "sequential");
+  assert.deepEqual(
+    window.cues.map((cue) => [cue.start, cue.end, cue.text]),
+    [
+      [1, 2, "First"],
+      [2, 7, "Second"]
+    ]
+  );
+});
+
 test("Matroska ASS tracks carry their style header and raw styled events", async () => {
   const { reader, tracks } = await openReader();
   try {
