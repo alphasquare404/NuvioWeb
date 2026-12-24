@@ -11,7 +11,17 @@ export const CUE_LIMITS = Object.freeze({
   // several seconds of a single karaoke/sign effect routinely exceeds 512
   // events, so this is bounded by the reader's own window budget instead.
   cueWindowCandidates: 8192,
-  seekHeads: 4
+  seekHeads: 4,
+  // A dense ASS window has thousands of tiny subtitle blocks scattered
+  // through video-sized clusters. Each separate block read is an HTTP range
+  // request, which can exhaust provider rate limits long before bandwidth.
+  // Group nearby block windows into a small number of larger ranges, merging
+  // the smallest gaps first until the target count or byte budget is met.
+  cuePrefetchRequests: 32,
+  cuePrefetchBytes: 32 * 1024 ** 2,
+  cuePrefetchClusterBytes: 512,
+  cuePrefetchBlockBytes: 1024,
+  cueClusters: 16384
 });
 const C = {
   seekHead: 0x114d9b74,
@@ -36,6 +46,50 @@ const FIELDS = 6,
   invalid = () => {
     throw Error("subtitle-cues-invalid");
   };
+// Merge sparse cue windows into the fewest transport ranges possible without
+// exceeding the byte budget. Overlapping ranges are always combined; gaps are
+// then opened in ascending order because they add the least extra video data
+// for each request removed.
+export function coalesceCueRanges(spans, { requests = Infinity, bytes = Infinity } = {}) {
+  const sorted = [];
+  for (const span of spans) {
+    const start = Math.max(0, Math.floor(span.start));
+    const end = Math.floor(span.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+    sorted.push({ start, end });
+  }
+  sorted.sort((a, b) => a.start - b.start || a.end - b.end);
+  const groups = [];
+  for (const span of sorted) {
+    const last = groups[groups.length - 1];
+    if (last && span.start <= last.end) last.end = Math.max(last.end, span.end);
+    else groups.push({ ...span });
+  }
+  const base = groups.reduce((sum, group) => sum + group.end - group.start, 0);
+  if (groups.length <= requests && base <= bytes) return groups;
+  const gaps = [];
+  for (let i = 1; i < groups.length; i++)
+    gaps.push({ at: i, gap: groups[i].start - groups[i - 1].end });
+  gaps.sort((a, b) => a.gap - b.gap || a.at - b.at);
+  const merged = new Set();
+  let count = groups.length;
+  let total = base;
+  for (const { at, gap } of gaps) {
+    if (count <= requests || total + gap > bytes) break;
+    merged.add(at);
+    total += gap;
+    count--;
+  }
+  const out = [];
+  for (let i = 0; i < groups.length; i++) {
+    if (i > 0 && merged.has(i)) {
+      out[out.length - 1].end = Math.max(out[out.length - 1].end, groups[i].end);
+      continue;
+    }
+    out.push({ ...groups[i] });
+  }
+  return out;
+}
 export class MkvSubtitleCues {
   constructor(reader) {
     this.reader = reader;
@@ -48,6 +102,7 @@ export class MkvSubtitleCues {
     this.records = 0;
     this.reasons = new Map();
     this.resolved = new Map();
+    this.clusters = new Map();
     this.reason = null;
   }
   absolute(relative) {
@@ -127,6 +182,9 @@ export class MkvSubtitleCues {
       if (parent.id !== C.cues || parent.unknown) invalid();
       if (parent.end - parent.at > CUE_LIMITS.cueIndexBytes)
         throw Error("subtitle-cues-byte-budget");
+      // The catalog is parsed sequentially. Reading it once avoids one small
+      // request per element while staying inside the existing eight-megabyte cap.
+      await r.prefetchRanges([{ start: parent.start, end: parent.end }], signal);
       const data = (this.storage ??= new Float64Array(CUE_LIMITS.cueRecords * FIELDS));
       let records = 0,
         skipped = 0;
@@ -277,6 +335,27 @@ export class MkvSubtitleCues {
     }
     return selected;
   }
+  async prefetchCandidates(indices, signal) {
+    const spans = [];
+    for (const index of indices) {
+      if (this.resolved.has(index)) continue;
+      const n = index * FIELDS;
+      const clusterAt = this.data[n + 3];
+      const relative = this.data[n + 4];
+      if (!Number.isFinite(clusterAt) || !Number.isFinite(relative)) continue;
+      if (!this.clusters.has(clusterAt)) {
+        spans.push({ start: clusterAt, end: clusterAt + CUE_LIMITS.cuePrefetchClusterBytes });
+      }
+      const block = clusterAt + relative;
+      spans.push({ start: block, end: block + CUE_LIMITS.cuePrefetchBlockBytes });
+    }
+    if (!spans.length) return;
+    const ranges = coalesceCueRanges(spans, {
+      requests: CUE_LIMITS.cuePrefetchRequests,
+      bytes: CUE_LIMITS.cuePrefetchBytes
+    });
+    await this.reader.prefetchRanges(ranges, signal);
+  }
   async resolve(index, track, signal) {
     signal?.throwIfAborted();
     if (this.resolved.has(index)) {
@@ -288,24 +367,29 @@ export class MkvSubtitleCues {
     const r = this.reader,
       n = index * FIELDS,
       [, expectedStart, expectedEnd, clusterAt, relative] = this.data.subarray(n, n + FIELDS),
-      hasExpectedEnd = Number.isFinite(expectedEnd),
-      cluster = await r.header(clusterAt, r.end, signal);
-    if (cluster.id !== 0x1f43b675 || cluster.unknown) invalid();
-    let timestamp = null;
-    for (let at = cluster.start; at < cluster.end;) {
-      const e = await r.header(at, cluster.end, signal);
-      at = e.end;
-      if (e.id === 0xe7) {
-        timestamp = await r.uint(e, signal);
-        break;
+      hasExpectedEnd = Number.isFinite(expectedEnd);
+    let cluster = this.clusters.get(clusterAt);
+    if (!cluster) {
+      const header = await r.header(clusterAt, r.end, signal);
+      if (header.id !== 0x1f43b675 || header.unknown) invalid();
+      let timestamp = null;
+      for (let at = header.start; at < header.end;) {
+        const e = await r.header(at, header.end, signal);
+        at = e.end;
+        if (e.id === 0xe7) {
+          timestamp = await r.uint(e, signal);
+          break;
+        }
+        if (e.id === 0xa3 || e.id === 0xa0 || e.unknown) invalid();
       }
-      if (e.id === 0xa3 || e.id === 0xa0 || e.unknown) invalid();
+      if (timestamp === null) invalid();
+      cluster = { start: header.start, end: header.end, timestamp };
+      if (this.clusters.size >= CUE_LIMITS.cueClusters)
+        this.clusters.delete(this.clusters.keys().next().value);
+      this.clusters.set(clusterAt, cluster);
     }
-    if (
-      timestamp === null ||
-      !Number.isSafeInteger(cluster.start + relative) ||
-      cluster.start + relative >= cluster.end
-    )
+    const { timestamp } = cluster;
+    if (!Number.isSafeInteger(cluster.start + relative) || cluster.start + relative >= cluster.end)
       invalid();
     const e = await r.header(cluster.start + relative, cluster.end, signal);
     if (e.id !== 0xa0 && e.id !== 0xa3) invalid();

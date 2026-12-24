@@ -158,7 +158,7 @@ function createRemuxFixture(t) {
     feedFragment(4 * MIB, 140);
     await waitFor(() => player.snapshot().backpressureReason === "bytes");
   }
-  return { player, video, url, starts, errors, fillBuffer };
+  return { player, video, getWorker: () => worker, url, starts, errors, fillBuffer };
 }
 
 test("a buffered seek can settle while the next fragment is waiting for space", async (t) => {
@@ -266,6 +266,29 @@ test("the Safari retry stays on the original side of a buffer gap", async (t) =>
 
     assert.equal(starts.length, 1);
     assert.equal(video.paused, true);
+  } finally {
+    await player.dispose();
+  }
+});
+
+test("a worker failure keeps the original error name without logging its message", async (t) => {
+  const warnings = [];
+  t.mock.method(console, "warn", (...args) => warnings.push(args));
+  const { player, errors, getWorker, fillBuffer } = createRemuxFixture(t);
+  try {
+    await fillBuffer();
+    player.pause();
+    getWorker().emit({
+      type: "error",
+      reason: "EncodingError: private source detail",
+      name: "EncodingError"
+    });
+    await waitFor(() => errors.length > 0);
+    const failure = warnings.find(([label]) => label === "[ClientRemux] failure");
+    assert.ok(failure, "the remux failure was logged");
+    const facts = JSON.parse(failure[1]);
+    assert.equal(facts.errorName, "EncodingError");
+    assert.equal(JSON.stringify(facts).includes("private source detail"), false);
   } finally {
     await player.dispose();
   }

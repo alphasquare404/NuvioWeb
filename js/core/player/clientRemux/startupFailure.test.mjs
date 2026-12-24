@@ -104,6 +104,7 @@ test("remux failure exports playback and Range facts without arbitrary error tex
     {
       phase: "producer",
       reason: "TypeError",
+      errorName: "TypeError",
       nativeMediaErrorCode: 4,
       readyState: 0,
       networkState: 2,
@@ -116,6 +117,25 @@ test("remux failure exports playback and Range facts without arbitrary error tex
     clientRemuxFailureFacts("producer", new Error("private-token"), {}, video).reason,
     "operation-failed"
   );
+});
+
+test("the original WebCodecs error name survives the worker while its message stays private", () => {
+  const video = { readyState: 0, networkState: 2 };
+  const error = Error("EncodingError");
+  error.workerErrorName = "EncodingError";
+  const facts = clientRemuxFailureFacts(
+    "producer",
+    Object.assign(error, { privateDetail: "https://private.invalid/?token=secret" }),
+    {},
+    video
+  );
+  assert.equal(facts.reason, "operation-failed");
+  assert.equal(facts.errorName, "EncodingError");
+  assert.equal(JSON.stringify(facts).includes("private.invalid"), false);
+
+  const unsafe = Error("EncodingError");
+  unsafe.workerErrorName = "https://private.invalid/?token=secret";
+  assert.equal(clientRemuxFailureFacts("producer", unsafe, {}, video).errorName, undefined);
 });
 
 test("software decoder failure logs its allowlisted operation and numeric error code", () => {

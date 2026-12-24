@@ -1,7 +1,9 @@
 /* global __NUVIO_REMUX_ASSET_ID__ */
 import { MkvTextSubtitles, SUBTITLE_LIMITS } from "./mkvTextSubtitles.mjs";
 import { createRangeFetcher } from "./range.mjs";
+import { openSharedSourceCache, sharedSourceResponse } from "./sharedSourceCache.mjs";
 let reader,
+  sharedSource,
   sourceId,
   abort,
   serial = Promise.resolve(),
@@ -33,33 +35,57 @@ self.onmessage = ({ data }) => {
     }
     if (reader) return;
     sourceId = data.sourceId;
-    reader = new MkvTextSubtitles({
-      url: data.url,
-      fetcher: createRangeFetcher(
-        data.url,
-        data.requestHeaders,
-        async (url, options) => {
-          try {
-            return await fetch(url, options);
-          } catch (error) {
-            if (
-              !data.canResolveHead ||
-              options.method !== "HEAD" ||
-              error.name !== "TypeError" ||
-              options.signal?.aborted
-            )
-              throw error;
-            const size = await request("resolve-head", url, options.signal);
-            if (!size) throw error;
-            return new Response(null, { headers: { "Content-Length": size } });
-          }
-        },
-        data.canResolveSource ? (signal) => request("resolve-source", data.url, signal) : undefined
-      )
-    });
     abort = new AbortController();
-    serial = reader
-      .open(abort.signal)
+    serial = (async () => {
+      sharedSource = data.sourceCacheId ? await openSharedSourceCache(data.sourceCacheId) : null;
+      reader = new MkvTextSubtitles({
+        url: data.url,
+        fetcher: createRangeFetcher(
+          data.url,
+          data.requestHeaders,
+          async (url, options) => {
+            if (
+              sharedSource &&
+              Number.isFinite(reader?.stats?.size) &&
+              (options.method || "GET").toUpperCase() === "GET"
+            ) {
+              const hit = await sharedSourceResponse(
+                sharedSource,
+                options.headers,
+                reader.stats.size,
+                options.signal
+              );
+              if (hit) {
+                const length = Number(hit.headers.get("content-length")) || 0;
+                reader.stats.subtitleSourceCacheHits =
+                  (reader.stats.subtitleSourceCacheHits || 0) + 1;
+                reader.stats.subtitleSourceCacheBytes =
+                  (reader.stats.subtitleSourceCacheBytes || 0) + length;
+                return hit;
+              }
+            }
+            try {
+              return await fetch(url, options);
+            } catch (error) {
+              if (
+                !data.canResolveHead ||
+                options.method !== "HEAD" ||
+                error.name !== "TypeError" ||
+                options.signal?.aborted
+              )
+                throw error;
+              const size = await request("resolve-head", url, options.signal);
+              if (!size) throw error;
+              return new Response(null, { headers: { "Content-Length": size } });
+            }
+          },
+          data.canResolveSource
+            ? (signal) => request("resolve-source", data.url, signal)
+            : undefined
+        )
+      });
+      return reader.open(abort.signal);
+    })()
       .then((tracks) =>
         postMessage({
           type: "tracks",
@@ -75,6 +101,15 @@ self.onmessage = ({ data }) => {
     return;
   }
   if (data.sourceId !== sourceId) return;
+  if (data.type === "source-cache") {
+    const id = data.sourceCacheId ?? null;
+    serial = serial
+      .catch(() => {})
+      .then(async () => {
+        sharedSource = id ? await openSharedSourceCache(id) : null;
+      });
+    return;
+  }
   if (data.type === "resolve-result") {
     requests.get(data.id)?.(data.value);
     requests.delete(data.id);

@@ -1,5 +1,9 @@
 export const SOURCE_CACHE_PAGE_BYTES = 1024 * 1024;
 export const DEFAULT_SOURCE_PREFETCH_PAGES = 4;
+// Raw source pages feed both the media producer and the shared subtitle
+// reader. Keep enough of the upcoming source cached for a 30-second subtitle
+// window without letting write-ahead consume the whole device quota.
+export const SHARED_SOURCE_READ_AHEAD_BYTES = 128 * 1024 * 1024;
 const PLAYBACK_RESERVE_SECONDS = 2;
 
 export function adaptivePrefetchPages({

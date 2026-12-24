@@ -25,6 +25,47 @@ async function openReader() {
   return { reader, tracks: await reader.open(new AbortController().signal) };
 }
 
+test("prefetched subtitle ranges serve reads without another transport request", async () => {
+  const source = new Uint8Array(2 * 1024 * 1024);
+  for (let i = 0; i < source.length; i++) source[i] = i & 255;
+  const requested = [];
+  const reader = new MkvTextSubtitles({
+    url: "https://fixture.invalid/dense.mkv",
+    stats: { size: source.length },
+    fetcher: async (_url, options) => {
+      if (options.method === "HEAD") {
+        return new Response(null, {
+          status: 200,
+          headers: { "Content-Length": source.length, "Accept-Ranges": "bytes" }
+        });
+      }
+      const [, start, end] = new Headers(options.headers).get("range").match(/bytes=(\d+)-(\d+)/);
+      const from = Number(start);
+      const to = Number(end);
+      requested.push(to - from + 1);
+      return new Response(source.subarray(from, to + 1), {
+        status: 206,
+        headers: {
+          "Content-Range": `bytes ${from}-${to}/${source.length}`,
+          "Content-Length": to - from + 1
+        }
+      });
+    }
+  });
+  reader.readStart = 0;
+  await reader.prefetchRanges([{ start: 900_000, end: 900_300 }], new AbortController().signal);
+  assert.deepEqual(requested, [300]);
+  const value = await reader.bytes(900_005, 4, new AbortController().signal);
+  assert.deepEqual(
+    [...value],
+    [source[900_005], source[900_006], source[900_007], source[900_008]]
+  );
+  assert.equal(value.buffer.byteLength, 4);
+  assert.deepEqual(requested, [300], "covered reads must not issue another request");
+  await reader.bytes(2_000_000, 1, new AbortController().signal);
+  assert.equal(requested.length, 2, "uncovered reads still fall back to page reads");
+});
+
 test("Matroska ASS tracks carry their style header and raw styled events", async () => {
   const { reader, tracks } = await openReader();
   try {

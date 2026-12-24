@@ -145,6 +145,8 @@ export function clientRemuxFailureFacts(phase, error, stats, video) {
     readyState: video.readyState,
     networkState: video.networkState
   };
+  const errorName = String(error?.workerErrorName || error?.name || "");
+  if (/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(errorName)) facts.errorName = errorName;
   for (const [key, allowed] of Object.entries({
     pipelinePhase: [
       "worker-storage",

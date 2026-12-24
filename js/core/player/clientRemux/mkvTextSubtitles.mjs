@@ -1,4 +1,4 @@
-import { readRange } from "./range.mjs";
+import { MAX_READ, readRange } from "./range.mjs";
 import { MkvSubtitleCues, CUE_LIMITS } from "./mkvSubtitleCues.mjs";
 import { isAssSubtitleCodec, isSubtitleFontAttachment } from "../assSubtitle.js";
 // Deliberately narrow subtitle demuxer. Never reads an entire movie into RAM.
@@ -113,6 +113,7 @@ export class MkvTextSubtitles {
     this.fetcher = fetcher;
     this.stats = stats;
     this.pages = new Map();
+    this.prefetched = [];
     this.scale = 0.001;
     this.tracks = [];
     this.initialized = false;
@@ -122,6 +123,52 @@ export class MkvTextSubtitles {
     this.attachments = [];
     this.indexedBefore = -Infinity;
     this.indexComplete = false;
+  }
+  clearPrefetch() {
+    this.prefetched = [];
+  }
+  prefetchedBytes(at, length) {
+    let low = 0,
+      high = this.prefetched.length - 1,
+      found = -1;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      if (this.prefetched[mid].start <= at) {
+        found = mid;
+        low = mid + 1;
+      } else high = mid - 1;
+    }
+    const range = found >= 0 ? this.prefetched[found] : null;
+    if (!range || range.end < at + length) return null;
+    // Callers such as blockRecord use prefix.buffer directly, so hand back a
+    // standalone copy rather than a slice into the prefetched transport range.
+    return range.bytes.slice(at - range.start, at - range.start + length);
+  }
+  async prefetchRanges(spans, signal) {
+    signal?.throwIfAborted();
+    let pending = 0;
+    const clamped = [];
+    for (const span of spans) {
+      const start = Math.max(0, Math.floor(span.start));
+      const end = Math.min(this.stats.size, Math.ceil(span.end));
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+      clamped.push({ start, end });
+      pending += end - start;
+    }
+    if ((this.stats.bytes || 0) - (this.readStart || 0) + pending > SUBTITLE_LIMITS.scanBytes)
+      throw Error("subtitle-scan-budget");
+    const entries = [];
+    for (const { start, end } of clamped) {
+      signal?.throwIfAborted();
+      for (let at = start; at < end; at += MAX_READ) {
+        const stop = Math.min(end, at + MAX_READ);
+        const bytes = await readRange(this.url, at, stop, signal, this.stats, this.fetcher);
+        signal?.throwIfAborted();
+        entries.push({ start: at, end: stop, bytes });
+      }
+    }
+    this.prefetched.push(...entries);
+    this.prefetched.sort((a, b) => a.start - b.start);
   }
   async bytes(at, length, signal) {
     signal?.throwIfAborted();
@@ -133,6 +180,8 @@ export class MkvTextSubtitles {
       at + length > this.stats.size
     )
       invalid();
+    const prefetched = this.prefetchedBytes(at, length);
+    if (prefetched) return prefetched;
     const out = new Uint8Array(length);
     for (let n = 0; n < length;) {
       signal?.throwIfAborted();
@@ -609,8 +658,13 @@ export class MkvTextSubtitles {
   }
   async timeline(trackId, signal) {
     if (!this.initialized) throw Error("subtitle-not-open");
+    this.clearPrefetch();
     this.readStart = this.stats.bytes || 0;
-    return this.cueIndex.timeline(trackId, signal);
+    try {
+      return await this.cueIndex.timeline(trackId, signal);
+    } finally {
+      this.clearPrefetch();
+    }
   }
   async window(trackId, time, { ahead = 25, behind = 2, signal } = {}) {
     signal?.throwIfAborted();
@@ -628,8 +682,10 @@ export class MkvTextSubtitles {
       behind > 10
     )
       invalid();
+    this.clearPrefetch();
     this.elements = 0;
     this.readStart = this.stats.bytes || 0;
+    const requestCountStart = this.stats.rangeAttempts || 0;
     const from = Math.max(0, time - behind),
       to = time + ahead,
       cues = [];
@@ -644,8 +700,13 @@ export class MkvTextSubtitles {
       this.stats.subtitleIndexMethod = fallback ? "sequential" : "container-cues";
       if (!fallback) {
         this.stats.subtitleIndexHit = hadCatalog;
+        const candidates = this.cueIndex.candidates(trackId, from, to);
+        // The parsed catalog no longer needs its raw Cues element. Release it
+        // before batching the much smaller cue-block reads for this window.
+        this.clearPrefetch();
+        await this.cueIndex.prefetchCandidates(candidates, signal);
         const seen = new Set();
-        for (const candidate of this.cueIndex.candidates(trackId, from, to)) {
+        for (const candidate of candidates) {
           const record = await this.cueIndex.resolve(candidate, track, signal);
           if (seen.has(record[5])) continue;
           seen.add(record[5]);
@@ -674,6 +735,7 @@ export class MkvTextSubtitles {
             });
         }
       } else {
+        this.clearPrefetch();
         await this.extendIndex(to, signal, { trackId, from });
         for (let i = 0; i < this.recordCount; i++) {
           signal?.throwIfAborted();
@@ -699,8 +761,10 @@ export class MkvTextSubtitles {
         }
       }
     } finally {
+      this.clearPrefetch();
       this.updateIndexStats();
       this.stats.subtitleWindowReadBytes = (this.stats.bytes || 0) - this.readStart;
+      this.stats.subtitleWindowRequests = (this.stats.rangeAttempts || 0) - requestCountStart;
       this.stats.subtitleWindowElements = this.elements;
       this.stats.subtitleWindowTextBytes = textBytes;
     }

@@ -8,6 +8,8 @@ import {
 } from "./sourcePrefetchPolicy.mjs";
 
 const READ_AHEAD_BYTES = 16 * PAGE_BYTES;
+export const SOURCE_CACHE_STAGING_DIRECTORY = "nuvio-remux-staging";
+export const sourceCachePageName = (offset) => `page-${offset}.bin`;
 
 export async function openRemuxSourceCache(maxBytes) {
   const { storage, locks } = navigator;
@@ -18,7 +20,7 @@ export async function openRemuxSourceCache(maxBytes) {
     const limit = Math.min(cacheBudget(await storage.estimate()), maxBytes);
     if (!limit) return null;
     const root = await storage.getDirectory();
-    const parent = await root.getDirectoryHandle("nuvio-remux-staging", { create: true });
+    const parent = await root.getDirectoryHandle(SOURCE_CACHE_STAGING_DIRECTORY, { create: true });
     lease = await holdStaging(id);
     await parent.getDirectoryHandle(id, { create: true });
     return {
@@ -47,12 +49,15 @@ export async function openSourcePageReader(
   limit,
   expectedSize,
   stats,
-  prefetchPages = 1
+  prefetchPages = 1,
+  readAheadBytes
 ) {
   let dir;
   const pages = new Map();
   try {
-    dir = await (await root.getDirectoryHandle("nuvio-remux-staging")).getDirectoryHandle(id);
+    dir = await (
+      await root.getDirectoryHandle(SOURCE_CACHE_STAGING_DIRECTORY)
+    ).getDirectoryHandle(id);
     for await (const name of dir.keys()) {
       const match = /^page-(\d+)\.bin$/.exec(name);
       if (match) pages.set(Number(match[1]), { prefetched: false });
@@ -60,21 +65,44 @@ export async function openSourcePageReader(
   } catch {
     return undefined;
   }
-  return createPageReader({ dir, pages, limit, expectedSize, stats, prefetchPages });
+  return createPageReader({
+    dir,
+    pages,
+    limit,
+    expectedSize,
+    stats,
+    prefetchPages,
+    readAheadBytes
+  });
 }
 
-// Transcode keeps its output on disk. Input read-ahead uses a short RAM window
-// so the same media does not need a second persistent cache.
-export function createMemorySourcePageReader(stats, prefetchPages = 1) {
-  return createPageReader({ pages: new Map(), limit: READ_AHEAD_BYTES, stats, prefetchPages });
+// Fallback input cache when persistent source staging is unavailable. The
+// shared OPFS source cache is preferred so subtitle reads can reuse raw MKV
+// pages that the media producer already downloaded.
+export function createMemorySourcePageReader(stats, prefetchPages = 1, readAheadBytes) {
+  return createPageReader({
+    pages: new Map(),
+    limit: READ_AHEAD_BYTES,
+    stats,
+    prefetchPages,
+    readAheadBytes
+  });
 }
 
-function createPageReader({ dir, pages, limit, expectedSize, stats, prefetchPages }) {
+function createPageReader({
+  dir,
+  pages,
+  limit,
+  expectedSize,
+  stats,
+  prefetchPages,
+  readAheadBytes
+}) {
   const adaptive = prefetchPages === "adaptive";
   const fixedBatchPages = prefetchPages === DEFAULT_BATCH_PAGES ? DEFAULT_BATCH_PAGES : 1;
   const maxPages = Math.floor(limit / PAGE_BYTES);
-  const aheadBytes = Math.min(READ_AHEAD_BYTES, Math.floor(limit / 2));
-  const name = (offset) => `page-${offset}.bin`;
+  const aheadBytes = Math.min(readAheadBytes ?? READ_AHEAD_BYTES, Math.floor(limit / 2));
+  const name = sourceCachePageName;
   let enabled = maxPages > 0;
   let activeReadAhead = false;
   let stopped = false;

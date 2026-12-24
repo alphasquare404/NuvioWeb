@@ -353,7 +353,7 @@ export function createEmbeddedSubtitles({
     prepared = null;
     return true;
   }
-  function setSource(url) {
+  function setSource(url, options = {}) {
     dispose();
     sourceId = globalThis.crypto?.randomUUID?.() ?? String(++request);
     sourceAbort = new AbortController();
@@ -479,16 +479,22 @@ export function createEmbeddedSubtitles({
       requestHeaders,
       sourceId,
       url,
+      sourceCacheId: options.sourceCacheId ?? null,
       canResolveSource: Boolean(resolveSource),
       canResolveHead: Boolean(resolveHead)
     });
     notify();
+  }
+  function setSourceCache(id) {
+    if (!worker || !sourceId) return;
+    worker.postMessage({ type: "source-cache", sourceId, sourceCacheId: id ?? null });
   }
   const timer = setInterval(() => {
     if (selected !== null && !video.paused && state !== "error") load(getTime());
   }, 500);
   return {
     setSource,
+    setSourceCache,
     dispose,
     seek(time) {
       if (bitmapSelected) return;

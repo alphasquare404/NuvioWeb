@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createEmbeddedSubtitles } from "./embeddedSubtitles.mjs";
 
@@ -327,6 +327,30 @@ test("a normal embedded text window still uses the cue path when an ASS callback
     });
     assert.equal(decoded.at(-1)[0].text, "Plain");
     assert.deepEqual(scripts, []);
+  } finally {
+    reader.destroy();
+  }
+});
+
+test("subtitle open receives the shared raw-source cache id", () => {
+  const messages = [];
+  const worker = {
+    postMessage: (message) => messages.push(message),
+    terminate() {}
+  };
+  const reader = createEmbeddedSubtitles({
+    video: { paused: true },
+    getTime: () => 0,
+    onTracks() {},
+    onStatus() {},
+    makeTransport: () => worker
+  });
+  try {
+    reader.setSource("https://media.example/movie.mkv", { sourceCacheId: "remux-source-test" });
+    assert.equal(messages[0].sourceCacheId, "remux-source-test");
+    reader.setSourceCache("remux-source-replacement");
+    assert.equal(messages.at(-1).type, "source-cache");
+    assert.equal(messages.at(-1).sourceCacheId, "remux-source-replacement");
   } finally {
     reader.destroy();
   }

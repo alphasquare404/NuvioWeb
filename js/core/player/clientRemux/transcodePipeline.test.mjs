@@ -5,6 +5,7 @@ import { ALL_FORMATS, BufferSource, EncodedPacketSink, Input } from "mediabunny"
 import {
   chooseClientAudioEncoding,
   chooseClientVideoEncoding,
+  retryAudioTranscodeWithSoftwareEncoder,
   transcodeInput
 } from "./transcodePipeline.mjs";
 
@@ -96,6 +97,91 @@ test("Audio Transcode routes compatible surround audio through packet copy witho
   } finally {
     source.dispose();
   }
+});
+
+test("a failed native AAC encode retries once with the bundled software encoder", async () => {
+  const calls = [];
+  const error = Object.assign(Error("native AAC failed"), { name: "EncodingError" });
+  const result = await retryAudioTranscodeWithSoftwareEncoder({
+    audioOnly: true,
+    audioEncoding: { codec: "aac", numberOfChannels: 2, sampleRate: 48000, bitrate: 128000 },
+    startedOutput: false,
+    aborted: false,
+    softwareEncoderRegistered: false,
+    error,
+    attempt: async () => {
+      calls.push("attempt");
+      return "played";
+    },
+    registerSoftwareEncoder: async () => {
+      calls.push("register");
+    }
+  });
+  assert.equal(result, "played");
+  assert.deepEqual(calls, ["register", "attempt"]);
+});
+
+test("software AAC fallback is not retried when it cannot fix the failure", async () => {
+  const baseError = Object.assign(Error("native AAC failed"), { name: "EncodingError" });
+  const cases = [
+    ["not an audio transcode", { audioOnly: false }],
+    ["output already started", { startedOutput: true }],
+    ["aborted", { aborted: true }],
+    ["software encoder already active", { softwareEncoderRegistered: true }],
+    ["another audio codec", { audioEncoding: { codec: "opus" } }],
+    ["cancellation", { error: Object.assign(Error("cancelled"), { name: "Error" }) }],
+    ["abort error", { error: Object.assign(Error("stopped"), { name: "AbortError" }) }],
+    ["known output limitation", { error: Error("client-transcode-audio-output-unavailable") }]
+  ];
+  for (const [label, overrides] of cases) {
+    const failure = overrides.error || baseError;
+    let attempts = 0;
+    let registrations = 0;
+    await assert.rejects(
+      retryAudioTranscodeWithSoftwareEncoder({
+        audioOnly: true,
+        audioEncoding: { codec: "aac" },
+        startedOutput: false,
+        aborted: false,
+        softwareEncoderRegistered: false,
+        ...overrides,
+        error: failure,
+        attempt: async () => {
+          attempts++;
+        },
+        registerSoftwareEncoder: async () => {
+          registrations++;
+        }
+      }),
+      (thrown) => thrown === failure,
+      label
+    );
+    assert.equal(attempts, 0, label);
+    assert.equal(registrations, 0, label);
+  }
+});
+
+test("a software AAC encoder that cannot load preserves the original failure", async () => {
+  const error = Object.assign(Error("native AAC failed"), { name: "EncodingError" });
+  let attempts = 0;
+  await assert.rejects(
+    retryAudioTranscodeWithSoftwareEncoder({
+      audioOnly: true,
+      audioEncoding: { codec: "aac" },
+      startedOutput: false,
+      aborted: false,
+      softwareEncoderRegistered: false,
+      error,
+      attempt: async () => {
+        attempts++;
+      },
+      registerSoftwareEncoder: async () => {
+        throw Error("software encoder unavailable");
+      }
+    }),
+    (thrown) => thrown === error
+  );
+  assert.equal(attempts, 0);
 });
 
 test("audio encoding can fall back to FLAC when the browser rejects both AAC and Opus", async () => {

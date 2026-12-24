@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { MkvTextSubtitles } from "./mkvTextSubtitles.mjs";
-import { MkvSubtitleCues, CUE_LIMITS } from "./mkvSubtitleCues.mjs";
+import { coalesceCueRanges, MkvSubtitleCues, CUE_LIMITS } from "./mkvSubtitleCues.mjs";
 
 function size(value) {
   let width = 1;
@@ -92,6 +92,36 @@ test("AutoSync timing remains readable and a Cues entry without duration stays r
   assert.ok(
     Number.isNaN(index.data[2]),
     "playback keeps the duration unknown until it reads the block"
+  );
+});
+
+test("cue prefetch coalesces the smallest gaps and respects the byte budget", () => {
+  const spans = [
+    { start: 0, end: 10 },
+    { start: 20, end: 30 },
+    { start: 100, end: 110 },
+    { start: 1000, end: 1010 }
+  ];
+  assert.deepEqual(coalesceCueRanges(spans, { requests: 3 }), [
+    { start: 0, end: 30 },
+    { start: 100, end: 110 },
+    { start: 1000, end: 1010 }
+  ]);
+  assert.deepEqual(coalesceCueRanges(spans, { requests: 2, bytes: 100 }), [
+    { start: 0, end: 30 },
+    { start: 100, end: 110 },
+    { start: 1000, end: 1010 }
+  ]);
+  assert.deepEqual(coalesceCueRanges(spans, { requests: 2, bytes: 200 }), [
+    { start: 0, end: 110 },
+    { start: 1000, end: 1010 }
+  ]);
+  assert.deepEqual(
+    coalesceCueRanges([
+      { start: 10, end: 20 },
+      { start: 0, end: 15 }
+    ]),
+    [{ start: 0, end: 20 }]
   );
 });
 

@@ -4,6 +4,7 @@ import { OutputFragments, IO_BYTES } from "./mediaFragments.mjs";
 import { createRangeFetcher } from "./range.mjs";
 import { isTorBoxCdnHost } from "./sourceHttpMetrics.mjs";
 import { createMemorySourcePageReader, openSourcePageReader } from "./remuxSourceCache.mjs";
+import { SHARED_SOURCE_READ_AHEAD_BYTES } from "./sourcePrefetchPolicy.mjs";
 let jobId = null,
   sequence = 0,
   stats,
@@ -218,7 +219,8 @@ async function start(data) {
           data.sourceCacheLimit,
           data.expectedSourceSize,
           stats,
-          data.sourcePrefetchPages
+          data.sourcePrefetchPages,
+          data.transcode ? SHARED_SOURCE_READ_AHEAD_BYTES : undefined
         )
       : undefined;
     if (sourceReader && data.expectedSourceSize) stats.size = data.expectedSourceSize;
@@ -325,7 +327,10 @@ async function start(data) {
       stats.softwareVideoStage = error.softwareVideoStage;
       stats.softwareVideoCode = error.softwareVideoCode;
     }
-    send("error", { reason: /^[a-z0-9-]+$/.test(error.message) ? error.message : error.name });
+    send("error", {
+      reason: /^[a-z0-9-]+$/.test(error.message) ? error.message : error.name,
+      name: String(error?.name || "")
+    });
   } finally {
     clearInterval(ticker);
     sourceReader?.stopReadAhead();
