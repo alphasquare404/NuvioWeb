@@ -1213,7 +1213,7 @@
 .desktop-browser
   #player
   #playerUiRoot.player-presentation
-  :is(.player-html-subtitles, .player-native-subtitles) {
+  :is(.player-html-subtitles, .player-native-subtitles, .player-ass-subtitles) {
   z-index: 0;
 }
 .desktop-browser #player #playerUiRoot.player-presentation .player-loading-spinner {

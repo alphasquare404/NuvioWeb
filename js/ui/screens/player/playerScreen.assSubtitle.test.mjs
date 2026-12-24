@@ -11,6 +11,7 @@ const clientRuntimeUrl = new URL(
 const decodePlayerUrl = new URL("../../../core/player/decodePlayer.js", import.meta.url);
 const rendererUrl = new URL("../../../core/player/jassub/assSubtitleRenderer.js", import.meta.url);
 const cssUrl = new URL("../../../../css/components.css", import.meta.url);
+const browserPlayerCssUrl = new URL("../../../../css/browser-player.css", import.meta.url);
 const buildUrl = new URL("../../../../scripts/build.mjs", import.meta.url);
 const packageUrl = new URL("../../../../package.json", import.meta.url);
 
@@ -96,4 +97,12 @@ test("the ASS canvas is positioned above the video without stealing pointer inpu
     /\.player-ass-subtitles \{\s*position: absolute;\s*inset: 0;\s*z-index: 12;\s*width: 100%;\s*height: 100%;\s*pointer-events: none;\s*\}/
   );
   assert.match(css, /\.player-ass-subtitles\.hidden \{\s*display: none;\s*\}/);
+});
+
+test("ASS subtitles keep the same layer as text subtitles beneath the presentation chrome", async () => {
+  const css = await readFile(browserPlayerCssUrl, "utf8");
+  assert.match(
+    css,
+    /#playerUiRoot\.player-presentation\s+:is\(\.player-html-subtitles, \.player-native-subtitles, \.player-ass-subtitles\)\s*\{\s*z-index: 0;\s*\}/
+  );
 });
