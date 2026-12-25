@@ -9658,6 +9658,12 @@ export const SettingsScreen = {
             : ""
         }
 `;
+    const autoplayBody = `
+      <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("essential_stream_selection", {}, "Stream selection"))}</div></div>
+      ${autoSelectionRows}
+      <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("next_episode_label", {}, "Next Episode"))}</div></div>
+      ${nextEpisodeRows}${nextEpisodeDetailsRows}
+    `;
     const generalBody = `<div class="settings-stack">${externalRows}${nextEpisodeRows}${skipIntroRows}${playerInformationRows}${autoSkipRows}${clockRows}${nextEpisodeDetailsRows}${autoSelectionRows}</div>`;
 
     this.actionMap.set("playback:filenameRouting", () =>
@@ -10090,7 +10096,7 @@ export const SettingsScreen = {
         this.renderSectionHeader(SECTION_META.find((item) => item.id === "playback")) +
         this.renderBrowserPlaybackSections(model, {
           general,
-          autoplay: stack(nextEpisodeRows + nextEpisodeDetailsRows + autoSelectionRows),
+          autoplay: stack(autoplayBody),
           audio: `<div class="settings-playback-audio-controls">${audioBody}</div>`,
           subtitles: this.renderSettingsSubtitlePreview(model.player.subtitleStyle) + subtitleBody,
           skipping: stack(skipIntroRows + autoSkipRows),

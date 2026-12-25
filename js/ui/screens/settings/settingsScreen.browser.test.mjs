@@ -60,6 +60,29 @@ test("Playback General and Fusion Style put the stream card preview below the se
   assert.match(desktopCss, /\.settings-fusion-live-example \{ grid-column:2; grid-row:1; \}/);
 });
 
+test("Playback > Autoplay separates next-episode and stream-selection settings into cards", async () => {
+  const source = await settingsScreenSource();
+  const start = source.indexOf("const autoplayBody =");
+  const end = source.indexOf("const generalBody =", start);
+  assert.ok(start >= 0 && end > start);
+  const body = source.slice(start, end);
+
+  assert.equal((body.match(/class="settings-group-heading"/g) || []).length, 2);
+  const streamSelection = body.indexOf('t("essential_stream_selection"');
+  const autoRows = body.indexOf("autoSelectionRows");
+  const nextEpisode = body.indexOf('t("next_episode_label"');
+  const nextRows = body.indexOf("nextEpisodeRows");
+  const nextDetails = body.indexOf("nextEpisodeDetailsRows");
+  assert.ok(
+    streamSelection >= 0 &&
+      autoRows > streamSelection &&
+      nextEpisode > autoRows &&
+      nextRows > nextEpisode &&
+      nextDetails > nextRows
+  );
+  assert.match(source, /autoplay: stack\(autoplayBody\),/);
+});
+
 test("browser Connected Services keeps visible Device Code providers actionable", async () => {
   const source = await settingsScreenSource();
 
