@@ -172,6 +172,174 @@ test("browser Connected Services keeps visible Device Code providers actionable"
   assert.doesNotMatch(source, /disabled:\s*comingSoon/);
 });
 
+test("Integration service cards use local brand logos and branded backgrounds", async () => {
+  const [source, desktopCss] = await Promise.all([
+    settingsScreenSource(),
+    readFile(desktopCssUrl, "utf8")
+  ]);
+  const assets = [
+    ["connected_services.svg", "assets/icons/connected_services.svg"],
+    ["tmdb_logo.svg", "assets/icons/tmdb_logo.svg"],
+    ["mdblist_logo.svg", "assets/icons/mdblist_logo.svg"],
+    ["anime_skip_logo.svg", "assets/icons/anime_skip_logo.svg"]
+  ];
+  for (const [name, path] of assets) {
+    assert.ok(source.includes(path), `${name} should be referenced by Integration`);
+    assert.ok(
+      (await readFile(new URL(`../../../../${path}`, import.meta.url))).length > 0,
+      `${name} should exist`
+    );
+  }
+  assert.match(
+    source,
+    /class="settings-integration-service settings-integration-service-\$\{id\}[\s\S]*?data-integration-card="\$\{id\}"/
+  );
+  assert.match(
+    source,
+    /<span class="settings-integration-icon" aria-hidden="true"><img src="\$\{escapeHtml\(serviceLogos\[id\]\)\}" alt="" \/><\/span>/
+  );
+  assert.ok(!source.includes("aniskip_logo.png"));
+  for (const [id, logo] of [
+    ["debrid", "connected_services.svg"],
+    ["tmdb", "tmdb_logo.svg"],
+    ["mdblist", "mdblist_logo.svg"],
+    ["animeskip", "anime_skip_logo.svg"]
+  ]) {
+    assert.match(
+      desktopCss,
+      new RegExp(
+        `\\.settings-integration-service\\[data-integration-card="${id}"\\]::before[\\s\\S]*?${logo.replace(".", "\\.")}`
+      )
+    );
+    assert.match(
+      desktopCss,
+      new RegExp(`\\.settings-integration-service\\[data-integration-card="${id}"\\] \\{`)
+    );
+  }
+  assert.match(
+    desktopCss,
+    /\.settings-integration-service\[data-integration-card\]\s*\{[^}]*filter:\s*saturate\(0\.72\) brightness\(0\.78\);/
+  );
+  assert.match(
+    desktopCss,
+    /\.settings-integration-service\[data-integration-card\]\[aria-pressed="true"\],[\s\S]*?filter:\s*none;/
+  );
+  assert.match(
+    desktopCss,
+    /@media \(max-width: 1279px\) \{[\s\S]*?\.settings-integration-service\[data-integration-card\]::before \{[\s\S]*?inset:\s*0;[\s\S]*?background-size:\s*cover;/
+  );
+  assert.match(
+    desktopCss,
+    /@media \(max-width: 1023px\) \{[\s\S]*?\.settings-integration-topic,[\s\S]*?\.settings-integration-topic:not\(\.is-open\) \{[\s\S]*?border:\s*0;[\s\S]*?background:\s*transparent;/
+  );
+});
+
+test("Connected Services uses outside headings and individual cards instead of group boxes", async () => {
+  const [source, desktopCss] = await Promise.all([
+    settingsScreenSource(),
+    readFile(desktopCssUrl, "utf8")
+  ]);
+  const start = source.indexOf("renderBrowserIntegrationDetail(model, service) {");
+  const end = source.indexOf("\n  renderBrowserIntegrations(model) {", start);
+  assert.ok(start >= 0 && end > start);
+  const block = source.slice(start, end);
+
+  assert.match(block, /if \(service === "debrid"\) \{/);
+  assert.ok(block.includes("settings-integration-provider-cards"));
+  assert.ok(block.includes("settings-setting-card-grid"));
+  assert.ok(block.includes("settings-integration-rule-choices"));
+  const branchStart = block.indexOf('if (service === "debrid") {');
+  const branchEnd = block.indexOf("return groups", branchStart);
+  assert.ok(branchStart >= 0 && branchEnd > branchStart);
+  const debridBlock = block.slice(branchStart, branchEnd);
+  const accounts = debridBlock.indexOf('data-integration-group="accounts"');
+  const playback = debridBlock.indexOf('section("playback"');
+  const preferences = debridBlock.indexOf('section("preferences"');
+  const formatting = debridBlock.indexOf('section("formatting"');
+  assert.ok(
+    accounts >= 0 && accounts < playback && playback < preferences && preferences < formatting
+  );
+  assert.ok(!debridBlock.includes('section("accounts"'));
+  assert.ok(!debridBlock.includes("titleKeys.accounts"));
+  assert.ok(!debridBlock.includes("settings-integration-group"));
+  assert.ok(!block.includes('"debrid:preferences": "debridPreferences"'));
+  assert.ok(!block.includes('"debrid:formatting": "debridFormatting"'));
+  assert.ok(!debridBlock.includes("settings-integration-columns"));
+  assert.match(
+    block,
+    /section = \(id, content, \{ hint = "" \} = \{\}\) => \{[\s\S]*?<section class="settings-integration-section"[^>]*><div class="settings-group-heading">/
+  );
+
+  assert.match(
+    desktopCss,
+    /\.settings-setting-card-grid > \.settings-action-row\s*\{[^}]*border:\s*1px solid var\(--settings-list-edge\);[^}]*border-radius:\s*var\(--settings-list-radius\);[^}]*background:\s*var\(--settings-list-surface\);/
+  );
+  assert.match(
+    desktopCss,
+    /\.settings-integration-section > \.settings-group-heading\s*\{\s*margin-bottom:\s*10px;\s*\}/
+  );
+  assert.match(
+    desktopCss,
+    /\.settings-setting-card-grid:not\(\.settings-integration-rule-choices\)\s*\{\s*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/
+  );
+  assert.match(
+    desktopCss,
+    /\.settings-setting-card-grid\.settings-integration-rule-choices\s*\{\s*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);/
+  );
+});
+
+test("Tracking uses one panel with four cards and an always-open Sources & Behavior card", async () => {
+  const [source, desktopCss] = await Promise.all([
+    settingsScreenSource(),
+    readFile(desktopCssUrl, "utf8")
+  ]);
+  const start = source.indexOf("renderDesktopTrackingSection() {");
+  const end = source.indexOf("\n  renderTraktLauncher() {", start);
+  assert.ok(start >= 0 && end > start);
+  const block = source.slice(start, end);
+
+  assert.ok(!block.includes('<div class="settings-group-card settings-group-card-fill">'));
+  assert.ok(!block.includes('focusKey: "tracking:desktop:behavior"'));
+  assert.ok(block.includes("settings-desktop-tracking-stack"));
+  assert.ok(block.includes("settings-tracking-behavior"));
+  assert.ok(block.includes("settings-tracking-behavior-head"));
+  assert.ok(block.includes("settings-tracking-behavior-body"));
+  assert.ok(block.includes("settings-setting-card-grid"));
+  const sources = block.indexOf('title: t("tracking_sources_title", {}, "Sources")');
+  const behavior = block.indexOf('title: "Behavior"');
+  assert.ok(sources >= 0 && behavior > sources);
+  assert.ok(block.includes("behaviorSourceRows"));
+  assert.ok(block.includes("behaviorRows"));
+  assert.ok(block.includes("tracking-provider-card"));
+  assert.match(
+    desktopCss,
+    /\.settings-tracking-behavior\s*\{[^}]*border:\s*1px solid var\(--settings-list-edge\);[^}]*border-radius:\s*var\(--settings-list-radius\);/
+  );
+  assert.match(
+    desktopCss,
+    /\.settings-tracking-behavior-group > \.settings-group-heading\s*\{\s*margin-bottom:\s*10px;\s*\}/
+  );
+});
+
+test("TMDB, MDBList, and Anime Skip use the same headed card groups without fold boxes", async () => {
+  const source = await settingsScreenSource();
+  const start = source.indexOf("renderBrowserIntegrationDetail(model, service) {");
+  const end = source.indexOf("\n  renderBrowserIntegrations(model) {", start);
+  assert.ok(start >= 0 && end > start);
+  const block = source.slice(start, end);
+
+  assert.ok(!block.includes("settings-integration-group"));
+  assert.ok(!block.includes("settings-integration-columns"));
+  assert.ok(!block.includes("settings-integration-fold"));
+  assert.ok(!block.includes("settings-integration-group-toggle"));
+  assert.ok(!block.includes("tmdbMore"));
+  assert.ok(
+    block.includes(
+      '.map((group) => section(group.id, cardsFor(group.keys), { hint: hints[group.id] || "" }))'
+    )
+  );
+});
+
 test("Connected Services retains credential-gated Cloud Library and resolver toggles", async () => {
   const source = await settingsScreenSource();
 

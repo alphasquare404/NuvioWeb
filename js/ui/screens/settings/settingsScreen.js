@@ -2759,8 +2759,7 @@ export const SettingsScreen = {
     this.desktopTrackingExpanded = this.desktopTrackingExpanded || {
       trakt: false,
       simkl: false,
-      mdblist: false,
-      behavior: false
+      mdblist: false
     };
     this.desktopTraktStatusMessage = this.desktopTraktStatusMessage || null;
     this.desktopTraktErrorMessage = this.desktopTraktErrorMessage || null;
@@ -7684,57 +7683,49 @@ export const SettingsScreen = {
       preferences: t("settings_integrations_preferences_hint"),
       ratings: t("settings_integrations_ratings_hint")
     };
-    const collapsible = {
-      "debrid:preferences": "debridPreferences",
-      "debrid:formatting": "debridFormatting",
-      "tmdb:more": "tmdbMore"
+    const groupById = new Map(groups.map((group) => [group.id, group]));
+    const cardsFor = (keys, extraClass = "") =>
+      `<div class="settings-setting-card-grid${extraClass ? ` ${extraClass}` : ""}">${keys
+        .map((key) => rows.get(key) || "")
+        .filter(Boolean)
+        .join("")}</div>`;
+    const section = (id, content, { hint = "" } = {}) => {
+      if (!groupById.has(id)) return "";
+      const heading = titleKeys[id] ? t(titleKeys[id]) : id;
+      return `<section class="settings-integration-section" data-integration-group="${id}"><div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(heading)}</div></div>${hint ? `<p class="settings-integration-hint">${escapeHtml(hint)}</p>` : ""}${content}</section>`;
     };
-    const rendered = new Map(
-      groups.map((group) => {
-        let controls = group.keys.map((key) => rows.get(key)).join("");
-        if (group.id === "preferences") {
-          const ruleKeys = group.keys.filter((key) => key.includes(":pref:"));
-          controls =
-            group.keys
-              .filter((key) => !key.includes(":pref:"))
-              .map((key) => rows.get(key))
-              .join("") +
-            debridRuleGroups(ruleKeys)
-              .map(
-                (rule) =>
-                  `<section class="settings-integration-rule"><h4>${escapeHtml(t(`settings_integrations_rule_${rule.attribute}`))}</h4><div class="settings-integration-rule-choices">${rule.keys.map((key) => rows.get(key)).join("")}</div></section>`
-              )
-              .join("");
-        }
-        const title = t(titleKeys[group.id]);
-        const hint = hints[group.id]
-          ? `<p class="settings-integration-hint">${escapeHtml(hints[group.id])}</p>`
-          : "";
-        const body = `${hint}<div class="settings-stack">${controls}</div>`;
-        const expandedKey = collapsible[`${service}:${group.id}`];
-        if (expandedKey) {
-          const focusKey = `integration:group:${expandedKey}`;
-          this.actionMap.set(focusKey, () =>
-            this.toggleExpandedSection("integration", expandedKey)
-          );
-          const open = Boolean(this.expandedSections.integration[expandedKey]);
-          const panelId = `${this.integrationSettingsContentId}-${expandedKey}`;
-          return [
-            group.id,
-            `<section class="settings-integration-group settings-integration-fold" data-integration-group="${group.id}"><button type="button" class="settings-integration-group-toggle settings-content-focusable focusable" data-zone="content" data-role="section-toggle" aria-expanded="${open}" aria-controls="${panelId}" ${this.registerAction(focusKey, this.actionMap.get(focusKey))}><span>${escapeHtml(title)}</span><span aria-hidden="true">${iconSvg(ROW_ICONS.expand, "settings-row-icon")}</span></button><div id="${panelId}" class="settings-integration-group-body"${open ? "" : " hidden"}>${body}</div></section>`
-          ];
-        }
-        return [
-          group.id,
-          `<section class="settings-integration-group" data-integration-group="${group.id}"><h3>${escapeHtml(title)}</h3>${body}</section>`
-        ];
-      })
-    );
-    if (service === "debrid")
-      return `${rendered.get("accounts") || ""}<div class="settings-integration-columns"><div>${rendered.get("playback") || ""}</div><div>${rendered.get("preferences") || ""}${rendered.get("formatting") || ""}</div></div>${rendered.get("additional") || ""}`;
-    if (service === "tmdb")
-      return `${rendered.get("connection") || ""}<div class="settings-integration-columns"><div>${rendered.get("usage") || ""}</div><div>${rendered.get("information") || ""}</div></div>${rendered.get("more") || ""}${rendered.get("additional") || ""}`;
-    return [...rendered.values()].join("");
+    if (service === "debrid") {
+      const accounts = groupById.get("accounts");
+      const playback = groupById.get("playback");
+      const preferences = groupById.get("preferences");
+      const formatting = groupById.get("formatting");
+      const additional = groupById.get("additional");
+      const preferenceRows = preferences
+        ? preferences.keys.filter((key) => !key.includes(":pref:"))
+        : [];
+      const preferenceRuleKeys = preferences
+        ? preferences.keys.filter((key) => key.includes(":pref:"))
+        : [];
+      const preferencesBody = [
+        preferenceRows.length ? cardsFor(preferenceRows) : "",
+        ...debridRuleGroups(preferenceRuleKeys).map(
+          (rule) =>
+            `<section class="settings-integration-rule"><div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t(`settings_integrations_rule_${rule.attribute}`))}</div></div>${cardsFor(rule.keys, "settings-integration-rule-choices")}</section>`
+        )
+      ].join("");
+      return [
+        accounts
+          ? `<div class="settings-integration-section" data-integration-group="accounts">${cardsFor(accounts.keys, "settings-integration-provider-cards")}</div>`
+          : "",
+        section("playback", playback ? cardsFor(playback.keys) : ""),
+        section("preferences", preferencesBody, { hint: hints.preferences || "" }),
+        section("formatting", formatting ? cardsFor(formatting.keys) : ""),
+        section("additional", additional ? cardsFor(additional.keys) : "")
+      ].join("");
+    }
+    return groups
+      .map((group) => section(group.id, cardsFor(group.keys), { hint: hints[group.id] || "" }))
+      .join("");
   },
 
   renderBrowserIntegrations(model) {
@@ -7754,7 +7745,12 @@ export const SettingsScreen = {
       mdblist: t("settings.integration.mdblist.subtitle"),
       animeskip: t("settings.integration.animeskip.subtitle")
     };
-    const icons = { debrid: "cloud", tmdb: "movie", mdblist: "star", animeskip: "skip_next" };
+    const serviceLogos = {
+      debrid: "assets/icons/connected_services.svg",
+      tmdb: "assets/icons/tmdb_logo.svg",
+      mdblist: "assets/icons/mdblist_logo.svg",
+      animeskip: "assets/icons/anime_skip_logo.svg"
+    };
     const onOff = (value) =>
       t(value ? "settings_state_on" : "settings_state_off", {}, value ? "On" : "Off");
     const credential = (value) =>
@@ -7786,7 +7782,7 @@ export const SettingsScreen = {
     const card = (id, mobile) => {
       const key = `integration:service:${id}`;
       const bodyId = `${this.integrationSettingsContentId}-${id}`;
-      return `<button type="button" class="settings-integration-service${mobile ? " settings-integration-service-mobile" : ""} settings-content-focusable focusable" data-zone="content" data-role="section-toggle" ${mobile ? `aria-expanded="${active === id}"` : `aria-pressed="${active === id}"`} aria-controls="${bodyId}" ${this.registerAction(key, this.actionMap.get(key))}><span class="settings-integration-icon material-icons" aria-hidden="true">${icons[id]}</span><span class="settings-integration-copy"><span class="settings-integration-name">${escapeHtml(titles[id])}</span><span class="settings-integration-summary">${escapeHtml(summaries[id])}</span></span>${mobile ? `<span class="settings-integration-chevron" aria-hidden="true">${iconSvg(ROW_ICONS.expand, "settings-row-icon")}</span>` : ""}</button>`;
+      return `<button type="button" class="settings-integration-service settings-integration-service-${id}${mobile ? " settings-integration-service-mobile" : ""} settings-content-focusable focusable" data-integration-card="${id}" data-zone="content" data-role="section-toggle" ${mobile ? `aria-expanded="${active === id}"` : `aria-pressed="${active === id}"`} aria-controls="${bodyId}" ${this.registerAction(key, this.actionMap.get(key))}><span class="settings-integration-icon" aria-hidden="true"><img src="${escapeHtml(serviceLogos[id])}" alt="" /></span><span class="settings-integration-copy"><span class="settings-integration-name">${escapeHtml(titles[id])}</span><span class="settings-integration-summary">${escapeHtml(summaries[id])}</span></span>${mobile ? `<span class="settings-integration-chevron" aria-hidden="true">${iconSvg(ROW_ICONS.expand, "settings-row-icon")}</span>` : ""}</button>`;
     };
     const panels = INTEGRATION_SERVICES.map(
       (id) =>
@@ -10784,9 +10780,6 @@ export const SettingsScreen = {
     this.actionMap.set("tracking:desktop:mdblist", () =>
       this.toggleDesktopTrackingSection("mdblist")
     );
-    this.actionMap.set("tracking:desktop:behavior", () =>
-      this.toggleDesktopTrackingSection("behavior")
-    );
     for (const provider of ["trakt", "simkl", "mdblist"]) {
       this.actionMap.set(`tracking:desktop:${provider}:copy`, () =>
         this.copyTrackingDeviceCode(provider)
@@ -11092,38 +11085,114 @@ export const SettingsScreen = {
           ? `<p class="settings-row-subtitle">Trakt browser authentication is unavailable on this server.</p>`
           : `<p class="settings-row-subtitle">Connect Trakt to sync lists, watched history, playback progress, and scrobbles.</p>
              ${inlineButton("tracking:desktop:trakt:connect", "Connect Trakt")}`;
-    const behaviorBody = `
-      ${this.renderActionRow({ focusKey: "tracking:desktop:library", title: "Library source", subtitle: "Choose the service Nuvio reads for your Library.", value: librarySources.find((item) => item.id === settings.librarySourceMode)?.label || "Nuvio" })}
-      ${this.renderActionRow({ focusKey: "tracking:desktop:progress", title: "Watch progress source", subtitle: "Choose the service Nuvio reads for resume and Continue Watching.", value: progressSources.find((item) => item.id === settings.watchProgressSource)?.label || "Nuvio Sync" })}
-      ${
-        ratingSources.length
-          ? this.renderActionRow({
-              focusKey: "tracking:desktop:ratings",
-              title: t("tracking_ratings_title", {}, "Ratings"),
-              subtitle: t(
-                "tracking_ratings_subtitle",
-                {},
-                "Pick the service ratings are read from; saving writes to every connected tracker."
-              ),
-              value: ratingSourceLabel(TrackingRatings.source())
-            })
-          : ""
+    const behaviorSourceRows = [
+      this.renderActionRow({
+        focusKey: "tracking:desktop:library",
+        title: "Library source",
+        subtitle: "Choose the service Nuvio reads for your Library.",
+        value:
+          librarySources.find((item) => item.id === settings.librarySourceMode)?.label || "Nuvio"
+      }),
+      this.renderActionRow({
+        focusKey: "tracking:desktop:progress",
+        title: "Watch progress source",
+        subtitle: "Choose the service Nuvio reads for resume and Continue Watching.",
+        value:
+          progressSources.find((item) => item.id === settings.watchProgressSource)?.label ||
+          "Nuvio Sync"
+      }),
+      ratingSources.length
+        ? this.renderActionRow({
+            focusKey: "tracking:desktop:ratings",
+            title: t("tracking_ratings_title", {}, "Ratings"),
+            subtitle: t(
+              "tracking_ratings_subtitle",
+              {},
+              "Pick the service ratings are read from; saving writes to every connected tracker."
+            ),
+            value: ratingSourceLabel(TrackingRatings.source())
+          })
+        : ""
+    ].filter(Boolean);
+    const behaviorRows = [
+      traktConnected
+        ? this.renderActionRow({
+            focusKey: "tracking:desktop:cw",
+            title: "Continue Watching window",
+            subtitle: "Trakt history considered for Continue Watching.",
+            value:
+              settings.continueWatchingDaysCap === 0
+                ? "All history"
+                : `${settings.continueWatchingDaysCap} days`
+          })
+        : "",
+      traktConnected
+        ? this.renderToggleRow({
+            focusKey: "tracking:desktop:comments",
+            title: "Trakt comments",
+            subtitle: "Show Trakt reviews on metadata pages.",
+            checked: Boolean(settings.showMetaComments)
+          })
+        : "",
+      traktConnected
+        ? this.renderActionRow({
+            focusKey: "tracking:desktop:related",
+            title: "More Like This source",
+            subtitle: "Choose related titles from Trakt or TMDB.",
+            value:
+              settings.moreLikeThisSource === MoreLikeThisSourcePreference.TMDB ? "TMDB" : "Trakt"
+          })
+        : "",
+      simklConnected
+        ? this.renderActionRow({
+            focusKey: "tracking:desktop:anime",
+            title: "Simkl anime ID",
+            subtitle: "Preferred catalog identity for anime matching.",
+            value:
+              settings.simklAnimeIdPreference === SimklAnimeIdPreference.MAL
+                ? "MyAnimeList"
+                : settings.simklAnimeIdPreference === SimklAnimeIdPreference.KITSU
+                  ? "Kitsu"
+                  : "IMDb / TMDB"
+          })
+        : ""
+    ].filter(Boolean);
+    const behaviorBody = [
+      {
+        title: t("tracking_sources_title", {}, "Sources"),
+        rows: behaviorSourceRows
+      },
+      {
+        title: "Behavior",
+        rows: behaviorRows
       }
-      ${traktConnected ? this.renderActionRow({ focusKey: "tracking:desktop:cw", title: "Continue Watching window", subtitle: "Trakt history considered for Continue Watching.", value: settings.continueWatchingDaysCap === 0 ? "All history" : `${settings.continueWatchingDaysCap} days` }) : ""}
-      ${traktConnected ? this.renderToggleRow({ focusKey: "tracking:desktop:comments", title: "Trakt comments", subtitle: "Show Trakt reviews on metadata pages.", checked: Boolean(settings.showMetaComments) }) : ""}
-      ${traktConnected ? this.renderActionRow({ focusKey: "tracking:desktop:related", title: "More Like This source", subtitle: "Choose related titles from Trakt or TMDB.", value: settings.moreLikeThisSource === MoreLikeThisSourcePreference.TMDB ? "TMDB" : "Trakt" }) : ""}
-      ${simklConnected ? this.renderActionRow({ focusKey: "tracking:desktop:anime", title: "Simkl anime ID", subtitle: "Preferred catalog identity for anime matching.", value: settings.simklAnimeIdPreference === SimklAnimeIdPreference.MAL ? "MyAnimeList" : settings.simklAnimeIdPreference === SimklAnimeIdPreference.KITSU ? "Kitsu" : "IMDb / TMDB" }) : ""}
-    `;
+    ]
+      .filter((group) => group.rows.length)
+      .map(
+        (group) => `
+          <section class="settings-tracking-behavior-group">
+            <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(group.title)}</div></div>
+            <div class="settings-setting-card-grid">${group.rows.join("")}</div>
+          </section>
+        `
+      )
+      .join("");
 
     return `
       ${this.renderSectionHeader(SECTION_META.find((item) => item.id === "trakt"))}
-      <div class="settings-group-card settings-group-card-fill">
-        <div class="settings-stack settings-desktop-tracking-stack">
-          ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:trakt", title: "Trakt", subtitle: traktConnected ? `Connected as ${trakt.username || "Trakt user"}` : traktWaiting ? "Waiting for approval" : traktBridgeStatus === "unavailable" ? "Unavailable on this server" : "Not connected", expanded: Boolean(expanded.trakt), bodyHtml: expanded.trakt ? `${traktBody}${this.desktopTraktErrorMessage ? `<p class="settings-tracking-error">${escapeHtml(this.desktopTraktErrorMessage)}</p>` : ""}` : "", classes: "settings-collapsible-tracking tracking-provider-card tracking-provider-card-trakt", leadingIconSrc: "assets/icons/trakt_tv_glyph.svg" })}
-          ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:simkl", title: "Simkl", subtitle: simklConnected ? `Connected as ${simkl.username || "Simkl user"}` : simklWaiting ? "Waiting for approval" : "Not connected", expanded: Boolean(expanded.simkl), bodyHtml: expanded.simkl ? `${simklBody}${this.desktopSimklErrorMessage ? `<p class="settings-tracking-error">${escapeHtml(this.desktopSimklErrorMessage)}</p>` : ""}` : "", classes: "settings-collapsible-tracking tracking-provider-card tracking-provider-card-simkl", leadingIconSrc: "assets/icons/simkl_tv_glyph.svg" })}
-          ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:mdblist", title: "MDBList", subtitle: mdbListConnected ? `Connected as ${mdbList.username || "MDBList user"}` : mdbListWaiting ? "Waiting for approval" : mdbListBridgeStatus === "unavailable" ? "Unavailable on this server" : "Not connected", expanded: Boolean(expanded.mdblist), bodyHtml: expanded.mdblist ? `${mdbListBody}${this.desktopMdbListErrorMessage ? `<p class="settings-tracking-error">${escapeHtml(this.desktopMdbListErrorMessage)}</p>` : ""}` : "", classes: "settings-collapsible-tracking tracking-provider-card tracking-provider-card-mdblist", leadingIconSrc: "assets/icons/mdblist_logo.svg" })}
-          ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:behavior", title: "Sources & Behavior", subtitle: "Choose the sources used for Library, progress, and related content.", expanded: Boolean(expanded.behavior), bodyHtml: expanded.behavior ? behaviorBody : "", classes: "settings-collapsible-tracking" })}
-        </div>
+      <div class="settings-stack settings-desktop-tracking-stack">
+        ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:trakt", title: "Trakt", subtitle: traktConnected ? `Connected as ${trakt.username || "Trakt user"}` : traktWaiting ? "Waiting for approval" : traktBridgeStatus === "unavailable" ? "Unavailable on this server" : "Not connected", expanded: Boolean(expanded.trakt), bodyHtml: expanded.trakt ? `${traktBody}${this.desktopTraktErrorMessage ? `<p class="settings-tracking-error">${escapeHtml(this.desktopTraktErrorMessage)}</p>` : ""}` : "", classes: "settings-collapsible-tracking tracking-provider-card tracking-provider-card-trakt", leadingIconSrc: "assets/icons/trakt_tv_glyph.svg" })}
+        ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:simkl", title: "Simkl", subtitle: simklConnected ? `Connected as ${simkl.username || "Simkl user"}` : simklWaiting ? "Waiting for approval" : "Not connected", expanded: Boolean(expanded.simkl), bodyHtml: expanded.simkl ? `${simklBody}${this.desktopSimklErrorMessage ? `<p class="settings-tracking-error">${escapeHtml(this.desktopSimklErrorMessage)}</p>` : ""}` : "", classes: "settings-collapsible-tracking tracking-provider-card tracking-provider-card-simkl", leadingIconSrc: "assets/icons/simkl_tv_glyph.svg" })}
+        ${this.renderCollapsibleRow({ focusKey: "tracking:desktop:mdblist", title: "MDBList", subtitle: mdbListConnected ? `Connected as ${mdbList.username || "MDBList user"}` : mdbListWaiting ? "Waiting for approval" : mdbListBridgeStatus === "unavailable" ? "Unavailable on this server" : "Not connected", expanded: Boolean(expanded.mdblist), bodyHtml: expanded.mdblist ? `${mdbListBody}${this.desktopMdbListErrorMessage ? `<p class="settings-tracking-error">${escapeHtml(this.desktopMdbListErrorMessage)}</p>` : ""}` : "", classes: "settings-collapsible-tracking tracking-provider-card tracking-provider-card-mdblist", leadingIconSrc: "assets/icons/mdblist_logo.svg" })}
+        <section class="settings-tracking-behavior">
+          <div class="settings-tracking-behavior-head">
+            <div class="settings-row-copy">
+              <span class="settings-row-title">Sources & Behavior</span>
+              <span class="settings-row-subtitle">Choose the sources used for Library, progress, and related content.</span>
+            </div>
+          </div>
+          <div class="settings-tracking-behavior-body">${behaviorBody}</div>
+        </section>
       </div>
     `;
   },

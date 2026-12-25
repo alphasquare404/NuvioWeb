@@ -25139,3 +25139,327 @@ html[data-nav-style="rail"][data-nav-placement="sidebar"]
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* Integration hub cards use the same branded treatment as Tracking. */
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  align-items: center;
+  min-height: 84px;
+  padding: 14px 16px;
+  gap: 12px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 18px;
+  background: #1a1a1f;
+  color: #fff;
+  box-shadow: 0 14px 32px rgb(0 0 0 / 0.18);
+  filter: saturate(0.72) brightness(0.78);
+  transition:
+    filter 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    background-color 140ms ease;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card]::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  right: -24px;
+  bottom: -34px;
+  width: 152px;
+  height: 152px;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  opacity: 0.15;
+  transform: rotate(-9deg);
+  pointer-events: none;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="debrid"] {
+  background:
+    radial-gradient(circle at 80% 20%, rgb(255 255 255 / 0.14), transparent 43%),
+    linear-gradient(120deg, #0c2b22 0%, #0e5c48 55%, #17a36e 100%);
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="debrid"]::before {
+  background-image: url("/assets/icons/connected_services.svg");
+  opacity: 0.18;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="tmdb"] {
+  background:
+    radial-gradient(circle at 82% 20%, rgb(255 255 255 / 0.14), transparent 45%),
+    linear-gradient(120deg, #061d33 0%, #0a4c68 52%, #00a9d8 100%);
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="tmdb"]::before {
+  right: -32px;
+  background-image: url("/assets/icons/tmdb_logo.svg");
+  filter: brightness(0) invert(1);
+  opacity: 0.13;
+}
+.desktop-browser
+  .settings-shell
+  .settings-integration-service[data-integration-card="tmdb"]
+  .settings-integration-icon {
+  flex-basis: 52px;
+  width: 52px;
+  padding: 4px;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="mdblist"] {
+  background:
+    radial-gradient(circle at 82% 20%, rgb(255 255 255 / 0.16), transparent 45%),
+    linear-gradient(120deg, #07518f 0%, #0c6bb6 52%, #0b4e8b 100%);
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="mdblist"]::before {
+  background-image: url("/assets/icons/mdblist_logo.svg");
+  opacity: 0.13;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="animeskip"] {
+  background:
+    radial-gradient(circle at 82% 20%, rgb(255 255 255 / 0.14), transparent 45%),
+    linear-gradient(120deg, #170d3d 0%, #4a2bc7 52%, #0aa2e6 100%);
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card="animeskip"]::before {
+  background-image: url("/assets/icons/anime_skip_logo.svg");
+  filter: brightness(0) invert(1);
+  opacity: 0.14;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] .settings-integration-icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 6px;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 0.2);
+  color: #fff;
+  font-size: 0;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] .settings-integration-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] .settings-integration-copy {
+  position: relative;
+  z-index: 1;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] .settings-integration-name {
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] .settings-integration-summary {
+  margin-top: 3px;
+  color: rgb(255 255 255 / 0.82);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.desktop-browser .settings-shell .settings-integration-service[data-integration-card] .settings-integration-chevron {
+  position: relative;
+  z-index: 1;
+  color: #fff;
+}
+.desktop-browser
+  .settings-shell
+  .settings-integration-service[data-integration-card][aria-pressed="true"],
+.desktop-browser
+  .settings-shell
+  .settings-integration-service[data-integration-card][aria-expanded="true"],
+.desktop-browser
+  .settings-shell
+  .settings-integration-service[data-integration-card]:focus-visible {
+  filter: none;
+  border-color: rgb(255 255 255 / 0.72);
+  box-shadow:
+    0 16px 34px rgb(0 0 0 / 0.28),
+    inset 0 0 0 1px rgb(255 255 255 / 0.18);
+}
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser
+    .settings-shell
+    .settings-integration-service[data-integration-card]:not([aria-pressed="true"]):not(
+      [aria-expanded="true"]
+    ):hover {
+    filter: none;
+    border-color: rgb(255 255 255 / 0.32);
+  }
+}
+
+/* Appearance-style setting cards, shared by Connected Services and Tracking. */
+.desktop-browser .settings-shell .settings-setting-card-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+.desktop-browser .settings-shell .settings-setting-card-grid > .settings-action-row {
+  width: 100%;
+  min-height: 60px;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--settings-list-edge);
+  border-radius: var(--settings-list-radius);
+  background: var(--settings-list-surface);
+  color: var(--text-color);
+  box-shadow: none;
+}
+.desktop-browser
+  .settings-shell
+  .settings-setting-card-grid
+  > .settings-action-row
+  .settings-row-title {
+  font-size: 16px;
+  line-height: 1.25;
+}
+.desktop-browser
+  .settings-shell
+  .settings-setting-card-grid
+  > .settings-action-row
+  .settings-row-subtitle {
+  font-size: 13px;
+  line-height: 1.35;
+}
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser
+    .settings-shell
+    .settings-setting-card-grid
+    > .settings-action-row:not(.is-disabled):hover {
+    border-color: rgb(255 255 255 / 0.16);
+    background: var(--focus-bg);
+  }
+}
+@media (min-width: 1024px) {
+  .desktop-browser
+    .settings-shell
+    .settings-setting-card-grid.settings-integration-rule-choices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1280px) {
+  .desktop-browser
+    .settings-shell
+    .settings-setting-card-grid:not(.settings-integration-rule-choices) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Connected Services groups: headings sit outside their individual cards. */
+.desktop-browser .settings-shell .settings-integration-section {
+  min-width: 0;
+  margin-bottom: 28px;
+}
+.desktop-browser .settings-shell .settings-integration-section:last-child {
+  margin-bottom: 0;
+}
+.desktop-browser .settings-shell .settings-integration-section > .settings-group-heading {
+  margin-bottom: 10px;
+}
+.desktop-browser .settings-shell .settings-integration-section > .settings-integration-hint {
+  margin: -2px 0 12px;
+}
+.desktop-browser .settings-shell .settings-integration-section .settings-integration-rule {
+  margin-top: 24px;
+}
+.desktop-browser
+  .settings-shell
+  .settings-integration-section
+  .settings-integration-rule
+  > .settings-group-heading {
+  margin-bottom: 10px;
+}
+
+/* Tracking keeps the panel as the only outer box; its four cards sit directly
+   inside it, and Sources & Behavior stays open with headed card groups. */
+.desktop-browser .settings-shell .settings-desktop-tracking-stack {
+  gap: 14px;
+}
+.desktop-browser .settings-shell .settings-tracking-behavior {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--settings-list-edge);
+  border-radius: var(--settings-list-radius);
+  background: var(--settings-list-surface);
+}
+.desktop-browser .settings-shell .settings-tracking-behavior-head {
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--settings-list-edge);
+}
+.desktop-browser .settings-shell .settings-tracking-behavior-head .settings-row-title {
+  color: var(--text-color);
+  font-size: 16px;
+  line-height: 1.25;
+}
+.desktop-browser .settings-shell .settings-tracking-behavior-head .settings-row-subtitle {
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.desktop-browser .settings-shell .settings-tracking-behavior-body {
+  display: grid;
+  gap: 20px;
+  padding: 18px;
+}
+.desktop-browser .settings-shell .settings-tracking-behavior-group {
+  min-width: 0;
+}
+.desktop-browser .settings-shell .settings-tracking-behavior-group > .settings-group-heading {
+  margin-bottom: 10px;
+}
+.desktop-browser
+  .settings-shell
+  .settings-tracking-behavior
+  .settings-setting-card-grid
+  > .settings-action-row {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+/* On mobile and tablet the service tabs are full-width cards; let the brand
+   artwork cover the card instead of sitting in a small desktop-sized corner. */
+@media (max-width: 1279px) {
+  .desktop-browser .settings-shell .settings-integration-service[data-integration-card]::before {
+    inset: 0;
+    width: auto;
+    height: auto;
+    background-position: center;
+    background-size: cover;
+    opacity: 0.15;
+    transform: none;
+  }
+  .desktop-browser
+    .settings-shell
+    .settings-integration-service[data-integration-card="tmdb"]::before {
+    background-position: 72% center;
+  }
+  .desktop-browser
+    .settings-shell
+    .settings-integration-service[data-integration-card="mdblist"]::before {
+    background-position: 65% center;
+  }
+}
+
+/* The accordion wrapper is invisible on narrow screens: the brand card itself
+   owns the rounded edge, so artwork reaches the corners without a second frame. */
+@media (max-width: 1023px) {
+  .desktop-browser .settings-shell .settings-integration-topic,
+  .desktop-browser .settings-shell .settings-integration-topic:not(.is-open) {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .desktop-browser .settings-shell .settings-integration-topic.is-open {
+    border-color: transparent;
+  }
+  .desktop-browser
+    .settings-shell
+    .settings-integration-topic
+    .settings-integration-service-body {
+    padding: 14px 0 6px;
+  }
+}
