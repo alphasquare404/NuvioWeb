@@ -1,4 +1,4 @@
-import { renderLoadingIndicator } from "../ui/components/loadingIndicator.js";
+import { renderLoadingBar } from "../ui/components/loadingIndicator.js";
 
 const APP_SHELL = `
   <div id="app">
@@ -37,10 +37,7 @@ export function renderAppShell() {
   }
   const splash = document.getElementById("nuvio-startup-splash");
   if (splash) {
-    splash.insertAdjacentHTML(
-      "beforeend",
-      renderLoadingIndicator({ className: "home-loading-spinner" })
-    );
+    splash.insertAdjacentHTML("beforeend", renderLoadingBar());
   }
   document.body.insertAdjacentHTML("afterbegin", APP_SHELL);
 }

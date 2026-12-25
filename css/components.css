@@ -466,8 +466,20 @@ button:focus-visible {
   height: auto;
 }
 
-.profile-activation-transition-overlay-spinner {
-  color: var(--text-secondary);
+/* This splash is brand artwork rather than a themed loading state, so its bar
+   follows the Nuvio mark: cyan through blue and violet to purple. */
+.profile-activation-transition-overlay .nuvio-loading-bar {
+  background: linear-gradient(
+    90deg,
+    rgb(67 212 234 / 0.16),
+    rgb(44 108 207 / 0.16) 34%,
+    rgb(118 101 221 / 0.16) 68%,
+    rgb(181 77 245 / 0.16)
+  );
+}
+
+.profile-activation-transition-overlay .nuvio-loading-bar-fill {
+  background: linear-gradient(90deg, #43d4ea 0%, #2c6ccf 34%, #7665dd 68%, #b54df5 100%);
 }
 
 .profile-main-layer {
@@ -2278,9 +2290,36 @@ button:focus-visible {
   }
 }
 
-.home-loading-spinner {
-  width: 96px;
-  height: 96px;
+.nuvio-loading-bar {
+  position: relative;
+  display: inline-block;
+  width: 160px;
+  width: clamp(120px, 26vw, 200px);
+  height: 4px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(var(--secondary-color-rgb, 245 245 245) / 0.18);
+}
+
+.nuvio-loading-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 42%;
+  border-radius: inherit;
+  background: var(--secondary-color, #f5f5f5);
+  animation: nuvioLoadingBarLoop 1100ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes nuvioLoadingBarLoop {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(340%);
+  }
 }
 
 .home-shell {
@@ -22117,9 +22156,7 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   z-index: 2000;
   background: #080b10;
 }
-.unified-startup-overlay .unified-startup-spinner {
-  width: 32px;
-  height: 32px;
+.unified-startup-overlay .nuvio-loading-bar {
   margin-top: 24px;
 }
 

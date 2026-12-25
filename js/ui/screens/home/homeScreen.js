@@ -115,7 +115,7 @@ import {
   renderDesktopNavigation
 } from "../../components/desktopNavigation.js";
 import { NuvioDialog } from "../../components/nuvioDialog.js";
-import { renderLoadingIndicator } from "../../components/loadingIndicator.js";
+import { renderLoadingBar } from "../../components/loadingIndicator.js";
 import { createDesktopMediaHoverPreview } from "../../components/desktopMediaHoverPreview.js";
 import { bindBrowserCardTouchIntent } from "../../components/browserCardTouchIntent.js";
 import { bindMediaContextMenu } from "../../components/mediaContextActions.js";
@@ -470,7 +470,7 @@ function uniqueById(items = []) {
 function renderHomeLoadingState() {
   return `
     <div class="home-loading-state" aria-label="Loading">
-      ${renderLoadingIndicator({ className: "home-loading-spinner" })}
+      ${renderLoadingBar()}
     </div>
   `;
 }

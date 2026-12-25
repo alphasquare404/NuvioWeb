@@ -37,6 +37,17 @@ export function renderLoadingIndicator(options = {}) {
   `;
 }
 
+// An indeterminate sweep for full-screen loading states. It intentionally
+// reports no value: there is no measurable progress to show, only that the
+// screen is still waiting.
+export function renderLoadingBar() {
+  return `
+    <span class="nuvio-loading-bar" aria-hidden="true">
+      <span class="nuvio-loading-bar-fill"></span>
+    </span>
+  `;
+}
+
 export function createLoadingIndicator(text = "Loading...") {
   const node = document.createElement("div");
   node.className = "card";

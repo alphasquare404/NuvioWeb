@@ -88,8 +88,7 @@ body {
   transition: opacity 400ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-#nuvio-startup-splash img,
-#nuvio-startup-splash .home-loading-spinner {
+#nuvio-startup-splash img {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -98,7 +97,11 @@ body {
   margin-top: -80px;
 }
 
-#nuvio-startup-splash .home-loading-spinner {
+#nuvio-startup-splash .nuvio-loading-bar {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
   margin-top: 80px;
 }
 
@@ -131,17 +134,17 @@ body {
   display: none;
 }
 
-#nuvio-startup-splash.is-launch-intro .home-loading-spinner {
+#nuvio-startup-splash.is-launch-intro .nuvio-loading-bar {
   margin-top: 192px;
   opacity: 0;
 }
 
-#nuvio-startup-splash.is-launch-intro-static .home-loading-spinner {
+#nuvio-startup-splash.is-launch-intro-static .nuvio-loading-bar {
   margin-top: 272px;
   opacity: 1;
 }
 
-#nuvio-startup-splash.is-launch-intro-done .home-loading-spinner {
+#nuvio-startup-splash.is-launch-intro-done .nuvio-loading-bar {
   opacity: 1;
   transition: opacity 300ms linear 400ms;
 }

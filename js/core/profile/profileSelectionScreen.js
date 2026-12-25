@@ -10,7 +10,7 @@ import { NuvioDialog } from "../../ui/components/nuvioDialog.js";
 import { renderBackButtonIcon } from "../../ui/components/backButtonIcon.js";
 import { detailWatchedEnrichmentService } from "../../data/repository/detailWatchedEnrichmentService.js";
 import { resolveExperienceRoute } from "./experienceModeRouting.js";
-import { renderLoadingIndicator } from "../../ui/components/loadingIndicator.js";
+import { renderLoadingBar } from "../../ui/components/loadingIndicator.js";
 import { HomeScreen } from "../../ui/screens/home/homeScreen.js";
 import {
   removeBrowserProfileAvatar,
@@ -140,7 +140,7 @@ function showProfileActivationTransitionOverlay() {
   overlay.setAttribute("aria-hidden", "true");
   overlay.innerHTML = `
     <img src="assets/brand/app_logo_wordmark.png" class="profile-activation-transition-overlay-logo" alt="Nuvio" />
-    ${renderLoadingIndicator({ className: "profile-activation-transition-overlay-spinner" })}
+    ${renderLoadingBar()}
   `;
   document.body.appendChild(overlay);
   return overlay;

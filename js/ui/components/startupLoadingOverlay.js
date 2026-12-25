@@ -1,7 +1,7 @@
 import { Router } from "../navigation/router.js";
 import { PlayerSettingsStore } from "../../data/local/playerSettingsStore.js";
 import { I18n } from "../../i18n/index.js";
-import { renderLoadingIndicator } from "./loadingIndicator.js";
+import { renderLoadingBar } from "./loadingIndicator.js";
 import { createPlayerOrientation } from "../screens/player/browserPlayerOrientation.js";
 import { resolveDetailPortraitBackdrop } from "../screens/detail/detailPortraitPlate.js";
 import { createWakeLock } from "../../core/player/movi/wakeLock.js";
@@ -119,7 +119,7 @@ export const StartupLoadingOverlay = {
             <img class="player-loading-logo hidden" alt="" />
             <div class="player-loading-title"></div>
           </div>
-          ${renderLoadingIndicator({ className: "unified-startup-spinner" })}
+          ${renderLoadingBar()}
           <div class="player-loading-status" role="status" aria-live="polite"></div>
           <div class="player-loading-detail hidden"></div>
           <div class="startup-probe-actions" hidden>
