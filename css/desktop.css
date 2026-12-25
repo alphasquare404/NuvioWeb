@@ -22576,6 +22576,9 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
 .desktop-browser .settings-shell .settings-playback-content .settings-group-heading {
   margin: 24px 0 8px;
 }
+.desktop-browser .settings-shell .settings-playback-topic[data-playback-group="autoplay"] > .settings-playback-topic-panel > .settings-stack > .settings-group-heading:first-child {
+  margin-top: 0;
+}
 .desktop-browser .settings-shell .settings-audio-language-group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -23543,12 +23546,17 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
 .desktop-browser .settings-shell .settings-design-card .settings-row-copy { min-width:0; }
 .desktop-browser .settings-shell .settings-design-card .settings-row-title { font-size:14px; }
 .desktop-browser .settings-shell .settings-design-card .settings-row-subtitle { font-size:12px; line-height:1.5; }
+.desktop-browser .settings-shell .settings-appearance-content > .settings-group-heading { margin-bottom:8px; }
+.desktop-browser .settings-shell .settings-appearance-colors .settings-appearance-swatches { margin-top:0; }
 .desktop-browser .settings-shell .settings-appearance-swatches { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:10px; margin:24px 0; }
 .desktop-browser .settings-shell .settings-appearance-swatches .settings-theme-card { min-width:0; min-height:112px; padding:12px 6px; border-radius:13px; }
 .desktop-browser .settings-shell .settings-appearance-swatches .settings-theme-name { font-size:12px; white-space:normal; }
-.desktop-browser .settings-shell .settings-custom-color-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; border-top:1px solid var(--settings-card-edge); padding:18px 0; }
+.desktop-browser .settings-shell .settings-custom-color-row { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:16px; border-top:1px solid var(--settings-card-edge); padding:18px 0; }
 .desktop-browser .settings-shell .settings-custom-color-row label { display:flex; align-items:center; gap:16px; font-size:14px; }
-.desktop-browser .settings-shell .settings-custom-color-row input { width:54px; height:44px; padding:4px; border:1px solid var(--settings-card-edge); border-radius:9px; background:var(--bg-elevated); cursor:pointer; }
+.desktop-browser .settings-shell .settings-custom-color-row input { flex:0 0 64px; width:64px; height:44px; padding:0; border:0; border-radius:12px; background:transparent; cursor:pointer; appearance:none; -webkit-appearance:none; overflow:hidden; }
+.desktop-browser .settings-shell .settings-custom-color-row input::-webkit-color-swatch-wrapper { padding:0; }
+.desktop-browser .settings-shell .settings-custom-color-row input::-webkit-color-swatch { border:0; border-radius:12px; }
+.desktop-browser .settings-shell .settings-custom-color-row input::-moz-color-swatch { border:0; border-radius:12px; }
 .desktop-browser .settings-shell .settings-custom-hex { padding:10px 14px; min-height:44px; border:1px solid var(--settings-card-edge); border-radius:9px; background:var(--bg-elevated); color:var(--text-color); font:inherit; font-size:13px; cursor:pointer; }
 .desktop-browser .settings-shell :is(.settings-custom-hex,[data-appearance-color]):focus-visible { outline:2px solid var(--focus-color); outline-offset:3px; }
 .desktop-browser .settings-shell .settings-fusion-sources .settings-subsection-card { padding:0; margin:0; border:0; background:transparent; }
@@ -23562,9 +23570,8 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
 @media (min-width:1280px) {
  .desktop-browser .settings-shell .settings-appearance-details { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; align-items:start; }
  .desktop-browser .settings-shell .settings-fusion-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0 24px; align-items:start; }
- .desktop-browser .settings-shell .settings-fusion-display { grid-column:1; grid-row:1; }
+ .desktop-browser .settings-shell .settings-fusion-settings { min-width:0; grid-column:1; grid-row:1; }
  .desktop-browser .settings-shell .settings-fusion-live-example { grid-column:2; grid-row:1; }
- .desktop-browser .settings-shell .settings-fusion-sources { grid-column:1 / -1; }
 }
 @media (max-width:1279px) {
  .desktop-browser .settings-shell .settings-appearance-swatches { grid-template-columns:repeat(4,minmax(0,1fr)); }
@@ -24765,4 +24772,370 @@ html[data-nav-style="rail"][data-nav-placement="sidebar"]
     .desktop-navigation-rail-close {
     transition: none;
   }
+}
+
+/* Content & Discovery: addon cards mirror the plugin cards while the existing
+   drag handle keeps its current control and reorder behavior. */
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  background: transparent;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list > .desktop-addon-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--settings-card-edge);
+  border-radius: 18px;
+  background: var(--settings-card-wash), var(--bg-elevated);
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms ease;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list > .desktop-addon-card + .desktop-addon-card {
+  border-top: 1px solid var(--settings-card-edge);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list > .desktop-addon-card.is-dragging {
+  opacity: 0.58;
+  border-style: dashed;
+  transform: scale(0.99);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list > .desktop-addon-card.is-drag-over {
+  border-color: rgb(var(--secondary-color-rgb) / 0.9);
+  box-shadow: inset 0 3px 0 rgb(var(--secondary-color-rgb) / 0.9);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-logo {
+  display: inline-flex;
+  flex: 0 0 54px;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--text-secondary);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-logo [hidden] {
+  display: none !important;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-logo .material-icons {
+  font-size: 28px;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-copy {
+  min-width: 0;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card h2 {
+  margin: 0;
+  overflow: visible;
+  color: var(--text-color);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-version {
+  flex: initial;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-side {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button .material-icons {
+  font-size: 22px;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button[data-addon-refresh] {
+  color: var(--secondary-color);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button-danger {
+  color: #e88792;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button:focus-visible {
+  outline: 2px solid rgb(var(--secondary-color-rgb) / 0.75);
+  outline-offset: 2px;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-badge.is-active {
+  background: rgb(var(--secondary-color-rgb) / 0.14);
+  color: var(--secondary-color);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-badge.is-muted {
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--text-tertiary);
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-description {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-meta {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button:not(:disabled):hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-color);
+  }
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-icon-button-danger:not(:disabled):hover {
+    color: #ff9daa;
+  }
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list > .desktop-addon-card:hover {
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+}
+@media (max-width: 1023px) {
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-list > .desktop-addon-card {
+    padding: 16px 14px;
+    column-gap: 12px;
+  }
+}
+@media (max-width: 640px) {
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-head {
+    flex-wrap: wrap;
+  }
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-brand {
+    gap: 12px;
+  }
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-logo {
+    flex-basis: 48px;
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+  }
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card h2 {
+    font-size: 18px;
+  }
+  .desktop-browser .settings-shell .settings-discovery-content .desktop-addon-manager .desktop-addon-card-side {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+}
+
+/* Plugin scraper tests: progress lives on the Test controls; results stay beside
+   the scraper in one compact block instead of using the page-level status. */
+.desktop-browser .settings-shell .desktop-plugin-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-result {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.desktop-browser .settings-shell .desktop-plugin-test-result.is-failed {
+  border-color: rgba(255, 120, 140, 0.22);
+}
+.desktop-browser .settings-shell .desktop-plugin-test-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-media {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-badge {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-badge.is-success {
+  border-color: rgba(130, 205, 150, 0.24);
+  background: rgba(130, 205, 150, 0.12);
+  color: #a9dfb5;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-badge.is-warning {
+  border-color: rgba(242, 207, 139, 0.24);
+  background: rgba(242, 207, 139, 0.12);
+  color: #f2cf8b;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-badge.is-error {
+  border-color: rgba(255, 120, 140, 0.24);
+  background: rgba(255, 120, 140, 0.1);
+  color: #ff9daa;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-error {
+  color: #ff9daa;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-empty {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-samples {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-samples-label {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-titles {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-titles li {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-titles li::before {
+  content: "•";
+  flex: 0 0 auto;
+  color: var(--secondary-color);
+}
+.desktop-browser .settings-shell .desktop-plugin-test-failures {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-failures summary {
+  color: #f2cf8b;
+  cursor: pointer;
+  font-weight: 600;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-failures ul {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0 0 0 18px;
+}
+.desktop-browser .settings-shell .desktop-plugin-test-failures li {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

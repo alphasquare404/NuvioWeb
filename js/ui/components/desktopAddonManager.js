@@ -20,11 +20,65 @@ function formatAddonHost(url) {
   }
 }
 
-function truncateText(value, maxLength = 220) {
+function capitalizeLabel(value) {
   const text = String(value || "").trim();
-  return text.length <= maxLength
-    ? text
-    : `${text.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
+  return text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}` : "";
+}
+
+function addonTypeLabel(type) {
+  const text = String(type || "").trim();
+  if (!text) return "";
+  if (text.toLowerCase() === "movie") return "Movie";
+  if (text.toLowerCase() === "series") return "Series";
+  if (text.toLowerCase() === "tv") return "TV";
+  return capitalizeLabel(text);
+}
+
+function addonTypeLabels(addon) {
+  const types = Array.isArray(addon?.types)
+    ? addon.types
+    : Array.isArray(addon?.rawTypes)
+      ? addon.rawTypes
+      : [];
+  return [...new Set(types.map(addonTypeLabel).filter(Boolean))];
+}
+
+function addonResourceNames(addon) {
+  const names = [];
+  for (const resource of Array.isArray(addon?.resources) ? addon.resources : []) {
+    const name = String(typeof resource === "string" ? resource : resource?.name || "").trim();
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+function addonIdRuleCount(addon) {
+  const rules = new Set();
+  const addRules = (prefixes) => {
+    if (!Array.isArray(prefixes)) return;
+    for (const prefix of prefixes) {
+      const value = String(prefix ?? "").trim();
+      if (value) rules.add(value);
+    }
+  };
+  addRules(addon?.idPrefixes);
+  for (const resource of Array.isArray(addon?.resources) ? addon.resources : []) {
+    addRules(resource?.idPrefixes);
+  }
+  return rules.size;
+}
+
+function countLabel(count, singular) {
+  const value = Math.max(0, Math.trunc(Number(count) || 0));
+  return `${value} ${singular}${value === 1 ? "" : "s"}`;
+}
+
+function addonLogoMarkup(addon) {
+  const logo = String(addon?.logo || "").trim();
+  if (!logo) {
+    return `<span class="desktop-addon-logo is-placeholder" aria-hidden="true"><span class="material-icons">extension</span></span>`;
+  }
+  return `<span class="desktop-addon-logo"><img src="${escapeHtml(logo)}" alt="" loading="lazy" decoding="async" onerror="this.hidden=true;this.nextElementSibling.hidden=false;" /><span class="material-icons" aria-hidden="true" hidden>extension</span></span>`;
 }
 
 export function createDesktopAddonManager({ requestRender, isActive } = {}) {
@@ -207,31 +261,70 @@ export function createDesktopAddonManager({ requestRender, isActive } = {}) {
     const url = String(addon?.baseUrl || "");
     const enabled = addonRepository.isAddonEnabled(url);
     const version = String(addon?.version || "").trim();
-    const description = truncateText(addon?.description);
+    const description = String(addon?.description || "").trim();
     const runtimeStatus = String(addon?.runtimeStatus || "available").trim();
     const isRefreshing = state.refreshingUrl === url;
+    const hasManifestDetails =
+      Array.isArray(addon?.resources) ||
+      Array.isArray(addon?.catalogs) ||
+      Array.isArray(addon?.types) ||
+      Array.isArray(addon?.rawTypes);
+    const typeLabels = addonTypeLabels(addon);
+    const resourceNames = addonResourceNames(addon);
+    const catalogCount = Array.isArray(addon?.catalogs) ? addon.catalogs.length : 0;
+    const idRuleCount = addonIdRuleCount(addon);
+    const runtimeLabel =
+      runtimeStatus && runtimeStatus !== "available" ? capitalizeLabel(runtimeStatus) : "";
+    const versionLabel = version ? `Version ${version}` : formatAddonHost(url);
+    const subtitleLine = [versionLabel, runtimeLabel].filter(Boolean).join(" · ");
+    const metaParts = [];
+    if (hasManifestDetails) {
+      if (typeLabels.length) metaParts.push(typeLabels.join(" / "));
+      if (resourceNames.length) metaParts.push(resourceNames.join(", "));
+      if (idRuleCount) metaParts.push(countLabel(idRuleCount, "id rule"));
+    }
+    const meta = metaParts.join(" • ");
+    const badges = [
+      `<span class="desktop-addon-badge ${enabled ? "is-active" : "is-muted"}">${enabled ? "Active" : "Disabled"}</span>`,
+      ...(hasManifestDetails
+        ? [
+            `<span class="desktop-addon-badge">${escapeHtml(countLabel(resourceNames.length, "resource"))}</span>`,
+            `<span class="desktop-addon-badge">${escapeHtml(countLabel(catalogCount, "catalog"))}</span>`
+          ]
+        : [])
+    ].join("");
     return `
       <article class="desktop-addon-card${enabled ? "" : " is-disabled"}" data-addon-card data-addon-index="${index}">
         <button class="desktop-addon-drag-handle" type="button" data-addon-drag-handle="${index}" aria-label="Reorder ${escapeHtml(name)}" title="Drag to reorder">
           <span class="material-icons" aria-hidden="true">drag_indicator</span>
         </button>
-        <div class="desktop-addon-card-copy">
-          <div class="desktop-addon-card-heading">
-            <h2>${escapeHtml(name)}</h2>
-            ${version ? `<span class="desktop-addon-version">v${escapeHtml(version)}</span>` : ""}
-            ${runtimeStatus !== "available" ? `<span class="desktop-addon-version">${escapeHtml(runtimeStatus)}</span>` : ""}
+        <div class="desktop-addon-card-body">
+          <div class="desktop-addon-card-head">
+            <div class="desktop-addon-card-brand">
+              ${addonLogoMarkup(addon)}
+              <div class="desktop-addon-card-copy" title="${escapeHtml(url)}">
+                <h2>${escapeHtml(name)}</h2>
+                ${subtitleLine ? `<div class="desktop-addon-version">${escapeHtml(subtitleLine)}</div>` : ""}
+              </div>
+            </div>
+            <div class="desktop-addon-card-side">
+              <label class="desktop-addon-toggle">
+                <input type="checkbox" data-addon-toggle="${index}" aria-label="${enabled ? "Disable" : "Enable"} ${escapeHtml(name)}"${enabled ? " checked" : ""} />
+                <span class="desktop-addon-toggle-track" aria-hidden="true"><span></span></span>
+              </label>
+              <div class="desktop-addon-card-tools" aria-label="${escapeHtml(name)} actions">
+                <button class="desktop-addon-icon-button" type="button" data-addon-refresh="${index}" aria-label="${isRefreshing ? "Refreshing" : "Refresh"} ${escapeHtml(name)}" title="${isRefreshing ? "Refreshing…" : "Refresh"}"${isRefreshing ? " disabled" : ""}>
+                  <span class="material-icons" aria-hidden="true">refresh</span>
+                </button>
+                <button class="desktop-addon-icon-button desktop-addon-icon-button-danger" type="button" data-addon-remove="${index}" aria-label="Remove ${escapeHtml(name)}" title="Remove">
+                  <span class="material-icons" aria-hidden="true">delete_outline</span>
+                </button>
+              </div>
+            </div>
           </div>
+          <div class="desktop-addon-badges">${badges}</div>
           ${description ? `<p class="desktop-addon-description">${escapeHtml(description)}</p>` : ""}
-          <p class="desktop-addon-url" title="${escapeHtml(url)}">${escapeHtml(formatAddonHost(url))}</p>
-        </div>
-        <div class="desktop-addon-card-actions" aria-label="${escapeHtml(name)} actions">
-          <label class="desktop-addon-toggle">
-            <input type="checkbox" data-addon-toggle="${index}" ${enabled ? "checked" : ""} />
-            <span class="desktop-addon-toggle-track" aria-hidden="true"><span></span></span>
-            <span class="desktop-addon-toggle-label">${enabled ? "Enabled" : "Disabled"}</span>
-          </label>
-          <button class="desktop-addon-action" type="button" data-addon-refresh="${index}" ${isRefreshing ? "disabled" : ""}>${isRefreshing ? "Refreshing…" : "Refresh"}</button>
-          <button class="desktop-addon-action desktop-addon-action-danger" type="button" data-addon-remove="${index}">Remove</button>
+          ${meta ? `<p class="desktop-addon-meta">${escapeHtml(meta)}</p>` : ""}
         </div>
       </article>
     `;

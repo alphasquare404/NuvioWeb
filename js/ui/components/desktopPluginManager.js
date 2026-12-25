@@ -31,7 +31,9 @@ export function createDesktopPluginManager({ requestRender } = {}) {
     syncPending: false,
     repositoryDraft: "",
     repositoryBusy: false,
-    scraperTest: null
+    scraperTests: new Map(),
+    testingScrapers: new Set(),
+    testingRepositories: new Set()
   };
 
   const rerender = async () => {
@@ -175,6 +177,125 @@ export function createDesktopPluginManager({ requestRender } = {}) {
 
   const repositories = PluginManager.repositories;
 
+  const scraperTestMedia = (scraper) =>
+    scraper?.supportedTypes?.includes("movie")
+      ? "The Matrix (1999) · TMDB 603"
+      : "Series test · TMDB 603 · S1 E1";
+
+  const runScraperTest = async (id) => {
+    const scraper = repositories.listScrapers().find((entry) => entry.id === id);
+    const media = scraperTestMedia(scraper);
+    const failures = new Set();
+    try {
+      const results = await repositories.testScraper(id, {
+        onRequestFailure: ({ host, status, truncated }) => {
+          if (failures.size >= 12) return;
+          const reason = truncated
+            ? "Response exceeded the size limit"
+            : status
+              ? "HTTP " + status
+              : "Browser request failed (CORS or network)";
+          failures.add((host || "Unknown host") + " · " + reason);
+        }
+      });
+      const list = Array.isArray(results) ? results : [];
+      return {
+        id,
+        media,
+        error: "",
+        failures: [...failures],
+        count: list.length,
+        titles: list
+          .slice(0, 3)
+          .map((result) => String(result.title || result.name || result.quality || "Stream"))
+      };
+    } catch (error) {
+      return {
+        id,
+        media,
+        error: String(error?.message || "Scraper test failed."),
+        failures: [...failures],
+        count: 0,
+        titles: []
+      };
+    }
+  };
+
+  const testScrapers = async (ids, { repositoryId = "" } = {}) => {
+    const testIds = [
+      ...new Set(
+        (Array.isArray(ids) ? ids : []).map((id) => String(id || "").trim()).filter(Boolean)
+      )
+    ];
+    if (!testIds.length) return;
+    const repoId = String(repositoryId || "");
+    const repoScrapers = repoId ? repositories.listScrapers(repoId) : [];
+    if (repoId) {
+      if (state.testingRepositories.has(repoId)) return;
+      if (repoScrapers.some((scraper) => state.testingScrapers.has(scraper.id))) return;
+    }
+    const pending = testIds.filter((id) => !state.testingScrapers.has(id));
+    if (!pending.length) return;
+    if (state.statusMessage) setStatus("");
+    for (const id of pending) state.scraperTests.delete(id);
+    if (repoId) state.testingRepositories.add(repoId);
+    if (!repoId) {
+      // Mark single tests before the first await so a fast second click cannot
+      // start the same scraper twice.
+      for (const id of pending) state.testingScrapers.add(id);
+      await rerender();
+    } else {
+      await rerender();
+    }
+    try {
+      for (const id of pending) {
+        state.testingScrapers.add(id);
+        await rerender();
+        state.scraperTests.set(id, await runScraperTest(id));
+        state.testingScrapers.delete(id);
+        await rerender();
+      }
+    } finally {
+      for (const id of pending) state.testingScrapers.delete(id);
+      if (repoId) state.testingRepositories.delete(repoId);
+      await rerender();
+    }
+  };
+
+  const renderScraperTestResult = (result) => {
+    if (!result) return "";
+    const count = Math.max(0, Math.trunc(Number(result.count) || 0));
+    const titles = Array.isArray(result.titles) ? result.titles : [];
+    const failures = Array.isArray(result.failures) ? result.failures : [];
+    const failed = Boolean(result.error);
+    const badgeTone = failed ? "is-error" : count > 0 ? "is-success" : "is-warning";
+    const badgeText = failed
+      ? "Test failed"
+      : count > 0
+        ? `${count} stream${count === 1 ? "" : "s"} found`
+        : "No streams";
+    return `
+      <div class="desktop-plugin-test-result${failed ? " is-failed" : ""}" data-plugin-test-result="${escapeHtml(result.id || "")}" role="status">
+        <div class="desktop-plugin-test-head">
+          <div class="desktop-plugin-test-media">${escapeHtml(result.media || "Test media")}</div>
+          <span class="desktop-plugin-test-badge ${badgeTone}">${escapeHtml(badgeText)}</span>
+        </div>
+        ${failed ? `<div class="desktop-plugin-test-error">${escapeHtml(String(result.error || "Scraper test failed."))}</div>` : ""}
+        ${
+          titles.length
+            ? `<div class="desktop-plugin-test-samples"><div class="desktop-plugin-test-samples-label">Sample results</div><ul class="desktop-plugin-test-titles">${titles.map((title) => `<li>${escapeHtml(title)}</li>`).join("")}</ul></div>`
+            : ""
+        }
+        ${!failed && count === 0 ? `<div class="desktop-plugin-test-empty">No streams were returned for this test.</div>` : ""}
+        ${
+          failures.length
+            ? `<details class="desktop-plugin-test-failures"><summary>${failures.length} request ${failures.length === 1 ? "failure" : "failures"}</summary><ul>${failures.map((failure) => `<li>${escapeHtml(failure)}</li>`).join("")}</ul></details>`
+            : ""
+        }
+      </div>
+    `;
+  };
+
   const editRepository = async (action, { sync = false } = {}) => {
     if (state.repositoryBusy) return;
     const before = PluginSyncService.snapshot();
@@ -207,6 +328,9 @@ export function createDesktopPluginManager({ requestRender } = {}) {
     const providers =
       external && Array.isArray(repository.metadata?.plugins) ? repository.metadata.plugins : [];
     const enableAll = !scrapers.some((scraper) => scraper.enabled);
+    const testableScrapers = scrapers.filter((scraper) => scraper.enabled);
+    const testingAll = state.testingRepositories.has(repository.id);
+    const anyTesting = scrapers.some((scraper) => state.testingScrapers.has(scraper.id));
     return `
       <article class="desktop-plugin-source desktop-plugin-repository">
         <div class="desktop-plugin-repository-head">
@@ -219,6 +343,7 @@ export function createDesktopPluginManager({ requestRender } = {}) {
           <div class="desktop-plugin-source-actions">
             <label class="desktop-plugin-toggle"><input type="checkbox" data-plugin-repository-enabled="${id}"${repository.enabled ? " checked" : ""}${editable ? "" : " disabled"}><span class="desktop-plugin-toggle-track" aria-hidden="true"><span></span></span><span class="desktop-plugin-toggle-label">${repository.enabled ? "Enabled" : "Disabled"}</span></label>
             ${scrapers.length ? `<button type="button" class="desktop-plugin-action" data-plugin-scrapers-toggle-all="${id}" data-enabled="${enableAll}"${editable ? "" : " disabled"}>${enableAll ? "Enable all" : "Disable all"}</button>` : ""}
+            ${scrapers.length ? `<button type="button" class="desktop-plugin-action" data-plugin-scrapers-test-all="${id}"${state.repositoryBusy || !repository.enabled || testingAll || anyTesting || !testableScrapers.length ? " disabled" : ""}>${testingAll ? "Testing…" : "Test all"}</button>` : ""}
             <button type="button" class="desktop-plugin-action" data-plugin-repository-refresh="${id}"${editable ? "" : " disabled"}>Refresh</button>
             <button type="button" class="desktop-plugin-action desktop-plugin-action-danger" data-plugin-repository-remove="${id}"${editable ? "" : " disabled"}>Remove</button>
           </div>
@@ -232,21 +357,8 @@ export function createDesktopPluginManager({ requestRender } = {}) {
                   <strong>${escapeHtml(scraper.name)}</strong>
                   <p>${escapeHtml(scraper.supportedTypes.join(", "))}</p>
                   ${
-                    state.scraperTest?.id === scraper.id
-                      ? `
-                    <p>${escapeHtml(state.scraperTest.media)} · ${state.scraperTest.count} streams found</p>
-                    ${
-                      state.scraperTest.failures.length
-                        ? `
-                      <details open>
-                        <summary>Request failures</summary>
-                        <ul>${state.scraperTest.failures.map((failure) => `<li>${escapeHtml(failure)}</li>`).join("")}</ul>
-                      </details>
-                    `
-                        : ""
-                    }
-                    <ul>${state.scraperTest.titles.map((title) => `<li>${escapeHtml(title)}</li>`).join("")}</ul>
-                  `
+                    state.scraperTests.get(scraper.id)
+                      ? renderScraperTestResult(state.scraperTests.get(scraper.id))
                       : ""
                   }
                   ${
@@ -265,7 +377,7 @@ export function createDesktopPluginManager({ requestRender } = {}) {
                 </div>
                 <div class="desktop-plugin-source-actions">
                   <label class="desktop-plugin-toggle"><input type="checkbox" data-plugin-scraper-enabled="${escapeHtml(scraper.id)}"${scraper.enabled ? " checked" : ""}${editable ? "" : " disabled"}><span class="desktop-plugin-toggle-track" aria-hidden="true"><span></span></span><span class="desktop-plugin-toggle-label">${scraper.enabled ? "Enabled" : "Disabled"}</span></label>
-                  <button type="button" class="desktop-plugin-action" data-plugin-scraper-test="${escapeHtml(scraper.id)}"${state.repositoryBusy || !repository.enabled || !scraper.enabled ? " disabled" : ""}>Test</button>
+                  <button type="button" class="desktop-plugin-action" data-plugin-scraper-test="${escapeHtml(scraper.id)}"${state.repositoryBusy || !repository.enabled || !scraper.enabled || testingAll || anyTesting || state.testingScrapers.has(scraper.id) ? " disabled" : ""}>${state.testingScrapers.has(scraper.id) ? "Testing…" : "Test"}</button>
                 </div>
               </div>
             `
@@ -491,42 +603,47 @@ export function createDesktopPluginManager({ requestRender } = {}) {
         );
       });
       container.querySelectorAll("[data-plugin-scraper-test]").forEach((node) => {
-        node.addEventListener(
-          "click",
-          () =>
-            void editRepository(async () => {
-              const id = node.dataset.pluginScraperTest;
-              state.scraperTest = null;
-              const failures = new Set();
-              const results = await repositories.testScraper(id, {
-                onRequestFailure: ({ host, status, truncated }) => {
-                  if (failures.size >= 12) return;
-                  const reason = truncated
-                    ? "Response exceeded the size limit"
-                    : status
-                      ? "HTTP " + status
-                      : "Browser request failed (CORS or network)";
-                  failures.add((host || "Unknown host") + " · " + reason);
-                }
-              });
-              const scraper = repositories.listScrapers().find((entry) => entry.id === id);
-              const media = scraper?.supportedTypes.includes("movie")
-                ? "The Matrix (1999) · TMDB 603"
-                : "Series test · TMDB 603 · S1 E1";
-              state.scraperTest = {
-                id,
-                media,
-                failures: [...failures],
-                count: results.length,
-                titles: results
-                  .slice(0, 3)
-                  .map((result) =>
-                    String(result.title || result.name || result.quality || "Stream")
-                  )
-              };
-              return results.length + " streams found in the test.";
-            })
-        );
+        node.addEventListener("click", () => {
+          const id = node.dataset.pluginScraperTest;
+          const scraper = repositories.listScrapers().find((entry) => entry.id === id);
+          const repository = repositories
+            .listRepositories()
+            .find((entry) => entry.id === scraper?.repositoryId);
+          if (!id || !scraper?.enabled || !repository?.enabled) return;
+          if (state.repositoryBusy || state.testingScrapers.has(id)) return;
+          if (state.testingRepositories.has(repository.id)) return;
+          if (
+            repositories
+              .listScrapers(repository.id)
+              .some((entry) => state.testingScrapers.has(entry.id))
+          ) {
+            return;
+          }
+          void testScrapers([id]);
+        });
+      });
+      container.querySelectorAll("[data-plugin-scrapers-test-all]").forEach((node) => {
+        node.addEventListener("click", () => {
+          const repositoryId = node.dataset.pluginScrapersTestAll;
+          const repository = repositories
+            .listRepositories()
+            .find((entry) => entry.id === repositoryId);
+          if (!repositoryId || !repository?.enabled || state.repositoryBusy) return;
+          if (state.testingRepositories.has(repositoryId)) return;
+          if (
+            repositories
+              .listScrapers(repositoryId)
+              .some((scraper) => state.testingScrapers.has(scraper.id))
+          ) {
+            return;
+          }
+          const ids = repositories
+            .listScrapers(repositoryId)
+            .filter((scraper) => scraper.enabled)
+            .map((scraper) => scraper.id);
+          if (!ids.length) return;
+          void testScrapers(ids, { repositoryId });
+        });
       });
       container.querySelectorAll("[data-plugin-scraper-settings]").forEach((form) => {
         form.addEventListener("submit", (event) => {

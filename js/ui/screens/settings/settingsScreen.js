@@ -4595,7 +4595,7 @@ export const SettingsScreen = {
         : "");
     return (
       this.renderSectionHeader(SECTION_META.find((item) => item.id === "appearance")) +
-      `<div class="settings-appearance-content"><section class="settings-design-card settings-appearance-colors"><h2>${escapeHtml(t("appearance_color_theme"))}</h2><p class="settings-design-hint">${escapeHtml(t("appearance_color_theme_subtitle"))}</p><div class="settings-appearance-swatches">${[...THEME_OPTIONS, { id: "CUSTOM", label: t("settings_custom_color"), color: custom, onColor: accentTextColor(custom) }].map((theme) => this.renderThemeCard(theme, String(model.theme.themeName).toUpperCase() === theme.id, `appearance:theme:${theme.id}`)).join("")}</div><div class="settings-custom-color-row"><label><span>${escapeHtml(t("settings_custom_color_picker"))}</span><input type="color" value="${custom}" data-appearance-color data-focus-key="appearance:customColor" data-zone="content" class="settings-content-focusable focusable" aria-label="${escapeHtml(t("settings_custom_color_picker"))}"></label><button type="button" class="settings-custom-hex settings-content-focusable focusable" data-zone="content" ${this.registerAction("appearance:customHex", this.actionMap.get("appearance:customHex"))} aria-label="${escapeHtml(t("settings_custom_color_hex"))}">${custom.toUpperCase()}</button></div><p class="settings-design-hint">${escapeHtml(t("settings_custom_color_hint"))}</p></section><div class="settings-appearance-details"><section class="settings-design-card"><h2>${escapeHtml(t("settings_appearance_surfaces"))}</h2><div class="settings-stack">${surfaces}</div></section><section class="settings-design-card"><h2>${escapeHtml(t("appearance_font_and_language"))}</h2><div class="settings-stack">${this.renderActionRow({ focusKey: "appearance:font", title: t("appearance_font"), subtitle: t("appearance_font_subtitle"), value: labelForFont(model.theme.fontFamily) })}${this.renderActionRow({ focusKey: "appearance:language", title: t("appearance_language"), subtitle: t("appearance_language_subtitle"), value: labelForLanguage(model.theme.language) })}</div></section></div></div>`
+      `<div class="settings-appearance-content"><div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("appearance_color_theme"))}</div></div><section class="settings-design-card settings-appearance-colors"><div class="settings-appearance-swatches">${[...THEME_OPTIONS, { id: "CUSTOM", label: t("settings_custom_color"), color: custom, onColor: accentTextColor(custom) }].map((theme) => this.renderThemeCard(theme, String(model.theme.themeName).toUpperCase() === theme.id, `appearance:theme:${theme.id}`)).join("")}</div><div class="settings-custom-color-row"><label><span>${escapeHtml(t("settings_custom_color_picker"))}</span><input type="color" value="${custom}" data-appearance-color data-focus-key="appearance:customColor" data-zone="content" class="settings-content-focusable focusable" aria-label="${escapeHtml(t("settings_custom_color_picker"))}"></label><button type="button" class="settings-custom-hex settings-content-focusable focusable" data-zone="content" ${this.registerAction("appearance:customHex", this.actionMap.get("appearance:customHex"))} aria-label="${escapeHtml(t("settings_custom_color_hex"))}">${custom.toUpperCase()}</button></div></section><div class="settings-appearance-details"><section class="settings-design-card"><h2>${escapeHtml(t("settings_appearance_surfaces"))}</h2><div class="settings-stack">${surfaces}</div></section><section class="settings-design-card"><h2>${escapeHtml(t("appearance_font_and_language"))}</h2><div class="settings-stack">${this.renderActionRow({ focusKey: "appearance:font", title: t("appearance_font"), subtitle: t("appearance_font_subtitle"), value: labelForFont(model.theme.fontFamily) })}${this.renderActionRow({ focusKey: "appearance:language", title: t("appearance_language"), subtitle: t("appearance_language_subtitle"), value: labelForLanguage(model.theme.language) })}</div></section></div></div>`
     );
   },
 
@@ -4686,7 +4686,6 @@ export const SettingsScreen = {
       <div class="settings-group-card settings-appearance-group-card settings-theme-grid-card">
         <div class="settings-group-heading">
           <div class="settings-group-title">${escapeHtml(t("appearance_color_theme", {}, "Color Theme"))}</div>
-          <div class="settings-group-subtitle">${escapeHtml(t("appearance_color_theme_subtitle", {}, "Pick the accent color used across the app"))}</div>
         </div>
         <div class="settings-horizontal-scroll-frame">
           <div class="settings-theme-row">
@@ -7838,13 +7837,15 @@ export const SettingsScreen = {
     return (
       this.renderSectionHeader(SECTION_META.find((item) => item.id === "streams")) +
       `<div class="settings-fusion-workspace">
-        <section class="settings-design-card settings-fusion-display">
-          <h2>${escapeHtml(t("settings_stream_appearance_group"))}</h2>
-          <p class="settings-design-hint">${escapeHtml(t("settings_fusion_display_hint"))}</p>
-          <div class="settings-stack">${controls}</div>
-        </section>
+        <div class="settings-fusion-settings">
+          <section class="settings-design-card settings-fusion-display">
+            <h2>${escapeHtml(t("settings_stream_appearance_group"))}</h2>
+            <p class="settings-design-hint">${escapeHtml(t("settings_fusion_display_hint"))}</p>
+            <div class="settings-stack">${controls}</div>
+          </section>
+          <section class="settings-design-card settings-fusion-sources">${sourcesHtml}</section>
+        </div>
         <div class="settings-fusion-live-example">${this.renderSettingsStreamPreview(model)}</div>
-        <section class="settings-design-card settings-fusion-sources">${sourcesHtml}</section>
       </div>`
     );
   },
@@ -9689,6 +9690,20 @@ export const SettingsScreen = {
         onSelect: (option) => PlayerSettingsStore.set({ probeStream: option.id })
       })
     );
+    const probeStreamRow = shouldOfferProbeStream(model.player)
+      ? this.renderActionRow({
+          focusKey: "playback:probeStream",
+          title: probeStreamTitle,
+          subtitle: t(
+            "settings_probe_stream_subtitle",
+            {},
+            "Read stream metadata to choose how to play it. Check Unknown streams and filename estimates that indicate transcoding, or check every stream with Always."
+          ),
+          value:
+            probeStreamOptions.find((option) => option.id === model.player.probeStream)?.label ||
+            probeStreamOptions[0].label
+        })
+      : "";
     const filenameFilterTitle = t("quick_setup_filter", {}, "Stream filter");
     this.actionMap.set("playback:filenameStreamFilter", () => {
       const settings = PlayerSettingsStore.get();
@@ -9841,22 +9856,7 @@ export const SettingsScreen = {
 </div>
 
       ${isDesktopBrowser ? "" : filenameRoutingRow}
-      ${
-        shouldOfferProbeStream(model.player)
-          ? this.renderActionRow({
-              focusKey: "playback:probeStream",
-              title: probeStreamTitle,
-              subtitle: t(
-                "settings_probe_stream_subtitle",
-                {},
-                "Read stream metadata to choose how to play it. Check Unknown streams and filename estimates that indicate transcoding, or check every stream with Always."
-              ),
-              value:
-                probeStreamOptions.find((option) => option.id === model.player.probeStream)
-                  ?.label || probeStreamOptions[0].label
-            })
-          : ""
-      }
+      ${isDesktopBrowser ? "" : probeStreamRow}
       ${isDesktopBrowser ? "" : streamFilterRows}
       <div class="settings-stack">
         ${
@@ -10100,7 +10100,7 @@ export const SettingsScreen = {
           audio: `<div class="settings-playback-audio-controls">${audioBody}</div>`,
           subtitles: this.renderSettingsSubtitlePreview(model.player.subtitleStyle) + subtitleBody,
           skipping: stack(skipIntroRows + autoSkipRows),
-          external: stack(externalRows + mediabunnyRows + filenameRoutingRow),
+          external: stack(externalRows + mediabunnyRows + filenameRoutingRow + probeStreamRow),
           p2p: p2pBody
         })
       );

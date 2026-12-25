@@ -94,6 +94,84 @@ test("addon tab refresh reuses local records and retains disclosure/draft withou
   manager.dispose();
 });
 
+test("addon cards render manifest metadata and keep the existing drag handle", async () => {
+  const addons = [
+    {
+      name: "Cinemeta",
+      displayName: "Cinemeta",
+      baseUrl: "https://example.test/cinemeta",
+      version: "3.0.14",
+      logo: "https://example.test/cinemeta.png",
+      description: "The official addon for movie and series catalogs",
+      types: ["movie", "series"],
+      resources: [
+        { name: "catalog", idPrefixes: null },
+        { name: "meta", idPrefixes: ["tt", "tmdb"] },
+        { name: "addon_catalog", idPrefixes: null },
+        { name: "catalog", idPrefixes: null }
+      ],
+      idPrefixes: ["tt"],
+      catalogs: Array.from({ length: 8 }, (_, index) => ({ id: `catalog-${index}` })),
+      runtimeStatus: "available"
+    },
+    {
+      name: "OpenSubtitles v3",
+      displayName: "OpenSubtitles v3",
+      baseUrl: "https://example.test/opensubtitles",
+      version: "1.0.0",
+      description: "OpenSubtitles v3 Addon for Stremio",
+      types: ["movie", "series"],
+      resources: [{ name: "subtitles", idPrefixes: null }],
+      idPrefixes: ["tt"],
+      catalogs: [],
+      runtimeStatus: "available"
+    }
+  ];
+  const create = await managerFactory(
+    "desktopAddonManager",
+    "createDesktopAddonManager",
+    [
+      "AuthManager",
+      "StartupSyncService",
+      "bindListReorderDrag",
+      "deferWhileReordering",
+      "addonRepository"
+    ],
+    [
+      { isAuthenticated: false },
+      {},
+      () => {},
+      () => false,
+      {
+        getConfiguredAddons: () => addons,
+        isAddonEnabled: (url) => url !== "https://example.test/opensubtitles",
+        reloadConfiguredAddons: async () => {},
+        onInstalledAddonsChanged: () => () => {}
+      }
+    ]
+  );
+  const manager = create({ requestRender: async () => {} });
+  await manager.load();
+  const html = manager.render();
+  assert.match(html, /class="desktop-addon-drag-handle" type="button" data-addon-drag-handle="0"/);
+  assert.match(html, /data-addon-drag-handle="1"/);
+  assert.match(html, /data-addon-toggle="0"/);
+  assert.match(html, /data-addon-refresh="0"/);
+  assert.match(html, /data-addon-remove="0"/);
+  assert.match(html, /Version 3\.0\.14/);
+  assert.match(html, /3 resources/);
+  assert.match(html, /8 catalogs/);
+  assert.match(html, /Movie \/ Series • catalog, meta, addon_catalog • 2 id rules/);
+  assert.match(html, /src="https:\/\/example\.test\/cinemeta\.png"/);
+  assert.match(html, /desktop-addon-logo is-placeholder/);
+  assert.match(html, /Version 1\.0\.0/);
+  assert.match(html, />Disabled</);
+  assert.match(html, /1 resource</);
+  assert.match(html, /0 catalogs/);
+  assert.match(html, /Movie \/ Series • subtitles • 1 id rule</);
+  assert.doesNotMatch(html, /desktop-addon-toggle-label|desktop-addon-card-actions/);
+});
+
 test("plugin manager preserves its local source draft and uses existing add behavior", async () => {
   const sources = [];
   let mutation;

@@ -48,7 +48,7 @@ test("Playback General and Fusion Style put the stream card preview below the se
   const display = fusion.indexOf("settings-fusion-display");
   const preview = fusion.indexOf("settings-fusion-live-example");
   const sources = fusion.indexOf("settings-fusion-sources");
-  assert.ok(display >= 0 && display < preview && preview < sources);
+  assert.ok(display >= 0 && display < sources && sources < preview);
 
   // The wide layout keeps its two-column workspace and pins the preview to the
   // right; everywhere it is a standalone page, the DOM order above keeps it below.
@@ -56,7 +56,10 @@ test("Playback General and Fusion Style put the stream card preview below the se
     desktopCss,
     /\.settings-fusion-workspace \{ display:grid; grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);/
   );
-  assert.match(desktopCss, /\.settings-fusion-display \{ grid-column:1; grid-row:1; \}/);
+  assert.match(
+    desktopCss,
+    /\.settings-fusion-settings \{ min-width:0; grid-column:1; grid-row:1; \}/
+  );
   assert.match(desktopCss, /\.settings-fusion-live-example \{ grid-column:2; grid-row:1; \}/);
 });
 
@@ -81,6 +84,73 @@ test("Playback > Autoplay separates next-episode and stream-selection settings i
       nextDetails > nextRows
   );
   assert.match(source, /autoplay: stack\(autoplayBody\),/);
+});
+
+test("Probe Stream renders in Playback > Player instead of Audio & Video", async () => {
+  const source = await settingsScreenSource();
+  const rowStart = source.indexOf("const probeStreamRow =");
+  const audioStart = source.indexOf("const audioBody =");
+  assert.ok(rowStart >= 0 && audioStart > rowStart);
+  const row = source.slice(rowStart, audioStart);
+  assert.ok(row.includes("shouldOfferProbeStream(model.player)"));
+  assert.ok(row.includes('focusKey: "playback:probeStream"'));
+
+  const subtitleStart = source.indexOf("const subtitleBody =", audioStart);
+  assert.ok(subtitleStart > audioStart);
+  const audio = source.slice(audioStart, subtitleStart);
+  assert.ok(!audio.includes('focusKey: "playback:probeStream"'));
+  assert.ok(audio.includes('${isDesktopBrowser ? "" : probeStreamRow}'));
+  assert.match(
+    source,
+    /external: stack\(externalRows \+ mediabunnyRows \+ filenameRoutingRow \+ probeStreamRow\),/
+  );
+});
+
+test("Appearance keeps Color Theme outside its card and groups custom-color controls", async () => {
+  const [source, desktopCss] = await Promise.all([
+    settingsScreenSource(),
+    readFile(desktopCssUrl, "utf8")
+  ]);
+  const start = source.indexOf("renderBrowserAppearance(model) {");
+  const end = source.indexOf("\n  renderAppearanceSection(model) {", start);
+  assert.ok(start >= 0 && end > start);
+  const block = source.slice(start, end);
+
+  assert.ok(
+    block.includes(
+      '<div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("appearance_color_theme"))}</div></div><section class="settings-design-card settings-appearance-colors">'
+    )
+  );
+  assert.ok(!block.includes("appearance_color_theme_subtitle"));
+  assert.ok(!block.includes("settings_custom_color_hint"));
+  assert.ok(!source.includes('t("appearance_color_theme_subtitle"'));
+  assert.ok(!source.includes('t("settings_custom_color_hint"'));
+
+  assert.match(desktopCss, /\.settings-custom-color-row \{[^}]*justify-content:\s*flex-end;/);
+  assert.match(
+    desktopCss,
+    /\.settings-custom-color-row input \{[^}]*border:\s*0;[^}]*border-radius:\s*12px;/
+  );
+  assert.match(
+    desktopCss,
+    /\.settings-custom-color-row input::-webkit-color-swatch-wrapper \{\s*padding:\s*0;\s*\}/
+  );
+  assert.match(
+    desktopCss,
+    /\.settings-appearance-content > \.settings-group-heading \{\s*margin-bottom:\s*8px;\s*\}/
+  );
+});
+
+test("Autoplay's first group heading starts at the top like Audio & Video", async () => {
+  const desktopCss = await readFile(desktopCssUrl, "utf8");
+  assert.match(
+    desktopCss,
+    /\.settings-playback-topic\[data-playback-group="autoplay"\]\s+>\s+\.settings-playback-topic-panel\s+>\s+\.settings-stack\s+>\s+\.settings-group-heading:first-child\s*\{\s*margin-top:\s*0;\s*\}/
+  );
+  assert.match(
+    desktopCss,
+    /\.settings-audio-language-group\s+>\s+\.settings-group-heading\s*\{\s*grid-column:\s*1\s*\/\s*-1;\s*margin-top:\s*0;\s*\}/
+  );
 });
 
 test("browser Connected Services keeps visible Device Code providers actionable", async () => {
