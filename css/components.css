@@ -24661,15 +24661,18 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
 .rating-menu {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 6px;
   padding: 2px 16px 10px;
+  text-align: center;
 }
 
 .rating-menu-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 12px;
+  width: 100%;
   color: rgba(255, 255, 255, 0.55);
   font-size: 12px;
   line-height: 1.3;
@@ -24685,7 +24688,7 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
 }
 
 .rating-menu .rating-stars {
-  align-self: flex-start;
+  align-self: center;
   width: fit-content;
   margin-top: 0;
   padding: 0;
@@ -24699,8 +24702,8 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
 }
 
 .rating-menu .rating-star {
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   cursor: pointer;
 }
 
@@ -24710,8 +24713,8 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
 
 .rating-menu .rating-star-empty,
 .rating-menu .rating-star-filled {
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
 }
 
 .rating-menu .rating-stars.is-busy {
@@ -24723,6 +24726,7 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   color: rgba(255, 255, 255, 0.55);
   font-size: 12px;
   line-height: 1.35;
+  text-align: center;
 }
 
 .rating-menu-status:empty {
