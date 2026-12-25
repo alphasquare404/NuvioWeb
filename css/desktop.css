@@ -25678,11 +25678,20 @@ html[data-nav-style="rail"][data-nav-placement="sidebar"]
   .settings-shell
   .settings-debrid-auth-dialog
   .settings-dialog-list
+  > .settings-dialog-option[aria-pressed] {
+  justify-content: center;
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
   > .settings-dialog-option
   .settings-dialog-option-label {
+  width: 100%;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.25;
+  text-align: center;
 }
 .desktop-browser
   .settings-shell
@@ -25705,6 +25714,35 @@ html[data-nav-style="rail"][data-nav-placement="sidebar"]
   background: rgb(var(--secondary-color-rgb) / 0.22);
   color: var(--text-color);
   box-shadow: 0 0 0 2px rgb(var(--secondary-color-rgb) / 0.18);
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog:not(.is-connected)
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="cancel"] {
+  border-color: rgba(255, 138, 128, 0.32);
+  background: rgba(255, 138, 128, 0.08);
+  color: #ffb4ad;
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog:not(.is-connected)
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="cancel"]:hover,
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog:not(.is-connected)
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="cancel"].focused,
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog:not(.is-connected)
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="cancel"]:focus-visible {
+  border-color: rgba(255, 138, 128, 0.72) !important;
+  background: rgba(255, 138, 128, 0.16);
+  color: #ffd0ca;
+  box-shadow: 0 0 0 2px rgba(255, 138, 128, 0.16);
 }
 .desktop-browser
   .settings-shell
@@ -25741,5 +25779,14 @@ html[data-nav-style="rail"][data-nav-placement="sidebar"]
   }
   .desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-qr-frame {
     margin-inline: auto;
+  }
+  .desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-details {
+    align-items: center;
+    text-align: center;
+  }
+  .desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-code,
+  .desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-url {
+    width: 100%;
+    text-align: center;
   }
 }

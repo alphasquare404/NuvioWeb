@@ -436,6 +436,18 @@ test("Connected-service dialogs use a compact QR/details layout and separated fo
     desktopCss,
     /data-dialog-option-id="disconnect"[\s\S]*?background:\s*rgba\(255, 138, 128, 0\.1\)/
   );
+  assert.match(
+    desktopCss,
+    /settings-dialog-option\[aria-pressed\]\s*\{\s*justify-content:\s*center;/
+  );
+  assert.match(
+    desktopCss,
+    /settings-debrid-auth-dialog:not\(\.is-connected\)[\s\S]*?data-dialog-option-id="cancel"[\s\S]*?background:\s*rgba\(255, 138, 128, 0\.08\);/
+  );
+  assert.match(
+    desktopCss,
+    /@media \(max-width: 520px\)[\s\S]*?\.settings-debrid-auth-code,\s*\.desktop-browser \.settings-shell \.settings-debrid-auth-dialog \.settings-debrid-auth-url\s*\{\s*width:\s*100%;\s*text-align:\s*center;/
+  );
 });
 
 test("Connected Services retains credential-gated Cloud Library and resolver toggles", async () => {
