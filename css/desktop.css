@@ -24351,3 +24351,320 @@ html[data-nav-style="sidepanel"][data-layout][data-nav-placement="sidebar"][data
     transition: none;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Side rail: the ball becomes the menu.
+
+   The panel is anchored over the trigger's corner, keeping the 10px content
+   gap as a header. Closed, that same panel is clipped to the ball's 46px
+   corner; open, the clip expands to the full rounded panel. The standalone
+   reveal ball is hidden while open, so the expanding surface is the menu
+   itself and the X inside its header is the only close control.
+
+   Choosing Search morphs this open box sideways into a horizontal search
+   bar; desktopNavigation animates the measured box while these rules give it
+   its search-shaped post-open state.
+   --------------------------------------------------------------------------- */
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser {
+  --rail-menu-closed-clip: inset(0 0 calc(100% - 46px) calc(100% - 46px) round 23px);
+  --rail-close-top: 0;
+  --rail-close-right: 0;
+  --rail-close-bottom: auto;
+  --rail-close-left: auto;
+  --rail-back-top: var(--browser-nav-rail-top);
+  --rail-back-right: var(--browser-nav-rail-inset);
+  --rail-back-bottom: auto;
+  --rail-back-left: auto;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"][data-nav-rail-corner="bottom-right"].desktop-browser {
+  --rail-menu-closed-clip: inset(calc(100% - 46px) 0 0 calc(100% - 46px) round 23px);
+  --rail-close-top: auto;
+  --rail-close-right: 0;
+  --rail-close-bottom: 0;
+  --rail-close-left: auto;
+  --rail-back-top: auto;
+  --rail-back-right: var(--browser-nav-rail-inset);
+  --rail-back-bottom: var(--browser-nav-rail-bottom);
+  --rail-back-left: auto;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"][data-nav-rail-corner="bottom-left"].desktop-browser {
+  --rail-menu-closed-clip: inset(calc(100% - 46px) calc(100% - 46px) 0 0 round 23px);
+  --rail-close-top: auto;
+  --rail-close-right: auto;
+  --rail-close-bottom: 0;
+  --rail-close-left: 0;
+  --rail-back-top: auto;
+  --rail-back-right: auto;
+  --rail-back-bottom: var(--browser-nav-rail-bottom);
+  --rail-back-left: var(--browser-nav-rail-inset);
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation {
+  transform: none;
+  opacity: 0;
+  pointer-events: none;
+  clip-path: var(--rail-menu-closed-clip);
+  transition:
+    clip-path 240ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    opacity 0s linear 240ms;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].nav-rail-open.desktop-browser
+  .desktop-navigation {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+  clip-path: inset(0 0 0 0 round 22px);
+  transition:
+    clip-path 240ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    opacity 0s linear 0s;
+}
+
+/* The trigger is only the close control while the panel is the surface. It
+   returns after the panel has collapsed, never floating over an open menu. */
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation-reveal {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    color 160ms ease,
+    opacity 0s linear 240ms,
+    visibility 0s linear 240ms;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].nav-rail-open.desktop-browser
+  .desktop-navigation-reveal {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    color 160ms ease,
+    opacity 0s linear 0s,
+    visibility 0s linear 0s;
+}
+
+.desktop-browser .desktop-navigation-rail-close {
+  display: none;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation-rail-close {
+  position: absolute;
+  top: var(--rail-close-top);
+  right: var(--rail-close-right);
+  bottom: var(--rail-close-bottom);
+  left: var(--rail-close-left);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation-rail-close
+  svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation-rail-close:focus-visible {
+  color: var(--text-color);
+  outline: 2px solid rgb(var(--secondary-color-rgb) / 0.72);
+  outline-offset: 2px;
+}
+
+/* Search turns the open menu into a wide, short bar. desktopNavigation
+   animates between the measured menu and search boxes; these rules describe
+   the settled search state. */
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation.is-search-open {
+  width: min(420px, calc(100vw - 2 * var(--browser-nav-rail-inset)));
+  max-width: none;
+  height: 62px;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  overflow: hidden;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation.is-search-open
+  .desktop-navigation-rail-close {
+  display: none;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+  .desktop-navigation.is-search-open
+  .desktop-navigation-search {
+  inset-block-end: 0;
+  min-height: 0;
+  padding-inline: 16px 4px;
+}
+
+/* On mobile layouts the centered Search title sits where this wide bar
+   lands; hide it while the bar is open so the heading cannot show through. */
+html[data-layout="mobile"][data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser:has(
+    .desktop-navigation.is-search-open
+  )
+  #search
+  .search-page-header {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* ---------------------------------------------------------------------------
+   Where a screen has no rail, Back takes its place: the same glass ball in
+   the rail's chosen corner. It stays a Back control (no menu) and keeps the
+   screen's existing handler by restyling the rendered button.
+   --------------------------------------------------------------------------- */
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    #detail .detail-desktop-back-button,
+    #castDetail .detail-desktop-back-button,
+    #stream .stream-desktop-back-button,
+    #folderDetail .folder-detail-desktop-back,
+    #folderDetail .folder-detail-mobile-back,
+    #discover .discover-desktop-back-button,
+    #catalogSeeAll .catalog-seeall-browser-back,
+    #collectionEdit .desktop-collection-editor-back,
+    #collectionFolderEdit .desktop-collection-editor-back
+  ) {
+  position: fixed;
+  top: var(--rail-back-top);
+  right: var(--rail-back-right);
+  bottom: var(--rail-back-bottom);
+  left: var(--rail-back-left);
+  z-index: 31;
+  box-sizing: border-box;
+  width: 46px;
+  height: 46px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  background: rgba(18, 18, 20, 0.78);
+  color: var(--text-secondary);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  transform: none;
+  transition:
+    transform 220ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    color 160ms ease;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    #detail .detail-desktop-back-button,
+    #castDetail .detail-desktop-back-button,
+    #stream .stream-desktop-back-button,
+    #folderDetail .folder-detail-desktop-back,
+    #folderDetail .folder-detail-mobile-back,
+    #discover .discover-desktop-back-button,
+    #catalogSeeAll .catalog-seeall-browser-back,
+    #collectionEdit .desktop-collection-editor-back,
+    #collectionFolderEdit .desktop-collection-editor-back
+  )
+  .round-back-icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* Mobile layouts render a heading Back instead of the fixed desktop button.
+   The rail ball replaces that heading control on these screens. */
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    #detail .detail-desktop-back-button,
+    #castDetail .detail-desktop-back-button,
+    #stream .stream-desktop-back-button,
+    #collectionEdit .desktop-collection-editor-back,
+    #collectionFolderEdit .desktop-collection-editor-back
+  ) {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    #detail .detail-heading-back,
+    #stream .stream-page-heading-back,
+    #collectionEdit .collection-editor-mobile-back,
+    #collectionFolderEdit .collection-editor-mobile-back
+  ) {
+  display: none !important;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    #detail .detail-desktop-back-button,
+    #castDetail .detail-desktop-back-button,
+    #stream .stream-desktop-back-button,
+    #folderDetail .folder-detail-desktop-back,
+    #folderDetail .folder-detail-mobile-back,
+    #discover .discover-desktop-back-button,
+    #catalogSeeAll .catalog-seeall-browser-back,
+    #collectionEdit .desktop-collection-editor-back,
+    #collectionFolderEdit .desktop-collection-editor-back
+  ):focus-visible {
+  color: var(--text-color);
+  outline: 2px solid rgb(var(--secondary-color-rgb) / 0.72);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+    .desktop-navigation-rail-close:hover {
+    color: var(--secondary-color);
+  }
+
+  html[data-nav-style="rail"][data-nav-placement="sidebar"]
+    .desktop-browser
+    :is(
+      #detail .detail-desktop-back-button,
+      #castDetail .detail-desktop-back-button,
+      #stream .stream-desktop-back-button,
+      #folderDetail .folder-detail-desktop-back,
+      #folderDetail .folder-detail-mobile-back,
+      #discover .discover-desktop-back-button,
+      #catalogSeeAll .catalog-seeall-browser-back,
+      #collectionEdit .desktop-collection-editor-back,
+      #collectionFolderEdit .desktop-collection-editor-back
+    ):hover {
+    color: var(--secondary-color);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+    .desktop-navigation,
+  html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+    .desktop-navigation-reveal,
+  html[data-nav-style="rail"][data-nav-placement="sidebar"].desktop-browser
+    .desktop-navigation-rail-close {
+    transition: none;
+  }
+}

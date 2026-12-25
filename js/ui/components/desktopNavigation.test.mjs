@@ -111,3 +111,125 @@ test("screen rail offsets cannot shorten the persistent Sidebar", async () => {
     /html\[data-nav-style="sidepanel"\]\[data-layout\]\[data-nav-placement="sidebar"\]\[data-nav-rail-corner\]\[data-nav-sidebar-side\]\.desktop-browser\[data-device\]\s+#app\s+\.desktop-navigation \{\s*top: 0;\s*bottom: 0;\s*height: auto;/
   );
 });
+
+test("the rail menu expands as the ball's surface", async () => {
+  const source = await readFile(navigationUrl, "utf8");
+  const css = await readFile(desktopCssUrl, "utf8");
+
+  assert.ok(source.includes("function anchorRailMenu(nav, trigger)"));
+  assert.ok(
+    source.includes(
+      'if (root.dataset?.navStyle !== "rail" || root.dataset?.navPlacement !== "sidebar") return false;'
+    )
+  );
+  assert.ok(source.includes("nav.style.top = alignTop ?"));
+  assert.ok(source.includes("const headerHeight = `${rect.height + RAIL_MENU_TRIGGER_GAP}px`;"));
+  assert.ok(source.includes("anchorRailMenu(navigationForTrigger(button, container), button);"));
+  assert.ok(source.includes("scheduleRailMenuAnchorCleanup();"));
+  assert.ok(source.includes("desktop-navigation-rail-close"));
+  assert.ok(source.includes("data-desktop-navigation-close"));
+  assert.doesNotMatch(source, /--rail-menu-header/);
+
+  assert.match(
+    css,
+    /--rail-menu-closed-clip: inset\(0 0 calc\(100% - 46px\) calc\(100% - 46px\) round 23px\);/
+  );
+  assert.match(
+    css,
+    /--rail-menu-closed-clip: inset\(calc\(100% - 46px\) 0 0 calc\(100% - 46px\) round 23px\);/
+  );
+  assert.match(
+    css,
+    /--rail-menu-closed-clip: inset\(calc\(100% - 46px\) calc\(100% - 46px\) 0 0 round 23px\);/
+  );
+  assert.match(
+    css,
+    /\.desktop-navigation \{\s*transform: none;\s*opacity: 0;\s*pointer-events: none;\s*clip-path: var\(--rail-menu-closed-clip\);/
+  );
+  assert.match(
+    css,
+    /\.nav-rail-open\.desktop-browser\s+\.desktop-navigation \{\s*transform: none;\s*opacity: 1;\s*pointer-events: auto;\s*clip-path: inset\(0 0 0 0 round 22px\);/
+  );
+  assert.match(
+    css,
+    /\.nav-rail-open\.desktop-browser\s+\.desktop-navigation-reveal \{\s*opacity: 0;\s*visibility: hidden;\s*pointer-events: none;/
+  );
+  assert.match(css, /\.desktop-navigation-reveal \{\s*opacity: 1;\s*visibility: visible;/);
+});
+
+test("Search morphs the open rail box into the navbar search bar", async () => {
+  const source = await readFile(navigationUrl, "utf8");
+  const css = await readFile(desktopCssUrl, "utf8");
+
+  assert.ok(source.includes("function openNavigationSearch(container, nav"));
+  assert.ok(
+    source.includes(
+      'openNavigationSearch(container, button.closest(".desktop-navigation"), { focus: true });'
+    )
+  );
+  assert.ok(source.includes("if (rail) anchorRailMenu(nav, findRailTrigger(container));"));
+  assert.ok(source.includes("const railSearchFrom = railMenuOpen ? railBoxState(nav) : null;"));
+  assert.ok(source.includes("function morphRailSearchBox(nav, from, to)"));
+  assert.ok(source.includes("const railSearchFrom = railSearchOpen ? railBoxState(nav) : null;"));
+  assert.equal(
+    source.split("morphRailSearchBox(nav, railSearchFrom, railSearchTo);").length - 1,
+    2
+  );
+  assert.doesNotMatch(source, /data-search-page-input/);
+
+  assert.match(
+    css,
+    /\.desktop-navigation\.is-search-open \{\s*width: min\(420px, calc\(100vw - 2 \* var\(--browser-nav-rail-inset\)\)\);\s*max-width: none;\s*height: 62px;\s*padding-top: 0 !important;\s*padding-bottom: 0 !important;\s*overflow: hidden;/
+  );
+  assert.match(
+    css,
+    /\.desktop-navigation\.is-search-open\s+\.desktop-navigation-rail-close \{\s*display: none;/
+  );
+  assert.match(
+    css,
+    /\.desktop-navigation\.is-search-open\s+\.desktop-navigation-search \{\s*inset-block-end: 0;\s*min-height: 0;/
+  );
+  assert.match(
+    css,
+    /html\[data-layout="mobile"\]\[data-nav-style="rail"\]\[data-nav-placement="sidebar"\]\.desktop-browser:has\(\s*\.desktop-navigation\.is-search-open\s*\)\s+#search\s+\.search-page-header \{\s*opacity: 0;\s*visibility: hidden;/
+  );
+});
+
+test("Back owns the rail ball on screens that have no rail", async () => {
+  const css = await readFile(desktopCssUrl, "utf8");
+  const blockStart = css.indexOf("Where a screen has no rail");
+  assert.ok(blockStart >= 0);
+  const block = css.slice(blockStart);
+
+  for (const selector of [
+    "#detail .detail-desktop-back-button",
+    "#castDetail .detail-desktop-back-button",
+    "#stream .stream-desktop-back-button",
+    "#folderDetail .folder-detail-desktop-back",
+    "#folderDetail .folder-detail-mobile-back",
+    "#discover .discover-desktop-back-button",
+    "#catalogSeeAll .catalog-seeall-browser-back",
+    "#collectionEdit .desktop-collection-editor-back",
+    "#collectionFolderEdit .desktop-collection-editor-back"
+  ]) {
+    assert.ok(block.includes(selector), `${selector} should use the rail ball`);
+  }
+
+  assert.match(css, /--rail-back-top: var\(--browser-nav-rail-top\);/);
+  assert.match(css, /--rail-back-bottom: var\(--browser-nav-rail-bottom\);/);
+  assert.match(
+    block,
+    /top: var\(--rail-back-top\);\s*right: var\(--rail-back-right\);\s*bottom: var\(--rail-back-bottom\);\s*left: var\(--rail-back-left\);/
+  );
+  assert.ok(block.includes("display: inline-flex !important;"));
+  assert.ok(block.includes("#detail .detail-heading-back"));
+  assert.ok(block.includes("#stream .stream-page-heading-back"));
+  assert.ok(block.includes("display: none !important;"));
+
+  const hoverStart = block.indexOf("@media (hover: hover) and (pointer: fine)");
+  assert.ok(hoverStart >= 0);
+  const hoverBlock = block.slice(hoverStart);
+  assert.ok(hoverBlock.includes("#detail .detail-desktop-back-button"));
+  assert.ok(hoverBlock.includes("#stream .stream-desktop-back-button"));
+  assert.ok(hoverBlock.includes("color: var(--secondary-color);"));
+});

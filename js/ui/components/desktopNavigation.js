@@ -116,6 +116,14 @@ export function renderDesktopNavigation({
   const allowDiscover = LayoutPreferences.get().discoverLocation === "in_search";
   return `
     <nav class="desktop-navigation" aria-label="Primary navigation"${searchQuery === null ? "" : ` data-search-query="${escapeHtml(searchQuery)}"`}>
+      <button class="desktop-navigation-rail-close"
+              type="button"
+              data-desktop-navigation-close
+              aria-label="${escapeHtml(t("nav_close_menu", "Close menu"))}">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6z"></path>
+        </svg>
+      </button>
       <div class="desktop-navigation-scroll">
         ${NAVIGATION_ITEMS.map((item) => {
           const label = t(item.labelKey, item.fallback);
@@ -157,8 +165,14 @@ export function renderDesktopNavigation({
 }
 
 const NAVIGATION_OPEN_CLASS = "nav-rail-open";
+const RAIL_MENU_TRIGGER_GAP = 10;
+const RAIL_ANCHOR_CLEANUP_DELAY = 280;
+const RAIL_SEARCH_MORPH_MS = 240;
+const RAIL_SEARCH_MORPH_EASING = "cubic-bezier(0.2, 0.7, 0.3, 1)";
+let railAnchorCleanupTimer = 0;
 let activeSearch = null;
 let dismissedResults = null;
+const railSearchMorphs = new WeakMap();
 
 export function deferUntilNavigationSearchIdle(container, resume) {
   if (activeSearch?.container !== container || !activeSearch?.form.isConnected) return false;
@@ -176,6 +190,14 @@ export function closeNavigationSearch({ restoreFocus = false, navigating = false
   activeSearch = null;
   const { nav, form, tabs, input, button, container, cleanup, resume } = search;
   if (!navigating && nav.hasAttribute("data-search-query")) dismissedResults = container;
+  const root = globalThis?.document?.documentElement;
+  const railSearchOpen =
+    !navigating &&
+    nav.isConnected &&
+    isRailNavigation() &&
+    nav.classList.contains("is-search-open") &&
+    root?.classList.contains(NAVIGATION_OPEN_CLASS);
+  const railSearchFrom = railSearchOpen ? railBoxState(nav) : null;
   cleanup();
   nav.classList.remove("is-search-open", "is-search-pinned");
   nav.style.removeProperty("--nav-search-keyboard-inset");
@@ -185,12 +207,25 @@ export function closeNavigationSearch({ restoreFocus = false, navigating = false
   input.value = "";
   input.blur();
   button.setAttribute("aria-expanded", "false");
+  if (railSearchFrom) {
+    const railSearchTo = railBoxState(nav);
+    morphRailSearchBox(nav, railSearchFrom, railSearchTo);
+  }
   if (restoreFocus && nav.isConnected) button.focus({ preventScroll: true });
   if (resume) queueMicrotask(resume);
   return nav.isConnected;
 }
 
 function openNavigationSearch(container, nav, { value = "", focus = false } = {}) {
+  const rail = isRailNavigation();
+  const root = globalThis?.document?.documentElement;
+  const railMenuOpen =
+    rail &&
+    nav.isConnected !== false &&
+    nav.hasAttribute("data-rail-anchored") &&
+    !nav.classList.contains("is-search-open") &&
+    root?.classList.contains(NAVIGATION_OPEN_CLASS);
+  const railSearchFrom = railMenuOpen ? railBoxState(nav) : null;
   const button = nav.querySelector('[data-desktop-route="search"]');
   const form = nav.querySelector(".desktop-navigation-search");
   const tabs = nav.querySelector(".desktop-navigation-scroll");
@@ -285,19 +320,140 @@ function openNavigationSearch(container, nav, { value = "", focus = false } = {}
   viewport?.addEventListener("resize", syncKeyboardPosition);
   viewport?.addEventListener("scroll", syncKeyboardPosition);
   setBottomNavigationCollapsed(false);
+  if (rail) anchorRailMenu(nav, findRailTrigger(container));
   if (document.documentElement.dataset?.navPlacement === "sidebar") setNavigationRailOpen(true);
   tabs.inert = true;
   form.inert = false;
   nav.classList.add("is-search-open");
+  if (railSearchFrom) {
+    const railSearchTo = railBoxState(nav);
+    morphRailSearchBox(nav, railSearchFrom, railSearchTo);
+  }
   button.setAttribute("aria-expanded", "true");
   syncKeyboardPosition();
   if (focus) input.focus({ preventScroll: true });
 }
 
+function resetRailMenuAnchor(nav) {
+  if (!nav?.style) return;
+  for (const property of ["top", "right", "bottom", "left", "padding-top", "padding-bottom"]) {
+    nav.style.removeProperty(property);
+  }
+  nav.removeAttribute?.("data-rail-anchored");
+}
+
+function clearRailMenuAnchors() {
+  globalThis?.document
+    ?.querySelectorAll?.(".desktop-navigation[data-rail-anchored]")
+    .forEach(resetRailMenuAnchor);
+}
+
+function scheduleRailMenuAnchorCleanup() {
+  if (railAnchorCleanupTimer) globalThis.clearTimeout?.(railAnchorCleanupTimer);
+  railAnchorCleanupTimer =
+    globalThis.setTimeout?.(() => {
+      railAnchorCleanupTimer = 0;
+      clearRailMenuAnchors();
+    }, RAIL_ANCHOR_CLEANUP_DELAY) || 0;
+  if (!railAnchorCleanupTimer) clearRailMenuAnchors();
+}
+
+// The rail menu is clipped around its trigger corner by CSS. Anchor it at that
+// corner and keep the 10px gap as a header, so the ball's own surface can grow
+// into the full panel; the standalone trigger gets out of the way while open.
+function anchorRailMenu(nav, trigger) {
+  const root = globalThis?.document?.documentElement;
+  if (!root || !nav?.style || !trigger) return false;
+  if (root.dataset?.navStyle !== "rail" || root.dataset?.navPlacement !== "sidebar") return false;
+  const rect = trigger.getBoundingClientRect?.();
+  if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+  if (railAnchorCleanupTimer) {
+    globalThis.clearTimeout?.(railAnchorCleanupTimer);
+    railAnchorCleanupTimer = 0;
+  }
+  globalThis.document
+    .querySelectorAll?.(".desktop-navigation[data-rail-anchored]")
+    .forEach((other) => {
+      if (other !== nav) resetRailMenuAnchor(other);
+    });
+  const corner = String(root.dataset.navRailCorner || "top-right");
+  const alignTop = corner.startsWith("top");
+  const alignRight = corner.endsWith("right");
+  const viewportWidth = root.clientWidth || globalThis.innerWidth || 0;
+  const viewportHeight = root.clientHeight || globalThis.innerHeight || 0;
+  nav.style.top = alignTop ? `${Math.max(0, rect.top)}px` : "auto";
+  nav.style.bottom = alignTop ? "auto" : `${Math.max(0, viewportHeight - rect.bottom)}px`;
+  nav.style.right = alignRight ? `${Math.max(0, viewportWidth - rect.right)}px` : "auto";
+  nav.style.left = alignRight ? "auto" : `${Math.max(0, rect.left)}px`;
+  const headerHeight = `${rect.height + RAIL_MENU_TRIGGER_GAP}px`;
+  nav.style.paddingTop = alignTop ? headerHeight : "";
+  nav.style.paddingBottom = alignTop ? "" : headerHeight;
+  nav.setAttribute("data-rail-anchored", "");
+  // Commit the new closed position before the open transition starts, so the
+  // first frame is the expanded corner rather than the old off-screen panel.
+  nav.getBoundingClientRect?.();
+  return true;
+}
+
+function navigationForTrigger(button, container) {
+  return (
+    button?.closest?.(".screen")?.querySelector?.(".desktop-navigation") ||
+    container?.querySelector?.(".desktop-navigation") ||
+    null
+  );
+}
+
+function isRailNavigation() {
+  const root = globalThis?.document?.documentElement;
+  return root?.dataset?.navStyle === "rail" && root?.dataset?.navPlacement === "sidebar";
+}
+
+function findRailTrigger(container) {
+  const triggers = container?.querySelectorAll?.("[data-desktop-navigation-reveal]") || [];
+  for (const trigger of triggers) {
+    const rect = trigger.getBoundingClientRect?.();
+    if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+    const style = globalThis.getComputedStyle?.(trigger);
+    if (style?.display === "none") continue;
+    // A trigger behind the open rail is visibility:hidden, but its geometry
+    // is still the corner the search bar has to grow from.
+    return trigger;
+  }
+  return null;
+}
+
+function railBoxState(nav) {
+  const style = globalThis.getComputedStyle?.(nav);
+  const rect = nav?.getBoundingClientRect?.();
+  if (!style || !rect) return null;
+  return {
+    width: `${rect.width}px`,
+    height: `${rect.height}px`,
+    paddingTop: style.paddingTop,
+    paddingBottom: style.paddingBottom
+  };
+}
+
+function morphRailSearchBox(nav, from, to) {
+  if (!from || !to || typeof nav?.animate !== "function") return;
+  railSearchMorphs.get(nav)?.cancel?.();
+  const animation = nav.animate([from, to], {
+    duration: RAIL_SEARCH_MORPH_MS,
+    easing: RAIL_SEARCH_MORPH_EASING
+  });
+  railSearchMorphs.set(nav, animation);
+  animation.finished?.catch?.(() => {});
+}
+
 function setNavigationRailOpen(open) {
   const root = globalThis?.document?.documentElement;
   if (!root) return;
+  if (railAnchorCleanupTimer) {
+    globalThis.clearTimeout?.(railAnchorCleanupTimer);
+    railAnchorCleanupTimer = 0;
+  }
   root.classList.toggle(NAVIGATION_OPEN_CLASS, Boolean(open));
+  if (!open) scheduleRailMenuAnchorCleanup();
   const label = open ? t("nav_close_menu", "Close menu") : t("nav_open_menu", "Open menu");
   document.querySelectorAll("[data-desktop-navigation-reveal]").forEach((button) => {
     button.setAttribute("aria-expanded", open ? "true" : "false");
@@ -459,7 +615,18 @@ export function bindDesktopNavigationEvents(container) {
       const root = globalThis?.document?.documentElement;
       const open = !root?.classList.contains(NAVIGATION_OPEN_CLASS);
       if (!open) closeNavigationSearch();
+      if (open) {
+        anchorRailMenu(navigationForTrigger(button, container), button);
+      }
       setNavigationRailOpen(open);
+    };
+  });
+  container?.querySelectorAll("[data-desktop-navigation-close]").forEach((button) => {
+    button.onclick = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closeNavigationSearch();
+      setNavigationRailOpen(false);
     };
   });
   container?.querySelectorAll(".desktop-navigation [data-desktop-route]").forEach((button) => {
