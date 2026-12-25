@@ -195,7 +195,7 @@ test("Search morphs the open rail box into the navbar search bar", async () => {
   );
 });
 
-test("TMDB search suggestions serve every desktop navigation search box and search on pick", async () => {
+test("TMDB search suggestions serve every desktop navigation search box and open detail on pick", async () => {
   const source = await readFile(navigationUrl, "utf8");
   const css = await readFile(desktopCssUrl, "utf8");
 
@@ -211,6 +211,14 @@ test("TMDB search suggestions serve every desktop navigation search box and sear
   assert.ok(source.includes("new AbortController()"));
   assert.ok(source.includes("TmdbService.searchTitles("));
   assert.ok(source.includes("isTmdbSearchAvailable()"));
+  assert.ok(source.includes('const tmdbId = String(item.id || "").trim();'));
+  assert.ok(source.includes('void Router.navigate("detail", {'));
+  assert.ok(source.includes("itemId: `tmdb:${tmdbId}`"));
+  assert.ok(source.includes('itemType: item.type === "tv" ? "series" : "movie"'));
+  assert.ok(source.includes("tmdbId,"));
+  assert.ok(source.includes('fallbackTitle: item.title || "Untitled"'));
+  assert.ok(source.includes('fallbackPoster: item.poster || ""'));
+  assert.ok(source.includes('returnToSearchOnBack: Router.getCurrent() === "search"'));
   assert.ok(source.includes("input.value = item.title;"));
   assert.ok(source.includes("form.requestSubmit();"));
   assert.ok(

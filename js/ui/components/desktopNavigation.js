@@ -364,9 +364,24 @@ function openNavigationSearch(container, nav, { value = "", focus = false } = {}
       const item = suggestionItems[Number(suggestion.dataset.navigationSuggestionIndex)];
       if (!item) return;
       event.preventDefault();
+      hideSearchSuggestions();
+      const tmdbId = String(item.id || "").trim();
+      if (tmdbId) {
+        // A suggestion is already a title, not a query to type into Search.
+        // Open Detail with the canonical TMDB identity so it can resolve the
+        // IMDb id addons expect and load the title's own metadata.
+        void Router.navigate("detail", {
+          itemId: `tmdb:${tmdbId}`,
+          itemType: item.type === "tv" ? "series" : "movie",
+          tmdbId,
+          fallbackTitle: item.title || "Untitled",
+          fallbackPoster: item.poster || "",
+          returnToSearchOnBack: Router.getCurrent() === "search"
+        });
+        return;
+      }
       input.value = item.title;
       updateDiscover();
-      hideSearchSuggestions();
       if (typeof form.requestSubmit === "function") {
         form.requestSubmit();
       } else {
