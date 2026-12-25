@@ -85,18 +85,29 @@ test("the Sidebar always reserves its rail and insets the full-bleed Home rows",
   );
   assert.match(
     css,
-    /home-screen-shell\.desktop-navigation-enabled\.home-layout-modern\s+\.home-modern-catalogs \{\s*padding-left: var\(--browser-nav-sidepanel-collapsed-width\);/
+    /--browser-home-row-rail-inset: calc\(var\(--browser-nav-sidepanel-collapsed-width\) \/ 2\);/
   );
   assert.match(
     css,
-    /home-screen-shell\.desktop-navigation-enabled\.home-layout-modern\s+\.home-row-continue \{\s*padding-left: calc\(var\(--browser-nav-sidepanel-collapsed-width\) - 8px\);/
+    /home-screen-shell\.desktop-navigation-enabled\.home-layout-modern\s+\.home-modern-catalogs \{\s*box-sizing: border-box;\s*width: 100vw;\s*margin-left: calc\(50% - 50vw\);\s*padding-inline: calc\(clamp\(24px, 2vw, 40px\) \+ var\(--browser-home-row-rail-inset, 0px\)\);/
   );
   assert.match(
     css,
-    /home-screen-shell\.desktop-navigation-enabled\.home-layout-modern\s+\.home-modern-catalogs \{\s*padding-left: calc\([\s\S]*?var\(--browser-nav-sidepanel-collapsed-width\) \/ 2[\s\S]*?\);/
+    /home-screen-shell\.desktop-navigation-enabled\.home-layout-modern\s+\.home-row-continue \{\s*box-sizing: border-box;\s*width: 100vw;\s*margin-left: calc\(50% - 50vw\);\s*padding-inline: calc\(clamp\(24px, 2vw, 40px\) - 8px \+ var\(--browser-home-row-rail-inset, 0px\)\);/
   );
   assert.match(
     css,
-    /home-screen-shell\.desktop-navigation-enabled\.home-layout-modern\s+\.home-row-continue \{\s*padding-left: calc\([\s\S]*?var\(--browser-nav-sidepanel-collapsed-width\) \/ 2[\s\S]*?\);/
+    /@media \(any-pointer: coarse\) and \(min-width: 761px\)[\s\S]*?\.home-modern-catalogs,[\s\S]*?\.home-row-continue \{\s*padding-inline: var\(--browser-home-row-rail-inset, 0px\);\s*\}/
+  );
+  assert.doesNotMatch(css, /\.home-layout-modern\s+\.home-modern-catalogs \{\s*padding-left:/);
+  assert.doesNotMatch(css, /\.home-layout-modern\s+\.home-row-continue \{\s*padding-left:/);
+});
+
+test("screen rail offsets cannot shorten the persistent Sidebar", async () => {
+  const css = await readFile(desktopCssUrl, "utf8");
+
+  assert.match(
+    css,
+    /html\[data-nav-style="sidepanel"\]\[data-layout\]\[data-nav-placement="sidebar"\]\[data-nav-rail-corner\]\[data-nav-sidebar-side\]\.desktop-browser\[data-device\]\s+#app\s+\.desktop-navigation \{\s*top: 0;\s*bottom: 0;\s*height: auto;/
   );
 });

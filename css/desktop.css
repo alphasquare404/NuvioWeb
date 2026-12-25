@@ -649,7 +649,7 @@ html.desktop-browser {
   box-sizing: border-box;
   width: 100vw;
   margin-left: calc(50% - 50vw);
-  padding-inline: clamp(24px, 2vw, 40px);
+  padding-inline: calc(clamp(24px, 2vw, 40px) + var(--browser-home-row-rail-inset, 0px));
 }
 
 .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs .home-poster-card:not(.home-collection-card) img {
@@ -670,7 +670,7 @@ html.desktop-browser {
   box-sizing: border-box;
   width: 100vw;
   margin-left: calc(50% - 50vw);
-  padding-inline: calc(clamp(24px, 2vw, 40px) - 8px);
+  padding-inline: calc(clamp(24px, 2vw, 40px) - 8px + var(--browser-home-row-rail-inset, 0px));
 }
 
 .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue .home-row-head {
@@ -1013,7 +1013,7 @@ html.desktop-browser {
 
 @media (max-width: 760px) {
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs {
-    padding-inline: 20px;
+    padding-inline: calc(20px + var(--browser-home-row-rail-inset, 0px));
   }
 }
 
@@ -11618,8 +11618,8 @@ body.desktop-browser {
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-hero-disabled .home-route-content {
     --browser-home-no-hero-top: var(--browser-mobile-nav-clearance);
   }
-  .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs { gap: var(--browser-mobile-section-gap); padding-inline: var(--browser-page-gutter); }
-  .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue { padding-inline: calc(var(--browser-page-gutter) - 8px); }
+  .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs { gap: var(--browser-mobile-section-gap); padding-inline: calc(var(--browser-page-gutter) + var(--browser-home-row-rail-inset, 0px)); }
+  .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue { padding-inline: calc(var(--browser-page-gutter) - 8px + var(--browser-home-row-rail-inset, 0px)); }
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-track { padding-block: 8px 6px; }
   .desktop-browser #detail .detail-meta-row { gap: 7px; }
 
@@ -11801,11 +11801,11 @@ body.desktop-browser {
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs {
     gap: 30px;
-    padding-inline: 0;
+    padding-inline: var(--browser-home-row-rail-inset, 0px);
   }
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue {
-    padding-inline: 0;
+    padding-inline: var(--browser-home-row-rail-inset, 0px);
   }
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs .home-row-head,
@@ -12097,11 +12097,11 @@ body.desktop-browser {
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs {
     gap: 34px;
-    padding-inline: var(--browser-home-tablet-gutter);
+    padding-inline: calc(var(--browser-home-tablet-gutter) + var(--browser-home-row-rail-inset, 0px));
   }
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue {
-    padding-inline: calc(var(--browser-home-tablet-gutter) - 8px);
+    padding-inline: calc(var(--browser-home-tablet-gutter) - 8px + var(--browser-home-row-rail-inset, 0px));
   }
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-title {
@@ -13566,7 +13566,7 @@ body.desktop-browser {
    0 and already aligns, so it is deliberately not touched here. */
 @media (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue {
-    padding-inline: var(--browser-home-tablet-gutter, var(--browser-page-gutter));
+    padding-inline: calc(var(--browser-home-tablet-gutter, var(--browser-page-gutter)) + var(--browser-home-row-rail-inset, 0px));
   }
 }
 
@@ -15690,7 +15690,7 @@ html:not([data-nav-placement="top"])
      which is why a mouse-only desktop never showed it. */
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs,
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-row-continue {
-    padding-inline: 0;
+    padding-inline: var(--browser-home-row-rail-inset, 0px);
   }
 
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs .home-row-head,
@@ -16699,41 +16699,14 @@ html[data-nav-style="sidepanel"][data-nav-sidebar-side="right"]
   padding-right: var(--browser-nav-sidepanel-collapsed-width);
 }
 
-/* The Home shelves are deliberately full-bleed and center against the
-   viewport, so the shell clearance above can still leave their first content
-   a few pixels underneath the rail. Give that content the same inset as the
-   reserved Sidebar strip. Continue Watching adds its own 8px inline gutter to
-   the heading and track, so its row padding stops 8px short of that inset. */
-html[data-nav-style="sidepanel"][data-nav-sidebar-side="left"].desktop-browser
-  .home-screen-shell.desktop-navigation-enabled.home-layout-modern
-  .home-modern-catalogs {
-  padding-left: var(--browser-nav-sidepanel-collapsed-width);
-}
-
-html[data-nav-style="sidepanel"][data-nav-sidebar-side="left"].desktop-browser
-  .home-screen-shell.desktop-navigation-enabled.home-layout-modern
-  .home-row-continue {
-  padding-left: calc(var(--browser-nav-sidepanel-collapsed-width) - 8px);
-}
-
-/* Restore the ordinary left gutter that the centered full-bleed row loses when
-   the shell reserves room on the right. */
-html[data-nav-style="sidepanel"][data-nav-sidebar-side="right"].desktop-browser
-  .home-screen-shell.desktop-navigation-enabled.home-layout-modern
-  .home-modern-catalogs {
-  padding-left: calc(
-    clamp(24px, 2vw, 40px) + var(--browser-nav-sidepanel-collapsed-width) / 2
-  );
-  padding-right: var(--browser-nav-sidepanel-collapsed-width);
-}
-
-html[data-nav-style="sidepanel"][data-nav-sidebar-side="right"].desktop-browser
-  .home-screen-shell.desktop-navigation-enabled.home-layout-modern
-  .home-row-continue {
-  padding-left: calc(
-    clamp(24px, 2vw, 40px) - 8px + var(--browser-nav-sidepanel-collapsed-width) / 2
-  );
-  padding-right: calc(var(--browser-nav-sidepanel-collapsed-width) - 8px);
+/* Home shelves are full-bleed and center against the viewport, so the Sidebar
+   shifts them by half the rail width. Add that half back to both row gutters:
+   the content keeps its normal page gutter while still clearing the rail. The
+   same inset works for both dock sides and for the pointer/tablet gutter swaps
+   handled by the base row rules. */
+html[data-nav-style="sidepanel"].desktop-browser
+  .home-screen-shell.desktop-navigation-enabled.home-layout-modern {
+  --browser-home-row-rail-inset: calc(var(--browser-nav-sidepanel-collapsed-width) / 2);
 }
 
 /* The hero stays full width behind the Sidebar glass; an inset hero edge shows
@@ -24349,6 +24322,7 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
    clearances and page offsets for the floating rail; those must not shrink or
    slide the Sidebar on any of them. */
 html[data-nav-style="sidepanel"][data-layout][data-nav-placement="sidebar"][data-nav-rail-corner][data-nav-sidebar-side].desktop-browser[data-device]
+  #app
   .desktop-navigation {
   top: 0;
   bottom: 0;
@@ -24361,6 +24335,7 @@ html[data-nav-style="sidepanel"][data-layout][data-nav-placement="sidebar"][data
 
 @media (prefers-reduced-motion: reduce) {
   html[data-nav-style="sidepanel"][data-layout][data-nav-placement="sidebar"][data-nav-rail-corner][data-nav-sidebar-side].desktop-browser[data-device]
+    #app
     .desktop-navigation {
     transition: none;
   }
