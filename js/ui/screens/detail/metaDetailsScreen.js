@@ -8008,8 +8008,9 @@ export const MetaDetailsScreen = {
       return null;
     }
     const cardSelector = ".series-primary-btn[data-action='playDefault']";
-    const longPressMs = 550;
+    const longPressMs = 1000;
     const moveTolerancePx = 10;
+    const pressedClass = "is-pressed";
     let active = null;
     let ignoreClickUntil = 0;
     const now = () => globalThis.performance?.now?.() ?? Date.now();
@@ -8021,6 +8022,18 @@ export const MetaDetailsScreen = {
       }
     };
 
+    const setPressed = (node, pressed) => {
+      if (!node) return;
+      node.classList.toggle(pressedClass, Boolean(pressed));
+    };
+
+    const openStreamSelection = () => {
+      this.guardHeroHoldTextSelection();
+      void this.playDefaultFromHero({ manualSelection: true }).catch((error) =>
+        console.warn("Failed to open stream selection from hero hold", error)
+      );
+    };
+
     const onTouchStart = (event) => {
       if (event.touches?.length !== 1) return;
       const target = event.target instanceof Element ? event.target.closest(cardSelector) : null;
@@ -8029,6 +8042,7 @@ export const MetaDetailsScreen = {
       // button label or raise its callout. Tap and hold are answered below.
       event.preventDefault();
       clearTimer();
+      setPressed(active?.node, false);
       this.guardHeroHoldTextSelection();
       active = {
         node: target,
@@ -8036,14 +8050,15 @@ export const MetaDetailsScreen = {
         startX: event.touches[0].clientX,
         startY: event.touches[0].clientY,
         startedAt: now(),
-        held: false,
+        triggered: false,
         timer: null
       };
+      setPressed(target, true);
       active.timer = setTimeout(() => {
         if (!active) return;
-        active.held = true;
         active.timer = null;
-        this.guardHeroHoldTextSelection();
+        active.triggered = true;
+        openStreamSelection();
       }, longPressMs);
     };
 
@@ -8054,8 +8069,10 @@ export const MetaDetailsScreen = {
       const dx = Number(touch.clientX) - active.startX;
       const dy = Number(touch.clientY) - active.startY;
       event.preventDefault();
+      if (active.triggered) return;
       if (Math.hypot(dx, dy) > moveTolerancePx) {
         clearTimer();
+        setPressed(active.node, false);
         active = null;
       }
     };
@@ -8064,10 +8081,12 @@ export const MetaDetailsScreen = {
       if (!active) return null;
       clearTimer();
       const node = active.node;
-      const held = active.held || now() - active.startedAt >= longPressMs;
+      const triggered = active.triggered;
+      const held = triggered || now() - active.startedAt >= longPressMs;
       active = null;
+      setPressed(node, false);
       ignoreClickUntil = now() + 800;
-      return { node, held };
+      return { node, held, triggered };
     };
 
     const onTouchEnd = (event) => {
@@ -8076,6 +8095,7 @@ export const MetaDetailsScreen = {
       event.preventDefault();
       this.guardHeroHoldTextSelection();
       globalThis.getSelection?.()?.removeAllRanges?.();
+      if (result.triggered) return;
       void this.playDefaultFromHero(result.held ? { manualSelection: true } : undefined).catch(
         (error) =>
           console.warn(
@@ -8089,6 +8109,7 @@ export const MetaDetailsScreen = {
 
     const onTouchCancel = () => {
       clearTimer();
+      setPressed(active?.node, false);
       active = null;
     };
 
@@ -8114,6 +8135,7 @@ export const MetaDetailsScreen = {
     this.container.addEventListener("click", onClick, true);
     return () => {
       clearTimer();
+      setPressed(active?.node, false);
       active = null;
       this.container?.removeEventListener("touchstart", onTouchStart, true);
       this.container?.removeEventListener("touchmove", onTouchMove, true);

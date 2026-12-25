@@ -2227,6 +2227,17 @@ html.is-hero-stream-hold * {
   }
 }
 
+/* A tap and the one-second stream-picker hold both press the primary button
+   while the finger is down. The class covers touch, where :active is not
+   dependable after touchstart prevents the gesture; :active keeps mice and
+   pens in step. */
+.desktop-browser #detail .series-primary-btn.is-pressed,
+.desktop-browser #detail .series-primary-btn:active {
+  background: rgba(231, 236, 245, 0.96);
+  transform: scale(0.96);
+  transition-duration: 80ms;
+}
+
 .desktop-browser #detail .detail-resume-indicator {
   gap: 8px;
   min-height: 0;
