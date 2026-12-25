@@ -1,6 +1,7 @@
 import { Router } from "../navigation/router.js";
 import { I18n } from "../../i18n/index.js";
 import { LayoutPreferences } from "../../data/local/layoutPreferences.js";
+import { isTmdbSearchAvailable, TmdbService } from "../../core/tmdb/tmdbService.js";
 
 const NAVIGATION_ITEMS = [
   {
@@ -161,6 +162,8 @@ export function renderDesktopNavigation({
       </form>
     </nav>
     ${renderNavigationRevealButton()}
+    <div class="desktop-navigation-search-suggestions"
+         data-desktop-navigation-suggestions></div>
   `;
 }
 
@@ -169,6 +172,9 @@ const RAIL_MENU_TRIGGER_GAP = 10;
 const RAIL_ANCHOR_CLEANUP_DELAY = 280;
 const RAIL_SEARCH_MORPH_MS = 240;
 const RAIL_SEARCH_MORPH_EASING = "cubic-bezier(0.2, 0.7, 0.3, 1)";
+const SEARCH_SUGGESTION_MIN_CHARS = 2;
+const SEARCH_SUGGESTION_DEBOUNCE_MS = 250;
+const SEARCH_SUGGESTION_LIMIT = 6;
 let railAnchorCleanupTimer = 0;
 let activeSearch = null;
 let dismissedResults = null;
@@ -231,6 +237,14 @@ function openNavigationSearch(container, nav, { value = "", focus = false } = {}
   const tabs = nav.querySelector(".desktop-navigation-scroll");
   const input = form.elements.namedItem("query");
   const discover = form.querySelector("[data-navigation-discover]");
+  const suggestionPanel =
+    nav.parentElement?.querySelector?.("[data-desktop-navigation-suggestions]") ||
+    nav.closest?.(".screen")?.querySelector?.("[data-desktop-navigation-suggestions]") ||
+    null;
+  let suggestionTimer = 0;
+  let suggestionController = null;
+  let suggestionRequestId = 0;
+  let suggestionItems = [];
   const viewport = globalThis.visualViewport;
   const isIPhone = viewport && /iPhone|iPod/i.test(globalThis.navigator?.userAgent || "");
   let restingHeight = viewport?.height || 0;
@@ -243,6 +257,7 @@ function openNavigationSearch(container, nav, { value = "", focus = false } = {}
       if (keyboardVisible) waitingForKeyboard = false;
       nav.classList.toggle("is-search-pinned", waitingForKeyboard || keyboardVisible);
       nav.style.setProperty("--nav-search-viewport-top", `${viewport.offsetTop}px`);
+      repositionSearchSuggestions();
       return;
     }
     const inset = Math.max(
@@ -250,6 +265,7 @@ function openNavigationSearch(container, nav, { value = "", focus = false } = {}
       document.documentElement.clientHeight - viewport.height - viewport.offsetTop
     );
     nav.style.setProperty("--nav-search-keyboard-inset", `${inset}px`);
+    repositionSearchSuggestions();
   };
   closeNavigationSearch({ navigating: true });
   const search = {
@@ -260,18 +276,112 @@ function openNavigationSearch(container, nav, { value = "", focus = false } = {}
     button,
     tabs,
     cleanup() {
+      hideSearchSuggestions();
       clearTimeout(keyboardTimer);
       viewport?.removeEventListener("resize", syncKeyboardPosition);
       viewport?.removeEventListener("scroll", syncKeyboardPosition);
+      globalThis.removeEventListener?.("resize", repositionSearchSuggestions);
     }
   };
   activeSearch = search;
   const updateDiscover = () => {
     if (discover) discover.hidden = Boolean(input.value.trim());
   };
+  function cancelSearchSuggestionRequest() {
+    if (suggestionTimer) {
+      globalThis.clearTimeout?.(suggestionTimer);
+      suggestionTimer = 0;
+    }
+    suggestionController?.abort?.();
+    suggestionController = null;
+  }
+  function hideSearchSuggestions() {
+    suggestionRequestId += 1;
+    cancelSearchSuggestionRequest();
+    suggestionItems = [];
+    if (!suggestionPanel) return;
+    suggestionPanel.classList.remove("is-open");
+    suggestionPanel.innerHTML = "";
+  }
+  function repositionSearchSuggestions() {
+    if (!suggestionPanel?.classList.contains("is-open")) return;
+    positionNavigationSearchSuggestions(suggestionPanel, form);
+  }
+  async function loadSearchSuggestions(query, requestId) {
+    if (requestId !== suggestionRequestId) return;
+    if (!isTmdbSearchAvailable()) {
+      hideSearchSuggestions();
+      return;
+    }
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    suggestionController = controller;
+    try {
+      const items = await TmdbService.searchTitles(query, {
+        signal: controller?.signal,
+        limit: SEARCH_SUGGESTION_LIMIT
+      });
+      if (requestId !== suggestionRequestId) return;
+      if (!isTmdbSearchAvailable() || !items.length) {
+        hideSearchSuggestions();
+        return;
+      }
+      suggestionItems = items;
+      suggestionPanel.innerHTML = items.map(renderNavigationSearchSuggestion).join("");
+      positionNavigationSearchSuggestions(suggestionPanel, form);
+      suggestionPanel.classList.add("is-open");
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      if (requestId === suggestionRequestId) hideSearchSuggestions();
+    }
+  }
+  function scheduleSearchSuggestions() {
+    if (!suggestionPanel) return;
+    const query = String(input.value || "").trim();
+    if (suggestionTimer) {
+      globalThis.clearTimeout?.(suggestionTimer);
+      suggestionTimer = 0;
+    }
+    suggestionController?.abort?.();
+    suggestionController = null;
+    suggestionRequestId += 1;
+    const requestId = suggestionRequestId;
+    if (query.length < SEARCH_SUGGESTION_MIN_CHARS || !isTmdbSearchAvailable()) {
+      hideSearchSuggestions();
+      return;
+    }
+    suggestionTimer =
+      globalThis.setTimeout?.(() => {
+        suggestionTimer = 0;
+        void loadSearchSuggestions(query, requestId);
+      }, SEARCH_SUGGESTION_DEBOUNCE_MS) || 0;
+    if (!suggestionTimer) void loadSearchSuggestions(query, requestId);
+  }
+  search.hideSuggestions = hideSearchSuggestions;
+  if (suggestionPanel) {
+    suggestionPanel.onclick = (event) => {
+      const suggestion = event.target?.closest?.("[data-navigation-suggestion-index]");
+      if (!suggestion) return;
+      const item = suggestionItems[Number(suggestion.dataset.navigationSuggestionIndex)];
+      if (!item) return;
+      event.preventDefault();
+      input.value = item.title;
+      updateDiscover();
+      hideSearchSuggestions();
+      if (typeof form.requestSubmit === "function") {
+        form.requestSubmit();
+      } else {
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      }
+    };
+  }
   input.value = value;
   updateDiscover();
-  input.oninput = updateDiscover;
+  input.oninput = suggestionPanel
+    ? () => {
+        updateDiscover();
+        scheduleSearchSuggestions();
+      }
+    : updateDiscover;
   input.onfocus = () => {
     if (!isIPhone) return;
     restingHeight = Math.max(restingHeight, viewport.height);
@@ -288,7 +398,8 @@ function openNavigationSearch(container, nav, { value = "", focus = false } = {}
       if (
         activeSearch !== search ||
         Router.getCurrent() !== "search" ||
-        form.contains(document.activeElement)
+        form.contains(document.activeElement) ||
+        suggestionPanel?.contains?.(document.activeElement)
       )
         return;
       const resume = search.resume;
@@ -298,6 +409,7 @@ function openNavigationSearch(container, nav, { value = "", focus = false } = {}
   };
   form.onsubmit = (event) => {
     event.preventDefault();
+    hideSearchSuggestions();
     const query = input.value.trim();
     if (query.length < 2) return;
     if (nav.dataset.searchQuery === query) {
@@ -319,6 +431,9 @@ function openNavigationSearch(container, nav, { value = "", focus = false } = {}
   };
   viewport?.addEventListener("resize", syncKeyboardPosition);
   viewport?.addEventListener("scroll", syncKeyboardPosition);
+  if (suggestionPanel) {
+    globalThis.addEventListener?.("resize", repositionSearchSuggestions);
+  }
   setBottomNavigationCollapsed(false);
   if (rail) anchorRailMenu(nav, findRailTrigger(container));
   if (document.documentElement.dataset?.navPlacement === "sidebar") setNavigationRailOpen(true);
@@ -445,6 +560,51 @@ function morphRailSearchBox(nav, from, to) {
   animation.finished?.catch?.(() => {});
 }
 
+function renderNavigationSearchSuggestion(item, index) {
+  const typeLabel = item.type === "tv" ? t("type_series", "Series") : t("type_movie", "Movie");
+  const meta = [item.year, typeLabel].filter(Boolean).join(" • ");
+  const poster = item.poster
+    ? `<img class="desktop-navigation-suggestion-poster" src="${escapeHtml(item.poster)}" alt="" loading="lazy" decoding="async" />`
+    : `<span class="desktop-navigation-suggestion-poster is-placeholder" aria-hidden="true"><span class="material-icons">${item.type === "tv" ? "tv" : "movie"}</span></span>`;
+  return `
+    <button type="button" class="desktop-navigation-suggestion" data-navigation-suggestion-index="${index}">
+      ${poster}
+      <span class="desktop-navigation-suggestion-copy">
+        <span class="desktop-navigation-suggestion-title">${escapeHtml(item.title)}</span>
+        <span class="desktop-navigation-suggestion-meta">${escapeHtml(meta)}</span>
+      </span>
+    </button>
+  `;
+}
+
+function positionNavigationSearchSuggestions(panel, form) {
+  const rect = form?.getBoundingClientRect?.();
+  if (!panel || !rect || rect.width <= 0 || rect.height <= 0) return;
+  const root = globalThis.document?.documentElement;
+  const viewportHeight = root?.clientHeight || globalThis.innerHeight || 0;
+  const visualViewport = globalThis.visualViewport;
+  const visibleTop = Math.max(0, Number(visualViewport?.offsetTop) || 0);
+  const visibleHeight = Number(visualViewport?.height) || viewportHeight;
+  const visibleBottom = Math.min(viewportHeight, visibleTop + visibleHeight);
+  const gap = 8;
+  const viewportMargin = 12;
+  const spaceAbove = Math.max(0, rect.top - visibleTop - viewportMargin);
+  const spaceBelow = Math.max(0, visibleBottom - rect.bottom - viewportMargin);
+  const above = spaceAbove > spaceBelow;
+  const available = Math.max(120, (above ? spaceAbove : spaceBelow) - gap);
+  panel.style.width = `${rect.width}px`;
+  panel.style.left = `${rect.left}px`;
+  panel.style.right = "auto";
+  panel.style.maxHeight = `${Math.min(380, available)}px`;
+  if (above) {
+    panel.style.top = "auto";
+    panel.style.bottom = `${Math.max(0, viewportHeight - rect.top + gap)}px`;
+  } else {
+    panel.style.top = `${rect.bottom + gap}px`;
+    panel.style.bottom = "auto";
+  }
+}
+
 function setNavigationRailOpen(open) {
   const root = globalThis?.document?.documentElement;
   if (!root) return;
@@ -491,17 +651,22 @@ function bindNavigationRailDismiss() {
   document.addEventListener(
     "pointerdown",
     (event) => {
-      if (!document.documentElement.classList.contains(NAVIGATION_OPEN_CLASS)) return;
       const target = event.target;
       if (typeof target?.closest !== "function") return;
       if (
         target.closest(".desktop-navigation") ||
         target.closest("[data-desktop-navigation-reveal]") ||
-        activeSearch?.form.isConnected
+        target.closest("[data-desktop-navigation-suggestions]")
       ) {
         return;
       }
-      setNavigationRailOpen(false);
+      if (activeSearch?.form.isConnected) {
+        activeSearch.hideSuggestions?.();
+        return;
+      }
+      if (document.documentElement.classList.contains(NAVIGATION_OPEN_CLASS)) {
+        setNavigationRailOpen(false);
+      }
     },
     true
   );

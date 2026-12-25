@@ -195,6 +195,50 @@ test("Search morphs the open rail box into the navbar search bar", async () => {
   );
 });
 
+test("TMDB search suggestions serve every desktop navigation search box and search on pick", async () => {
+  const source = await readFile(navigationUrl, "utf8");
+  const css = await readFile(desktopCssUrl, "utf8");
+
+  assert.ok(
+    source.includes(
+      'import { isTmdbSearchAvailable, TmdbService } from "../../core/tmdb/tmdbService.js";'
+    )
+  );
+  assert.ok(source.includes("data-desktop-navigation-suggestions"));
+  assert.ok(source.includes("const SEARCH_SUGGESTION_MIN_CHARS = 2;"));
+  assert.ok(source.includes("const SEARCH_SUGGESTION_DEBOUNCE_MS = 250;"));
+  assert.ok(source.includes("const SEARCH_SUGGESTION_LIMIT = 6;"));
+  assert.ok(source.includes("new AbortController()"));
+  assert.ok(source.includes("TmdbService.searchTitles("));
+  assert.ok(source.includes("isTmdbSearchAvailable()"));
+  assert.ok(source.includes("input.value = item.title;"));
+  assert.ok(source.includes("form.requestSubmit();"));
+  assert.ok(
+    source.includes('form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));')
+  );
+  assert.ok(source.includes('suggestionPanel.classList.add("is-open");'));
+  assert.ok(
+    source.includes("const visibleTop = Math.max(0, Number(visualViewport?.offsetTop) || 0);")
+  );
+  assert.ok(
+    source.includes("const spaceAbove = Math.max(0, rect.top - visibleTop - viewportMargin);")
+  );
+  assert.ok(
+    source.includes("const spaceBelow = Math.max(0, visibleBottom - rect.bottom - viewportMargin);")
+  );
+  assert.ok(source.includes("const above = spaceAbove > spaceBelow;"));
+  assert.match(
+    source,
+    /const syncKeyboardPosition = \(\) => \{[\s\S]*?repositionSearchSuggestions\(\);/
+  );
+
+  assert.ok(css.includes(".desktop-navigation-search-suggestions {"));
+  assert.match(css, /\.desktop-navigation-search-suggestions \{\s*position: fixed;\s*z-index: 40;/);
+  assert.match(css, /\.desktop-navigation-search-suggestions\.is-open \{\s*display: flex;\s*\}/);
+  assert.ok(css.includes(".desktop-navigation-suggestion {"));
+  assert.ok(css.includes(".desktop-navigation-suggestion-poster {"));
+});
+
 test("Back owns the rail ball on screens that have no rail", async () => {
   const css = await readFile(desktopCssUrl, "utf8");
   const blockStart = css.indexOf("Where a screen has no rail");

@@ -1,6 +1,45 @@
-import { getEffectiveTmdbApiKey, TmdbSettingsStore } from "../../data/local/tmdbSettingsStore.js";
+import {
+  getEffectiveTmdbApiKey,
+  normalizeTmdbLanguageCode,
+  TmdbSettingsStore
+} from "../../data/local/tmdbSettingsStore.js";
 
 const TMDB_BASE_URL = "https://api.themoviedb.org/3";
+const TMDB_SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+const TMDB_SEARCH_CACHE_MAX_ENTRIES = 40;
+const tmdbSearchCache = new Map();
+
+export function isTmdbSearchAvailable() {
+  const settings = TmdbSettingsStore.get();
+  return Boolean(settings.enabled && getEffectiveTmdbApiKey());
+}
+
+function tmdbPosterUrl(path) {
+  const raw = String(path || "").trim();
+  if (!raw) return "";
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return `https://image.tmdb.org/t/p/w185${raw.startsWith("/") ? raw : `/${raw}`}`;
+}
+
+function normalizeTmdbSearchItem(item) {
+  if (!item || (item.media_type !== "movie" && item.media_type !== "tv")) {
+    return null;
+  }
+  const type = item.media_type;
+  const date = type === "tv" ? item.first_air_date : item.release_date;
+  const yearMatch = /^(\d{4})/.exec(String(date || ""));
+  return {
+    id: String(item.id || ""),
+    type,
+    title: String(
+      type === "tv"
+        ? item.name || item.original_name || ""
+        : item.title || item.original_title || ""
+    ).trim(),
+    year: yearMatch ? yearMatch[1] : "",
+    poster: tmdbPosterUrl(item.poster_path)
+  };
+}
 
 function getContentType(type) {
   const normalized = String(type || "").toLowerCase();
@@ -11,6 +50,37 @@ function getContentType(type) {
 }
 
 export const TmdbService = {
+  async searchTitles(query, { signal, limit = 6 } = {}) {
+    const settings = TmdbSettingsStore.get();
+    const apiKey = getEffectiveTmdbApiKey();
+    const normalizedQuery = String(query || "").trim();
+    if (!settings.enabled || !apiKey || normalizedQuery.length < 2) return [];
+    const language = normalizeTmdbLanguageCode(settings.language);
+    const cacheKey = `${language}\u0000${normalizedQuery.toLowerCase()}`;
+    const cached = tmdbSearchCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < TMDB_SEARCH_CACHE_TTL_MS) {
+      return cached.items.slice(0, limit);
+    }
+    const params = new URLSearchParams({
+      api_key: apiKey,
+      query: normalizedQuery,
+      language,
+      include_adult: "false",
+      page: "1"
+    });
+    const response = await fetch(`${TMDB_BASE_URL}/search/multi?${params}`, { signal });
+    if (!response.ok) return [];
+    const data = await response.json();
+    const items = (Array.isArray(data?.results) ? data.results : [])
+      .map(normalizeTmdbSearchItem)
+      .filter((item) => item?.title);
+    tmdbSearchCache.set(cacheKey, { at: Date.now(), items });
+    while (tmdbSearchCache.size > TMDB_SEARCH_CACHE_MAX_ENTRIES) {
+      tmdbSearchCache.delete(tmdbSearchCache.keys().next().value);
+    }
+    return items.slice(0, limit);
+  },
+
   async getOriginalLanguage({ tmdbId, imdbId, itemType, signal }) {
     const apiKey = getEffectiveTmdbApiKey();
     if (!TmdbSettingsStore.get().enabled || !apiKey || (!tmdbId && !imdbId)) return null;
