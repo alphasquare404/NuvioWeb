@@ -2285,6 +2285,30 @@ export const StreamScreen = {
       optionAction: "selectAddonOption"
     });
   },
+
+  // Opening or closing the source menu only redraws the picker itself. A full
+  // render rebuilt every source card behind it, so the menu appeared late and
+  // the list under it could move while it opened.
+  renderAddonFilterPickerInPlace(previousMarkup) {
+    const picker = this.container?.querySelector(".stream-route-filter-row > .library-picker");
+    if (!picker) {
+      return false;
+    }
+    const nextMarkup = this.renderAddonFilterPicker();
+    picker.outerHTML = nextMarkup;
+    // Keep the shell caches in step with the replaced control so later source
+    // updates still take the list-only path instead of rebuilding the screen.
+    if (previousMarkup && previousMarkup !== nextMarkup) {
+      for (const cacheKey of ["renderedMarkup", "renderedShellMarkup"]) {
+        const cached = this[cacheKey];
+        if (typeof cached === "string" && cached.includes(previousMarkup)) {
+          this[cacheKey] = cached.replace(previousMarkup, () => nextMarkup);
+        }
+      }
+    }
+    ScreenUtils.indexFocusables(this.container);
+    return true;
+  },
   renderStreamRefreshAction() {
     const label = t("stream_refresh_sources", {}, "Refresh sources");
     return `
@@ -3035,14 +3059,22 @@ export const StreamScreen = {
       if (anchor) {
         event.preventDefault();
         event.stopPropagation();
+        const previousPickerMarkup = this.renderAddonFilterPicker();
         this.addonPickerOpen = !this.addonPickerOpen;
-        this.render();
+        if (!this.renderAddonFilterPickerInPlace(previousPickerMarkup)) {
+          this.render();
+        }
         return;
       }
       // Anywhere else closes it, the way every menu in the app behaves.
       if (this.addonPickerOpen) {
+        event.preventDefault();
+        event.stopPropagation();
+        const previousPickerMarkup = this.renderAddonFilterPicker();
         this.addonPickerOpen = false;
-        this.render();
+        if (!this.renderAddonFilterPickerInPlace(previousPickerMarkup)) {
+          this.render();
+        }
       }
     };
     this.container.addEventListener("click", this.boundStreamFilterRowHandler, true);

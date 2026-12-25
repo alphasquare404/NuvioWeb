@@ -10,7 +10,10 @@ function normalizedName(value) {
 }
 
 function streamAddonOrderIndex(stream = {}) {
-  return finiteSourceRank(stream?.addonOrderIndex) ?? finiteSourceRank(stream?.streamOrigin?.addonOrderIndex);
+  return (
+    finiteSourceRank(stream?.addonOrderIndex) ??
+    finiteSourceRank(stream?.streamOrigin?.addonOrderIndex)
+  );
 }
 
 function streamSourceKind(stream = {}) {
@@ -101,12 +104,17 @@ export function orderStreamsByAddonOrder(
   return groups.flatMap((group) => group.items);
 }
 
-export function orderSourceNames(streams = [], sourceChips = [], { isDirectDebrid = () => false } = {}) {
+/** Configured source order first, so a source does not move while its results arrive. */
+export function orderSourceNames(
+  streams = [],
+  sourceChips = [],
+  { isDirectDebrid = () => false } = {}
+) {
   const ordered = [];
-  orderStreamsByAddonOrder(streams, sourceChips, { isDirectDebrid }).forEach((stream) => {
-    const name = normalizedName(stream?.addonName);
+  const append = (value) => {
+    const name = normalizedName(value);
     if (name && !ordered.includes(name)) ordered.push(name);
-  });
+  };
   (Array.isArray(sourceChips) ? sourceChips : [])
     .slice()
     .sort(
@@ -114,9 +122,9 @@ export function orderSourceNames(streams = [], sourceChips = [], { isDirectDebri
         (finiteSourceRank(left?.orderIndex) ?? UNKNOWN_SOURCE_RANK) -
         (finiteSourceRank(right?.orderIndex) ?? UNKNOWN_SOURCE_RANK)
     )
-    .forEach((chip) => {
-      const name = normalizedName(chip?.name);
-      if (name && !ordered.includes(name)) ordered.push(name);
-    });
+    .forEach((chip) => append(chip?.name));
+  orderStreamsByAddonOrder(streams, sourceChips, { isDirectDebrid }).forEach((stream) =>
+    append(stream?.addonName)
+  );
   return ordered;
 }

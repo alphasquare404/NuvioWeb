@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+
+const streamScreenUrl = new URL("./streamScreen.js", import.meta.url);
 
 async function loadStreamScreen(instance = "") {
   const result = await build({
@@ -104,6 +107,56 @@ async function loadStreamScreen(instance = "") {
     `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`
   );
 }
+
+test("the stream Source menu redraws only the picker", async () => {
+  const source = await readFile(streamScreenUrl, "utf8");
+
+  assert.match(source, /const previousPickerMarkup = this\.renderAddonFilterPicker\(\);/);
+  assert.match(
+    source,
+    /this\.addonPickerOpen = !this\.addonPickerOpen;\s*if \(!this\.renderAddonFilterPickerInPlace\(previousPickerMarkup\)\) \{\s*this\.render\(\);/
+  );
+  assert.match(
+    source,
+    /renderAddonFilterPickerInPlace\(previousMarkup\) \{[\s\S]*?\.stream-route-filter-row > \.library-picker[\s\S]*?picker\.outerHTML = nextMarkup;[\s\S]*?ScreenUtils\.indexFocusables\(this\.container\);/
+  );
+  assert.match(
+    source,
+    /\/\/ Anywhere else closes it[\s\S]*?this\.addonPickerOpen = false;[\s\S]*?this\.renderAddonFilterPickerInPlace\(previousPickerMarkup\)/
+  );
+});
+
+test("opening the stream Source menu leaves the rendered list cache in step", async () => {
+  const { StreamScreen } = await loadStreamScreen();
+  const originalContainer = StreamScreen.container;
+  const originalRenderer = StreamScreen.renderAddonFilterPicker;
+  const originalMarkup = StreamScreen.renderedMarkup;
+  const originalShellMarkup = StreamScreen.renderedShellMarkup;
+  const previous = '<div class="library-picker"></div>';
+  const next = '<div class="library-picker open"></div>';
+  const picker = { outerHTML: previous };
+
+  try {
+    StreamScreen.container = {
+      querySelector: (selector) =>
+        selector === ".stream-route-filter-row > .library-picker" ? picker : null,
+      querySelectorAll: () => []
+    };
+    StreamScreen.renderAddonFilterPicker = () => next;
+    StreamScreen.renderedMarkup = `before${previous}after`;
+    StreamScreen.renderedShellMarkup = `shell${previous}tail`;
+
+    assert.equal(StreamScreen.renderAddonFilterPickerInPlace(previous), true);
+    assert.equal(picker.outerHTML, next);
+    assert.equal(StreamScreen.renderedMarkup, `before${next}after`);
+    assert.equal(StreamScreen.renderedShellMarkup, `shell${next}tail`);
+  } finally {
+    StreamScreen.container = originalContainer;
+    StreamScreen.renderAddonFilterPicker = originalRenderer;
+    StreamScreen.renderedMarkup = originalMarkup;
+    StreamScreen.renderedShellMarkup = originalShellMarkup;
+  }
+});
 
 test("StreamScreen mounts its browser route before loading sources", async () => {
   const { StreamScreen } = await loadStreamScreen();
