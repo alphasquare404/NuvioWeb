@@ -11,7 +11,9 @@ const tmdbSearchCache = new Map();
 
 export function isTmdbSearchAvailable() {
   const settings = TmdbSettingsStore.get();
-  return Boolean(settings.enabled && getEffectiveTmdbApiKey());
+  return Boolean(
+    settings.enabled && settings.searchSuggestions !== false && getEffectiveTmdbApiKey()
+  );
 }
 
 function tmdbPosterUrl(path) {
@@ -54,7 +56,14 @@ export const TmdbService = {
     const settings = TmdbSettingsStore.get();
     const apiKey = getEffectiveTmdbApiKey();
     const normalizedQuery = String(query || "").trim();
-    if (!settings.enabled || !apiKey || normalizedQuery.length < 2) return [];
+    if (
+      !settings.enabled ||
+      settings.searchSuggestions === false ||
+      !apiKey ||
+      normalizedQuery.length < 2
+    ) {
+      return [];
+    }
     const language = normalizeTmdbLanguageCode(settings.language);
     const cacheKey = `${language}\u0000${normalizedQuery.toLowerCase()}`;
     const cached = tmdbSearchCache.get(cacheKey);

@@ -29,3 +29,9 @@ test("an explicit on choice is kept", () => {
 test("without a deployment key TMDB still starts disabled", () => {
   assert.equal(normalizeTmdbSettings({}, { hasDeploymentKey: false }).enabled, false);
 });
+
+test("search suggestions default on and preserve an explicit off choice", () => {
+  assert.equal(normalizeTmdbSettings({}).searchSuggestions, true);
+  assert.equal(normalizeTmdbSettings({ searchSuggestions: false }).searchSuggestions, false);
+  assert.equal(normalizeTmdbSettings({ searchSuggestions: true }).searchSuggestions, true);
+});

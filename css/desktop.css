@@ -22972,7 +22972,7 @@ html.desktop-browser #detail .detail-morelike-card:focus-visible .detail-morelik
     grid-column: 2;
     grid-row: 1;
     min-width: 0;
-    margin: 0;
+    margin: 0 0 20px;
     padding-inline: 0;
   }
   .desktop-browser .settings-shell[data-settings-layout="panels"] .settings-panel-body {
@@ -25461,5 +25461,285 @@ html[data-nav-style="rail"][data-nav-placement="sidebar"]
     .settings-integration-topic
     .settings-integration-service-body {
     padding: 14px 0 6px;
+  }
+}
+
+/* Keep a clear gap between a section's subtitle and the content panel on wide
+   screens; narrow layouts already carry their own sticky-bar spacing. */
+@media (min-width: 601px) {
+  .desktop-browser .settings-shell .settings-content-header,
+  .desktop-browser .settings-shell[data-settings-nav-mode] .settings-content-header {
+    margin-bottom: 20px;
+  }
+}
+
+/* About: keep the brand block and action groups on the panel itself, with
+   headings outside the cards instead of one large wrapper card. */
+.desktop-browser .settings-shell .settings-about-brand {
+  padding: 0 0 22px;
+}
+.desktop-browser .settings-shell .settings-about-group {
+  min-width: 0;
+  margin-bottom: 26px;
+}
+.desktop-browser .settings-shell .settings-about-group:last-child {
+  margin-bottom: 0;
+}
+.desktop-browser .settings-shell .settings-about-group > .settings-group-heading {
+  margin-bottom: 10px;
+}
+
+/* Connected-service dialogs use the browser settings language: a compact
+   header, a QR/details row, and separate footer actions instead of the shared
+   TV option pill. */
+.desktop-browser .settings-shell .settings-dialog.settings-debrid-auth-dialog {
+  width: min(504px, calc(100vw - 32px));
+  max-width: min(504px, calc(100vw - 32px));
+  max-height: min(760px, calc(100dvh - 32px));
+  padding: 24px;
+  gap: 16px;
+  text-align: left;
+  border-radius: 20px;
+  overflow-y: auto;
+}
+.desktop-browser .settings-shell .settings-dialog.settings-debrid-auth-dialog.is-connected {
+  width: min(420px, calc(100vw - 32px));
+  max-width: min(420px, calc(100vw - 32px));
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-dialog-title {
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: left;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-copy {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+  width: 100%;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-grid {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  width: 100%;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-qr-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 180px;
+  height: 180px;
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: 16px;
+  background: #fff;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-qr {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-details {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 2px;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-code {
+  color: var(--text-color);
+  font-size: 30px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: 0.1em;
+  text-align: left;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-url {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  gap: 8px;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-action {
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--settings-list-edge);
+  border-radius: 10px;
+  background: var(--settings-list-surface);
+  color: var(--text-color);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-action[data-debrid-auth-action="open"] {
+  border-color: color-mix(in srgb, var(--secondary-color) 55%, transparent);
+  background: color-mix(in srgb, var(--secondary-color) 14%, transparent);
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-debrid-auth-action:hover,
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-debrid-auth-action:focus-visible {
+  border-color: var(--focus-color, #fff);
+  background: var(--focus-bg, #303030);
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-status {
+  justify-content: center;
+  gap: 8px;
+  min-height: 20px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-loading {
+  justify-content: center;
+  gap: 8px;
+  min-height: 64px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-error {
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: 12px 14px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 138, 128, 0.28);
+  border-radius: 12px;
+  background: rgba(255, 138, 128, 0.08);
+  color: #ffb4ad;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-error strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-dialog-list {
+  display: flex;
+  flex-direction: row;
+  justify-content: stretch;
+  gap: 10px;
+  width: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 14px;
+  justify-content: center;
+  text-align: center;
+  border: 1px solid var(--settings-list-edge);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-color);
+  transform: none;
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option
+  .settings-dialog-option-label {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option:hover {
+  background: var(--settings-control-hover);
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option.focused,
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option:focus-visible {
+  border-color: rgb(var(--secondary-color-rgb) / 0.75) !important;
+  background: rgb(var(--secondary-color-rgb) / 0.22);
+  color: var(--text-color);
+  box-shadow: 0 0 0 2px rgb(var(--secondary-color-rgb) / 0.18);
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="disconnect"] {
+  border-color: rgba(255, 138, 128, 0.32);
+  background: rgba(255, 138, 128, 0.1);
+  color: #ffb4ad;
+}
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="disconnect"]:hover,
+.desktop-browser
+  .settings-shell
+  .settings-debrid-auth-dialog
+  .settings-dialog-list
+  > .settings-dialog-option[data-dialog-option-id="disconnect"].focused {
+  border-color: rgba(255, 138, 128, 0.72) !important;
+  background: rgba(255, 138, 128, 0.17);
+  color: #ffd0ca;
+  box-shadow: 0 0 0 2px rgba(255, 138, 128, 0.16);
+}
+@media (max-width: 520px) {
+  .desktop-browser .settings-shell .settings-dialog.settings-debrid-auth-dialog {
+    padding: 20px;
+    border-radius: 18px;
+  }
+  .desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .desktop-browser .settings-shell .settings-debrid-auth-dialog .settings-debrid-auth-qr-frame {
+    margin-inline: auto;
   }
 }

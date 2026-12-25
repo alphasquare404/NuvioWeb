@@ -1029,7 +1029,7 @@ const SECTION_META = [
   {
     id: "watchParty",
     labelKey: "party_title",
-    subtitleKey: "party_join_description"
+    subtitleKey: "party_settings_description"
   },
   {
     id: "playback",
@@ -3866,16 +3866,22 @@ export const SettingsScreen = {
               "Scan the QR code or open the address on another device, then enter the code."
             )
           )}</p>
-          <canvas class="settings-debrid-auth-qr" data-debrid-auth-qr aria-label="${escapeHtml(
-            t("cd_qr_code", {}, `${providerName} QR code`)
-          )}"></canvas>
-          <div class="settings-debrid-auth-code">${escapeHtml(state.session.userCode)}</div>
-          <div class="settings-debrid-auth-url">${escapeHtml(verificationUrl)}</div>
-          <div class="settings-debrid-auth-actions">
-            <button type="button" class="settings-debrid-auth-action" data-debrid-auth-action="copy" aria-label="Copy device code">${escapeHtml(copyLabel)}</button>
-            <button type="button" class="settings-debrid-auth-action" data-debrid-auth-action="open" aria-label="Open verification link">${escapeHtml(
-              t("debrid_device_auth_open_link", {}, "Open Link")
-            )}</button>
+          <div class="settings-debrid-auth-grid">
+            <div class="settings-debrid-auth-qr-frame">
+              <canvas class="settings-debrid-auth-qr" data-debrid-auth-qr aria-label="${escapeHtml(
+                t("cd_qr_code", {}, `${providerName} QR code`)
+              )}"></canvas>
+            </div>
+            <div class="settings-debrid-auth-details">
+              <div class="settings-debrid-auth-code">${escapeHtml(state.session.userCode)}</div>
+              <div class="settings-debrid-auth-url">${escapeHtml(verificationUrl)}</div>
+              <div class="settings-debrid-auth-actions">
+                <button type="button" class="settings-debrid-auth-action" data-debrid-auth-action="copy" aria-label="Copy device code">${escapeHtml(copyLabel)}</button>
+                <button type="button" class="settings-debrid-auth-action" data-debrid-auth-action="open" aria-label="Open verification link">${escapeHtml(
+                  t("debrid_device_auth_open_link", {}, "Open Link")
+                )}</button>
+              </div>
+            </div>
           </div>
           <div class="settings-debrid-auth-status">${renderLoadingIndicator({ size: "small" })}<span>${escapeHtml(
             t("debrid_device_auth_waiting", {}, "Waiting for authorization…")
@@ -3904,8 +3910,8 @@ export const SettingsScreen = {
     const canRetry = ["failed", "expired", "missingConfiguration"].includes(state.status);
     const options = isConnected
       ? [
-          { id: "disconnect", label: t("debrid_disconnect", {}, "Disconnect") },
-          { id: "cancel", label: t("common.cancel", {}, "Cancel") }
+          { id: "cancel", label: t("common.cancel", {}, "Cancel") },
+          { id: "disconnect", label: t("debrid_disconnect", {}, "Disconnect") }
         ]
       : [
           ...(canRetry ? [{ id: "retry", label: t("common.retry", {}, "Retry") }] : []),
@@ -3927,7 +3933,9 @@ export const SettingsScreen = {
       options,
       optionColumns: options.length,
       returnFocusKey: `integration:debrid:key:${state.provider.id}`,
-      dialogClassName: "settings-debrid-auth-dialog",
+      dialogClassName: isConnected
+        ? "settings-debrid-auth-dialog is-connected"
+        : "settings-debrid-auth-dialog",
       onRender: (dialogSlot) => {
         const canvas = dialogSlot.querySelector?.("[data-debrid-auth-qr]");
         const content =
@@ -6072,11 +6080,7 @@ export const SettingsScreen = {
       );
     }
     const sectionMeta = SECTION_META.find((item) => item.id === "watchParty");
-    const header = this.renderSectionHeader({
-      ...sectionMeta,
-      subtitleKey: undefined,
-      subtitle: ""
-    });
+    const header = this.renderSectionHeader(sectionMeta);
     const message = this.watchPartyMessage
       ? `<p class="settings-party-alert">${escapeHtml(this.watchPartyMessage)}</p>`
       : "";
@@ -7305,6 +7309,9 @@ export const SettingsScreen = {
       this.actionMap.set("integration:tmdb:continueWatching", () => {
         toggleTmdbSetting("enrichContinueWatching");
       });
+      this.actionMap.set("integration:tmdb:searchSuggestions", () => {
+        toggleTmdbSetting("searchSuggestions");
+      });
       this.actionMap.set("integration:tmdb:artwork", () => {
         toggleTmdbSetting("useArtwork");
       });
@@ -7396,6 +7403,13 @@ export const SettingsScreen = {
                 "Apply TMDB enrichment to Continue Watching items"
               ),
               checked: model.tmdb.enrichContinueWatching !== false,
+              disabled: !model.tmdb.enabled
+            })}
+            ${this.renderToggleRow({
+              focusKey: "integration:tmdb:searchSuggestions",
+              title: "Search suggestions",
+              subtitle: "Show TMDB title suggestions while typing in the search bar.",
+              checked: model.tmdb.searchSuggestions !== false,
               disabled: !model.tmdb.enabled
             })}
             ${this.renderActionRow({
@@ -11388,8 +11402,7 @@ export const SettingsScreen = {
 
     return `
       ${this.renderSectionHeader(SECTION_META.find((item) => item.id === "about"))}
-      <div class="settings-group-card settings-group-card-fill">
-        <div class="settings-about-brand">
+      <div class="settings-about-brand">
           <img class="settings-about-logo" src="assets/brand/app_logo_wordmark.png" alt="${escapeHtml(APP_IDENTITY.name)}" />
           <h2 class="settings-about-name">${escapeHtml(APP_IDENTITY.name)}</h2>
           ${
@@ -11407,7 +11420,9 @@ export const SettingsScreen = {
           <p class="settings-about-copy">Maintained by ${escapeHtml(APP_IDENTITY.maintainer)}.</p>
           <p class="settings-about-copy">Independent community fork. Not affiliated with or endorsed by NuvioMedia.</p>
         </div>
-        <div class="settings-stack">
+        <section class="settings-about-group">
+          <div class="settings-group-heading"><div class="settings-group-title">Project</div></div>
+          <div class="settings-stack">
           ${this.renderActionRow({ focusKey: "about:source", title: "Source Code", subtitle: "View this community fork on GitHub.", external: true })}
           ${this.renderActionRow({ focusKey: "about:issues", title: "Report an Issue", subtitle: "Open an issue for this community fork.", external: true })}
           ${this.renderActionRow({ focusKey: "about:upstream", title: "Upstream Project", subtitle: "View the original Nuvio project.", external: true })}
@@ -11429,6 +11444,11 @@ export const SettingsScreen = {
             subtitle: t("settings.about.privacyPolicy.subtitle"),
             external: true
           })}
+          </div>
+        </section>
+        <section class="settings-about-group">
+          <div class="settings-group-heading"><div class="settings-group-title">Community</div></div>
+          <div class="settings-stack">
           ${
             isDesktopBrowser
               ? this.renderCollapsibleRow({
@@ -11463,14 +11483,19 @@ export const SettingsScreen = {
                   subtitle: t("licenses_attributions_section_data", {}, "Data & services")
                 })
           }
+          </div>
+        </section>
+        <section class="settings-about-group">
+          <div class="settings-group-heading"><div class="settings-group-title">Developer</div></div>
+          <div class="settings-stack">
           ${this.renderActionRow({
             focusKey: "about:debugConsole",
             title: t("about_debug_console_title", {}, "Console debug"),
             subtitle: t("about_debug_console_subtitle", {}, "Show latest error/warning events"),
             leadingIcon: "terminal"
           })}
-        </div>
-      </div>
+          </div>
+        </section>
     `;
   },
 

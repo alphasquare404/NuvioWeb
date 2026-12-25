@@ -23,6 +23,8 @@ async function loadService() {
               export const TmdbSettingsStore = {
                 get: () => ({
                   enabled: Boolean(globalThis.__tmdbSearchTestState?.enabled),
+                  searchSuggestions:
+                    globalThis.__tmdbSearchTestState?.searchSuggestions !== false,
                   language: String(globalThis.__tmdbSearchTestState?.language || "en")
                 })
               };
@@ -139,6 +141,12 @@ test("TMDB title suggestions are filtered, capped, cached and respect the TMDB s
 
   globalThis.__tmdbSearchTestState.enabled = true;
   globalThis.__tmdbSearchTestState.apiKey = "";
+  assert.equal(isTmdbSearchAvailable(), false);
+  assert.deepEqual(await TmdbService.searchTitles("matrix"), []);
+  assert.equal(calls.length, 1);
+
+  globalThis.__tmdbSearchTestState.apiKey = "test-key";
+  globalThis.__tmdbSearchTestState.searchSuggestions = false;
   assert.equal(isTmdbSearchAvailable(), false);
   assert.deepEqual(await TmdbService.searchTitles("matrix"), []);
   assert.equal(calls.length, 1);

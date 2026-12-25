@@ -27,7 +27,7 @@ export function integrationControlGroups(keys, service) {
     take("formatting", suffixes(["nameTemplate", "descriptionTemplate", "resetTemplates"]));
   } else if (service === "tmdb") {
     take("connection", suffixes(["enabled", "key"]));
-    take("usage", suffixes(["modernHome", "continueWatching", "language"]));
+    take("usage", suffixes(["modernHome", "continueWatching", "searchSuggestions", "language"]));
     take("information", suffixes(["artwork", "basic", "details", "releaseDates"]));
     take(
       "more",

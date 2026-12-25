@@ -340,6 +340,104 @@ test("TMDB, MDBList, and Anime Skip use the same headed card groups without fold
   );
 });
 
+test("Section subtitles keep clear spacing and Watch Party has a subtitle", async () => {
+  const [source, desktopCss] = await Promise.all([
+    settingsScreenSource(),
+    readFile(desktopCssUrl, "utf8")
+  ]);
+  const watchPartyStart = source.indexOf("renderWatchPartySection() {");
+  const watchPartyEnd = source.indexOf("\n  async selectWatchPartyTab(tab) {", watchPartyStart);
+  assert.ok(watchPartyStart >= 0 && watchPartyEnd > watchPartyStart);
+  const watchPartyBlock = source.slice(watchPartyStart, watchPartyEnd);
+  assert.match(source, /id: "watchParty",[\s\S]*?subtitleKey: "party_settings_description"/);
+  assert.ok(watchPartyBlock.includes("this.renderSectionHeader(sectionMeta)"));
+  assert.ok(!watchPartyBlock.includes("subtitleKey: undefined"));
+  assert.ok(!watchPartyBlock.includes('subtitle: ""'));
+  assert.match(
+    desktopCss,
+    /@media \(min-width: 601px\) \{\s*\.desktop-browser \.settings-shell \.settings-content-header,\s*\.desktop-browser \.settings-shell\[data-settings-nav-mode\] \.settings-content-header \{\s*margin-bottom: 20px;/
+  );
+  assert.match(
+    desktopCss,
+    /\.desktop-browser \.settings-shell\[data-settings-layout="panels"\] \.settings-content-header \{\s*grid-column: 2;\s*grid-row: 1;\s*min-width: 0;\s*margin: 0 0 20px;/
+  );
+});
+
+test("About uses section headings and cards without a wrapping group card", async () => {
+  const [source, desktopCss] = await Promise.all([
+    settingsScreenSource(),
+    readFile(desktopCssUrl, "utf8")
+  ]);
+  const start = source.indexOf("renderAboutSection() {");
+  const end = source.indexOf("\n  renderDownloadsSection(model) {", start);
+  assert.ok(start >= 0 && end > start);
+  const block = source.slice(start, end);
+
+  assert.ok(!block.includes('<div class="settings-group-card settings-group-card-fill">'));
+  assert.ok(block.includes('class="settings-about-brand"'));
+  const project = block.indexOf('<div class="settings-group-title">Project</div>');
+  const community = block.indexOf('<div class="settings-group-title">Community</div>');
+  const developer = block.indexOf('<div class="settings-group-title">Developer</div>');
+  const brand = block.indexOf('class="settings-about-brand"');
+  assert.ok(brand >= 0 && brand < project && project < community && community < developer);
+  assert.ok(block.includes("about:source"));
+  assert.ok(block.includes("about:checkUpdates"));
+  assert.ok(block.includes("about:supporters:toggle"));
+  assert.ok(block.includes("about:licenses:toggle"));
+  assert.ok(block.includes("about:debugConsole"));
+  assert.match(
+    desktopCss,
+    /\.desktop-browser \.settings-shell \.settings-about-group\s*\{[^}]*margin-bottom:\s*26px;/
+  );
+  assert.match(
+    desktopCss,
+    /\.desktop-browser \.settings-shell \.settings-about-group > \.settings-group-heading\s*\{\s*margin-bottom:\s*10px;/
+  );
+});
+
+test("TMDB search suggestions are an on-by-default usage toggle", async () => {
+  const source = await settingsScreenSource();
+
+  assert.ok(source.includes("integration:tmdb:searchSuggestions"));
+  assert.match(source, /toggleTmdbSetting\("searchSuggestions"\)/);
+  assert.match(
+    source,
+    /focusKey: "integration:tmdb:searchSuggestions",[\s\S]*?title: "Search suggestions",[\s\S]*?checked: model\.tmdb\.searchSuggestions !== false,[\s\S]*?disabled: !model\.tmdb\.enabled/
+  );
+});
+
+test("Connected-service dialogs use a compact QR/details layout and separated footer actions", async () => {
+  const [source, desktopCss] = await Promise.all([
+    settingsScreenSource(),
+    readFile(desktopCssUrl, "utf8")
+  ]);
+
+  assert.match(source, /class="settings-debrid-auth-grid"/);
+  assert.match(source, /class="settings-debrid-auth-qr-frame"/);
+  assert.match(source, /class="settings-debrid-auth-details"/);
+  assert.match(
+    source,
+    /dialogClassName: isConnected\s*\?\s*"settings-debrid-auth-dialog is-connected"\s*:\s*"settings-debrid-auth-dialog"/
+  );
+  assert.match(source, /id: "cancel", label: t\("common\.cancel"[\s\S]*?id: "disconnect"/);
+  assert.match(
+    desktopCss,
+    /\.settings-dialog\.settings-debrid-auth-dialog\s*\{[\s\S]*?text-align:\s*left;/
+  );
+  assert.match(
+    desktopCss,
+    /\.settings-debrid-auth-dialog \.settings-debrid-auth-grid\s*\{[\s\S]*?grid-template-columns:\s*180px minmax\(0, 1fr\);/
+  );
+  assert.match(
+    desktopCss,
+    /\.settings-debrid-auth-dialog \.settings-dialog-list\s*\{[\s\S]*?gap:\s*10px;/
+  );
+  assert.match(
+    desktopCss,
+    /data-dialog-option-id="disconnect"[\s\S]*?background:\s*rgba\(255, 138, 128, 0\.1\)/
+  );
+});
+
 test("Connected Services retains credential-gated Cloud Library and resolver toggles", async () => {
   const source = await settingsScreenSource();
 

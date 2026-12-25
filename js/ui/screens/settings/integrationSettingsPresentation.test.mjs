@@ -80,6 +80,7 @@ test("Metadata controls keep their connection, usage and other groups without mu
         "key",
         "modernHome",
         "continueWatching",
+        "searchSuggestions",
         "language",
         "artwork",
         "basic",
