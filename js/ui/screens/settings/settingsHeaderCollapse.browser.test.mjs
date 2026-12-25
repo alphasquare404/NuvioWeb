@@ -4,6 +4,7 @@ import test from "node:test";
 
 const settingsScreenUrl = new URL("./settingsScreen.js", import.meta.url);
 const desktopCssUrl = new URL("../../../../css/desktop.css", import.meta.url);
+const browserSettingsCssUrl = new URL("../../../../css/browser-settings.css", import.meta.url);
 
 test("the page heading collapses from a scroll listener that belongs to the mount", async () => {
   const source = await readFile(settingsScreenUrl, "utf8");
@@ -15,6 +16,16 @@ test("the page heading collapses from a scroll listener that belongs to the moun
   assert.match(source, /addEventListener\?\.\("scroll", onScroll,\s*\{\s*capture: true/);
   // Nothing survives the mount it was bound in.
   assert.match(source, /cleanup\(\)\s*\{[\s\S]{0,120}this\.unbindHeaderCollapse\(\)/);
+});
+
+test("the narrow settings bar leaves air between its line and the first card", async () => {
+  const css = await readFile(browserSettingsCssUrl, "utf8");
+  const rule = css.match(
+    /html\[data-layout="mobile"\]\.desktop-browser\s+:is\(#settings, #settingsSection\)\s+\.browser-settings\[data-settings-nav-mode\]\s+:is\(\.settings-nav-index-header, \.settings-content-header\) \{[\s\S]*?\n\}/
+  );
+  assert.ok(rule, "the narrow header divider rule should be present");
+  assert.match(rule[0], /margin-bottom: 12px;/);
+  assert.match(rule[0], /border-bottom: 1px solid var\(--settings-list-divider\);/);
 });
 
 test("the heading keeps its place in every placement", async () => {

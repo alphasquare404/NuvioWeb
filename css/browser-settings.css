@@ -56,6 +56,10 @@ html[data-layout="mobile"].desktop-browser
   .browser-settings[data-settings-nav-mode]
   :is(.settings-nav-index-header, .settings-content-header) {
   margin-inline: calc(50% - 50vw);
+  /* Browser settings render the content body as a block, so its row gap does
+     not separate the section bar from the card. Keep the same 12px breathing
+     room the index header leaves above the first card. */
+  margin-bottom: 12px;
   border-bottom: 1px solid var(--settings-list-divider);
 }
 
