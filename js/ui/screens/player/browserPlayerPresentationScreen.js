@@ -420,9 +420,8 @@ export const BrowserPlayerPresentationScreen = {
       `<button type="button" class="nv-choice player-control-btn" data-action="${action}">${icon ? playerDesignIcon(icon) : ""}<span class="nv-copy">${playerText(label)}</span>${value ? `<span class="nv-value">${playerText(value)}</span>` : ""}</button>`;
     if (this.partyPanelVisible) {
       panel.innerHTML =
-        playerPanelHead(t("party_title", "Watch party"), "backFromMore") +
-        `<div class="nv-panel-body player-party-panel">${this.partyPanelMarkup?.() || ""}</div>` +
-        `<button type="button" class="nv-choice nv-subtle-action player-control-btn" data-action="partyPanelBack">${playerDesignIcon("chevron-left")} ${playerText(t("common.back", "Back"))}</button>`;
+        playerPanelHead(t("party_title", "Watch party"), "backFromMore", "partyPanelBack") +
+        `<div class="nv-panel-body player-party-panel">${this.partyPanelMarkup?.() || ""}</div>`;
       this.renderPartyQr?.(panel);
       return;
     }
@@ -452,16 +451,19 @@ export const BrowserPlayerPresentationScreen = {
             .join("")
         : `<div class="nv-panel-body nv-muted">${playerText(message)}</div>`;
       panel.innerHTML =
-        playerPanelHead(t("player_chapters", "Chapters"), "backFromMore") +
-        `<div class="nv-panel-body nv-chapter-list">${chapterRows}</div>` +
-        `<button type="button" class="nv-choice nv-subtle-action player-control-btn" data-action="moreChaptersBack">${playerDesignIcon("chevron-left")} ${playerText(t("common.back", "Back"))}</button>`;
+        playerPanelHead(t("player_chapters", "Chapters"), "backFromMore", "moreChaptersBack") +
+        `<div class="nv-panel-body nv-chapter-list">${chapterRows}</div>`;
       return;
     }
     if (this.playbackInfoVisible) {
       const rows = this.getProposalPlaybackInfoRows();
       panel.innerHTML =
-        playerPanelHead(t("player_playback_information", "Playback information"), "backFromMore") +
-        `<div class="nv-panel-body nv-playback-info">${rows.map(([label, value]) => `<div class="nv-mini-row"><span>${playerText(label)}</span><span class="nv-value">${playerText(value || "—")}</span></div>`).join("")}<button type="button" class="nv-choice nv-subtle-action player-control-btn" data-action="moreInfoBack">${playerDesignIcon("chevron-left")} ${playerText(t("common.back", "Back"))}</button></div>`;
+        playerPanelHead(
+          t("player_playback_information", "Playback information"),
+          "backFromMore",
+          "moreInfoBack"
+        ) +
+        `<div class="nv-panel-body nv-playback-info">${rows.map(([label, value]) => `<div class="nv-mini-row"><span>${playerText(label)}</span><span class="nv-value">${playerText(value || "—")}</span></div>`).join("")}</div>`;
       return;
     }
     const aspect =
@@ -490,7 +492,7 @@ export const BrowserPlayerPresentationScreen = {
     const entries = this.getAudioEntries();
     const row = (entry, index) => {
       const disabled = entry.supported === false;
-      return `<button type="button" class="nv-sub-row player-dialog-item${entry.selected ? " is-selected" : ""}${disabled ? " is-disabled" : ""}" data-audio-column="tracks" data-audio-index="${index}" aria-pressed="${entry.selected ? "true" : "false"}"${disabled ? " disabled" : ""}><span class="nv-sub-row-copy"><span class="nv-sub-row-title">${playerText(entry.label)}</span>${entry.secondary ? `<span class="nv-sub-row-meta">${playerText(entry.secondary)}</span>` : ""}${disabled ? `<span class="nv-sub-row-meta">${playerText(t("player.audio.unsupportedCodec", "Codec not supported by this device"))}</span>` : ""}</span><span class="nv-sub-row-state">${entry.selected ? playerDesignIcon("check") : ""}</span></button>`;
+      return `<button type="button" class="nv-sub-row${entry.selected ? " is-selected" : ""}${disabled ? " is-disabled" : ""}" data-audio-column="tracks" data-audio-index="${index}" aria-pressed="${entry.selected ? "true" : "false"}"${disabled ? " disabled" : ""}><span class="nv-sub-row-copy"><span class="nv-sub-row-title">${playerText(entry.label)}</span>${entry.secondary ? `<span class="nv-sub-row-meta">${playerText(entry.secondary)}</span>` : ""}${disabled ? `<span class="nv-sub-row-meta">${playerText(t("player.audio.unsupportedCodec", "Codec not supported by this device"))}</span>` : ""}</span><span class="nv-sub-row-state">${entry.selected ? playerDesignIcon("check") : ""}</span></button>`;
     };
     const boostValue = `${Math.round(Number(this.audioAmplificationDb || 0))} dB`;
     dialog.innerHTML =
@@ -606,7 +608,8 @@ export const BrowserPlayerPresentationScreen = {
       dialog.innerHTML =
         playerPanelHead(
           I18n.t("subtitle_manual_sync_title", {}, { fallback: "Sync subtitle to a line" }),
-          "subtitleDialog"
+          "subtitleDialog",
+          "manualSyncCancel"
         ) +
         `<div class="nv-panel-body nv-subtitle-sync"><div class="nv-group">${playerText(capturedLabel)} · ${playerText(t("subtitle_manual_sync_hint", "Pick the line you just heard."))}</div>${state.cues
           .map((cue, index) =>
@@ -617,9 +620,7 @@ export const BrowserPlayerPresentationScreen = {
               classes: "player-dialog-item player-control-btn"
             })
           )
-          .join(
-            ""
-          )}<button type="button" class="nv-choice nv-subtle-action player-control-btn" data-action="manualSyncCancel">${playerDesignIcon("chevron-left")} ${playerText(t("player_subtitle_back", "Back to subtitles"))}</button></div>`;
+          .join("")}</div>`;
       return true;
     }
     const body = dialog.querySelector(".nv-panel-body"),

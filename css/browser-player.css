@@ -6,6 +6,7 @@
   --nv-base: #07090c;
   --nv-panel: #101419;
   --nv-line: #2b313a;
+  --nv-panel-edge: rgba(255, 255, 255, 0.18);
   font:
     400 14px/1.45 system-ui,
     sans-serif;
@@ -339,7 +340,7 @@
   z-index: 4;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--nv-line);
+  border-left: 1px solid var(--nv-panel-edge);
 }
 .desktop-browser #player #playerUiRoot.player-presentation .nv-panel-head {
   display: flex;
@@ -653,7 +654,7 @@
   bottom: 0;
   min-height: 345px;
   border-left: 0;
-  border-top: 1px solid var(--nv-line);
+  border-top: 1px solid var(--nv-panel-edge);
   border-radius: 16px 16px 0 0;
 }
 .desktop-browser #player #playerUiRoot.player-presentation .nv-error {
@@ -775,7 +776,7 @@
     width: 100%;
     min-height: 345px;
     border-left: 0;
-    border-top: 1px solid var(--nv-line);
+    border-top: 1px solid var(--nv-panel-edge);
     border-radius: 16px 16px 0 0;
   }
   .desktop-browser #player #playerUiRoot.player-presentation .nv-error-copy h3 {
@@ -1023,15 +1024,14 @@
   max-height: none;
   min-height: 0;
   padding: 0;
-  background: linear-gradient(145deg, #292d39 0%, #191e2c 48%, #0e131c 100%);
+  /* Same neutral glass and soft edge as the navigation bar. The panel keeps
+     more paint and blur because it carries dense controls over the video. */
+  background: #121214;
   /* autoprefixer: ignore next */
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   border-radius: 22px 0 0 22px;
-  box-shadow:
-    inset 1px 0 rgba(218, 230, 255, 0.34),
-    inset 0 1px rgba(218, 230, 255, 0.17),
-    -12px 0 32px rgba(0, 0, 0, 0.43);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.26);
   transform: none;
   transition: none;
   animation: none;
@@ -1039,20 +1039,15 @@
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .desktop-browser #player #playerUiRoot.player-presentation .nv-panel {
-    background: linear-gradient(
-      145deg,
-      rgba(68, 76, 93, 0.58) 0%,
-      rgba(25, 30, 44, 0.61) 48%,
-      rgba(14, 19, 28, 0.78) 100%
-    );
+    background: rgba(18, 18, 20, 0.58);
     /* autoprefixer: ignore next */
-    -webkit-backdrop-filter: blur(28px) saturate(125%);
-    backdrop-filter: blur(28px) saturate(125%);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    backdrop-filter: blur(18px) saturate(150%);
   }
 }
 @media (prefers-reduced-transparency: reduce) {
   .desktop-browser #player #playerUiRoot.player-presentation .nv-panel {
-    background: linear-gradient(145deg, #292d39 0%, #191e2c 48%, #0e131c 100%);
+    background: #121214;
     /* autoprefixer: ignore next */
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -1296,7 +1291,7 @@
 @container nv-preview (max-width:560px) {
   .desktop-browser #player #playerUiRoot.player-presentation .nv-panel {
     border-left: 0;
-    border-top: 1px solid var(--nv-line);
+    border-top: 1px solid var(--nv-panel-edge);
     border-radius: 16px 16px 0 0;
     min-height: 345px;
   }
@@ -1313,7 +1308,7 @@
   width: 100%;
   min-height: 345px;
   border-left: 0;
-  border-top: 1px solid var(--nv-line);
+  border-top: 1px solid var(--nv-panel-edge);
   border-radius: 16px 16px 0 0;
 }
 .desktop-browser #player #playerUiRoot.player-presentation.nv-portrait .nv-panel[data-rich="true"] {
@@ -1342,7 +1337,7 @@
 /* Reset legacy dialog borders and fixed rail heights before applying the proposal. */
 .desktop-browser #player #playerUiRoot.player-presentation .nv-panel {
   border: 0;
-  border-left: 1px solid var(--nv-line);
+  border-left: 1px solid var(--nv-panel-edge);
 }
 .desktop-browser #player #playerUiRoot.player-presentation .nv-panel-body {
   height: auto;
@@ -1356,12 +1351,12 @@
 }
 .desktop-browser #player #playerUiRoot.player-presentation.nv-portrait .nv-panel {
   border-left: 0;
-  border-top: 1px solid var(--nv-line);
+  border-top: 1px solid var(--nv-panel-edge);
 }
 @container nv-preview (max-width:560px) {
   .desktop-browser #player #playerUiRoot.player-presentation .nv-panel {
     border-left: 0;
-    border-top: 1px solid var(--nv-line);
+    border-top: 1px solid var(--nv-panel-edge);
   }
 }
 
@@ -2676,4 +2671,18 @@
 }
 .desktop-browser #player #playerUiRoot.player-presentation .player-sources-group-label {
   white-space: nowrap;
+}
+
+/* Watch party primary actions stay neutral at rest and take the player's theme
+   color on hover. The shared .player-control-btn:hover rule otherwise flashes
+   a neutral fill over the theme-colored resting button. */
+.desktop-browser #player #playerUiRoot.player-presentation .player-party-btn.is-primary {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+}
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser #player #playerUiRoot.player-presentation .player-party-btn.is-primary:hover {
+    border-color: transparent;
+    background: var(--player-secondary, var(--secondary-color));
+  }
 }
