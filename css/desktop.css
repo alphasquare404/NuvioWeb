@@ -25790,3 +25790,444 @@ html[data-nav-style="rail"][data-nav-placement="sidebar"]
     text-align: center;
   }
 }
+
+/* Back controls share one interaction language. Circular glass controls
+   strengthen their glass and lift slightly; bare heading chevrons stay plain
+   and reveal a soft halo on hover or keyboard focus. */
+.desktop-browser
+  :is(
+    .settings-section-back,
+    .profile-desktop-back-button,
+    .profile-pin-desktop-back,
+    .desktop-collection-editor-back,
+    .desktop-qr-back-button,
+    .debug-console-back,
+    .party-screen-back
+  ),
+html:not([data-layout="mobile"])
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ),
+.desktop-browser
+  :is(
+    .detail-heading-back,
+    .stream-page-heading-back,
+    .collection-editor-mobile-back,
+    .folder-detail-mobile-back,
+    .debug-console-mobile-back,
+    .player-desktop-back-button,
+    .startup-loading-back
+  ),
+html[data-layout="mobile"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ) {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease,
+    transform 140ms ease !important;
+}
+
+.desktop-browser
+  :is(
+    .detail-heading-back,
+    .stream-page-heading-back,
+    .collection-editor-mobile-back,
+    .folder-detail-mobile-back,
+    .debug-console-mobile-back,
+    .player-desktop-back-button,
+    .startup-loading-back
+  ),
+html[data-layout="mobile"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ) {
+  isolation: isolate;
+}
+
+:is(
+    .desktop-browser .detail-heading-back,
+    .desktop-browser .stream-page-heading-back,
+    .desktop-browser .collection-editor-mobile-back,
+    .desktop-browser .folder-detail-mobile-back,
+    .desktop-browser .debug-console-mobile-back,
+    .desktop-browser .player-desktop-back-button,
+    .desktop-browser .startup-loading-back,
+    html[data-layout="mobile"] .desktop-browser .detail-desktop-back-button,
+    html[data-layout="mobile"] .desktop-browser .discover-desktop-back-button,
+    html[data-layout="mobile"] .desktop-browser .catalog-seeall-browser-back
+  )::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: -1;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 0 0 0 rgb(var(--secondary-color-rgb) / 0);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition:
+    opacity 140ms ease,
+    box-shadow 140ms ease;
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser
+    :is(
+      .settings-section-back,
+      .profile-desktop-back-button,
+      .profile-pin-desktop-back,
+      .desktop-collection-editor-back,
+      .desktop-qr-back-button,
+      .debug-console-back,
+      .party-screen-back
+    ):hover,
+  html:not([data-layout="mobile"])
+    .desktop-browser
+    :is(
+      .detail-desktop-back-button,
+      .stream-desktop-back-button,
+      .folder-detail-desktop-back,
+      .discover-desktop-back-button,
+      .catalog-seeall-browser-back
+    ):hover {
+    background-color: rgba(18, 18, 20, 0.72) !important;
+    border-color: rgba(255, 255, 255, 0.34) !important;
+    transform: scale(1.04) !important;
+  }
+
+  .desktop-browser
+    :is(
+      .detail-heading-back,
+      .stream-page-heading-back,
+      .collection-editor-mobile-back,
+      .folder-detail-mobile-back,
+      .debug-console-mobile-back,
+      .player-desktop-back-button,
+      .startup-loading-back
+    ):hover,
+  html[data-layout="mobile"]
+    .desktop-browser
+    :is(
+      .detail-desktop-back-button,
+      .discover-desktop-back-button,
+      .catalog-seeall-browser-back
+    ):hover {
+    background-color: transparent !important;
+    border-color: transparent !important;
+  }
+
+  .desktop-browser
+    :is(
+      .detail-heading-back,
+      .stream-page-heading-back,
+      .collection-editor-mobile-back,
+      .folder-detail-mobile-back,
+      .debug-console-mobile-back,
+      .player-desktop-back-button,
+      .startup-loading-back
+    ):hover::before,
+  html[data-layout="mobile"]
+    .desktop-browser
+    :is(
+      .detail-desktop-back-button,
+      .discover-desktop-back-button,
+      .catalog-seeall-browser-back
+    ):hover::before {
+    opacity: 1 !important;
+  }
+
+  .desktop-browser
+    :is(
+      .settings-section-back,
+      .profile-desktop-back-button,
+      .profile-pin-desktop-back,
+      .desktop-collection-editor-back,
+      .desktop-qr-back-button,
+      .debug-console-back,
+      .party-screen-back
+    ):hover
+    :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img),
+  html:not([data-layout="mobile"])
+    .desktop-browser
+    :is(
+      .detail-desktop-back-button,
+      .stream-desktop-back-button,
+      .folder-detail-desktop-back,
+      .discover-desktop-back-button,
+      .catalog-seeall-browser-back
+    ):hover
+    :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img),
+  .desktop-browser
+    :is(
+      .detail-heading-back,
+      .stream-page-heading-back,
+      .collection-editor-mobile-back,
+      .folder-detail-mobile-back,
+      .debug-console-mobile-back,
+      .player-desktop-back-button,
+      .startup-loading-back
+    ):hover
+    :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img),
+  html[data-layout="mobile"]
+    .desktop-browser
+    :is(
+      .detail-desktop-back-button,
+      .discover-desktop-back-button,
+      .catalog-seeall-browser-back
+    ):hover
+    :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img) {
+    opacity: 1 !important;
+  }
+}
+
+.desktop-browser
+  :is(
+    .settings-section-back,
+    .profile-desktop-back-button,
+    .profile-pin-desktop-back,
+    .desktop-collection-editor-back,
+    .desktop-qr-back-button,
+    .debug-console-back,
+    .party-screen-back
+  ):focus-visible,
+html:not([data-layout="mobile"])
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):focus-visible {
+  background-color: rgba(18, 18, 20, 0.72) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  transform: scale(1.04) !important;
+}
+
+.desktop-browser
+  :is(
+    .detail-heading-back,
+    .stream-page-heading-back,
+    .collection-editor-mobile-back,
+    .folder-detail-mobile-back,
+    .debug-console-mobile-back,
+    .player-desktop-back-button,
+    .startup-loading-back
+  ):focus-visible,
+html[data-layout="mobile"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):focus-visible {
+  background-color: transparent !important;
+  border-color: transparent !important;
+  outline: none !important;
+}
+
+.desktop-browser
+  :is(
+    .detail-heading-back,
+    .stream-page-heading-back,
+    .collection-editor-mobile-back,
+    .folder-detail-mobile-back,
+    .debug-console-mobile-back,
+    .player-desktop-back-button,
+    .startup-loading-back
+  ):focus-visible::before,
+html[data-layout="mobile"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):focus-visible::before {
+  box-shadow: 0 0 0 2px rgb(var(--secondary-color-rgb) / 0.9) !important;
+  opacity: 1 !important;
+}
+
+.desktop-browser
+  :is(
+    .settings-section-back,
+    .profile-desktop-back-button,
+    .profile-pin-desktop-back,
+    .desktop-collection-editor-back,
+    .desktop-qr-back-button,
+    .debug-console-back,
+    .party-screen-back
+  ):focus-visible,
+html:not([data-layout="mobile"])
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):focus-visible {
+  outline: 2px solid rgb(var(--secondary-color-rgb) / 0.9) !important;
+  outline-offset: 2px !important;
+}
+
+.desktop-browser
+  :is(
+    .settings-section-back,
+    .profile-desktop-back-button,
+    .profile-pin-desktop-back,
+    .desktop-collection-editor-back,
+    .desktop-qr-back-button,
+    .debug-console-back,
+    .party-screen-back
+  ):focus-visible
+  :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img),
+html:not([data-layout="mobile"])
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):focus-visible
+  :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img),
+.desktop-browser
+  :is(
+    .detail-heading-back,
+    .stream-page-heading-back,
+    .collection-editor-mobile-back,
+    .folder-detail-mobile-back,
+    .debug-console-mobile-back,
+    .player-desktop-back-button,
+    .startup-loading-back
+  ):focus-visible
+  :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img),
+html[data-layout="mobile"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):focus-visible
+  :is(.round-back-icon, .player-desktop-back-icon, .material-icons, img) {
+  opacity: 1 !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-nav-style="rail"][data-nav-placement="sidebar"]
+    .desktop-browser
+    :is(
+      .detail-desktop-back-button,
+      .stream-desktop-back-button,
+      .folder-detail-desktop-back,
+      .folder-detail-mobile-back,
+      .discover-desktop-back-button,
+      .catalog-seeall-browser-back,
+      .desktop-collection-editor-back
+    ):hover {
+    background-color: rgba(18, 18, 20, 0.9) !important;
+    border-color: rgba(255, 255, 255, 0.32) !important;
+    transform: scale(1.04) !important;
+  }
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .folder-detail-mobile-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back,
+    .desktop-collection-editor-back
+  ):focus-visible {
+  background-color: rgba(18, 18, 20, 0.9) !important;
+  border-color: rgba(255, 255, 255, 0.32) !important;
+  transform: scale(1.04) !important;
+  outline: 2px solid rgb(var(--secondary-color-rgb) / 0.9) !important;
+  outline-offset: 2px !important;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .folder-detail-mobile-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back,
+    .desktop-collection-editor-back
+  ):is(:hover, :focus-visible)::before {
+  opacity: 0 !important;
+}
+
+.desktop-browser
+  :is(
+    .settings-section-back,
+    .profile-desktop-back-button,
+    .profile-pin-desktop-back,
+    .desktop-collection-editor-back,
+    .desktop-qr-back-button,
+    .debug-console-back,
+    .party-screen-back,
+    .detail-heading-back,
+    .stream-page-heading-back,
+    .collection-editor-mobile-back,
+    .folder-detail-mobile-back,
+    .debug-console-mobile-back,
+    .player-desktop-back-button,
+    .startup-loading-back
+  ):active,
+html:not([data-layout="mobile"])
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):active,
+html[data-layout="mobile"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back
+  ):active {
+  transform: scale(0.96) !important;
+}
+
+html[data-nav-style="rail"][data-nav-placement="sidebar"]
+  .desktop-browser
+  :is(
+    .detail-desktop-back-button,
+    .stream-desktop-back-button,
+    .folder-detail-desktop-back,
+    .folder-detail-mobile-back,
+    .discover-desktop-back-button,
+    .catalog-seeall-browser-back,
+    .desktop-collection-editor-back
+  ):active {
+  transform: scale(0.96) !important;
+}
