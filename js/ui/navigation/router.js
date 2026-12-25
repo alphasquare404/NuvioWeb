@@ -1307,7 +1307,7 @@ export const Router = {
     }
 
     if (bootGuard && typeof bootGuard.ready === "function") {
-      bootGuard.ready();
+      bootGuard.ready(routeName === "home" && Boolean(Screen.isInitialHomeLoading));
     }
 
     if (window?.history && typeof window.history.pushState === "function") {

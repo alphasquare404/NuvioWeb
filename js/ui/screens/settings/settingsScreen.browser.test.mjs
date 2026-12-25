@@ -829,3 +829,14 @@ test("the Sidebar navigation choice is withheld from phones and offered to table
   );
   assert.doesNotMatch(source, /option\.id !== "sidepanel" \|\| selectedNavStyle === "sidepanel"/);
 });
+test("Advanced offers the Startup Splash toggle", async () => {
+  const source = await settingsScreenSource();
+  assert.match(
+    source,
+    /this\.actionMap\.set\("advanced:startupSplash", \(\) => \{\s*ProfileManager\.setStartupSplashEnabled\(!ProfileManager\.isStartupSplashEnabled\(\)\);/
+  );
+  assert.match(
+    source,
+    /focusKey: "advanced:startupSplash",[\s\S]*?title: t\("appearance_startup_splash", \{\}, "Startup Splash"\),[\s\S]*?checked: ProfileManager\.isStartupSplashEnabled\(\)/
+  );
+});

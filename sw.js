@@ -17,6 +17,8 @@ const APP_SHELL = [
   "./manifest.webmanifest",
   "./assets/brand/nuvio-favicon.png",
   "./assets/brand/app_logo_wordmark.png",
+  "./assets/brand/ic_splash_logo.webp",
+  "./assets/brand/splash.webp",
   "./assets/brand/pwa-apple-touch-icon-180.png",
   "./assets/brand/pwa-icon-192.png",
   "./assets/brand/pwa-icon-512.png",

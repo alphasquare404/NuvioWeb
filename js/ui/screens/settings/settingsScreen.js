@@ -4395,6 +4395,9 @@ export const SettingsScreen = {
         fastHorizontalNavigationEnabled: !isFastHorizontalNavigationEnabled()
       });
     });
+    this.actionMap.set("advanced:startupSplash", () => {
+      ProfileManager.setStartupSplashEnabled(!ProfileManager.isStartupSplashEnabled());
+    });
     const isEssential = model.experience?.mode === "ESSENTIAL";
     this.actionMap.set("advanced:switchExperience", () => {
       const targetMode = isEssential ? "ADVANCED" : "ESSENTIAL";
@@ -4495,6 +4498,23 @@ export const SettingsScreen = {
         </div>
       </div>`
       }
+      <div class="settings-group-heading">
+        <div class="settings-group-title">${escapeHtml(t("advanced_section_startup", {}, "Startup"))}</div>
+      </div>
+      <div class="settings-group-card">
+        <div class="settings-stack">
+          ${this.renderToggleRow({
+            focusKey: "advanced:startupSplash",
+            title: t("appearance_startup_splash", {}, "Startup Splash"),
+            subtitle: t(
+              "appearance_startup_splash_subtitle",
+              {},
+              "Show the Nuvio launch animation while the app starts"
+            ),
+            checked: ProfileManager.isStartupSplashEnabled()
+          })}
+        </div>
+      </div>
       <div class="settings-group-heading">
         <div class="settings-group-title">${escapeHtml(t("advanced_section_cache", {}, "Cache"))}</div>
       </div>

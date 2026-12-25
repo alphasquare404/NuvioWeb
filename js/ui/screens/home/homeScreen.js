@@ -10709,6 +10709,13 @@ export const HomeScreen = {
     });
   },
 
+  releaseStartupSplashIfReady() {
+    const bootGuard = globalThis.NuvioBootGuard;
+    if (!this.isInitialHomeLoading && bootGuard?.isSplashVisible?.() && !bootGuard.isActive?.()) {
+      bootGuard.ready();
+    }
+  },
+
   render() {
     const container = this.container;
     if (
@@ -10725,7 +10732,9 @@ export const HomeScreen = {
     this.teardownContinueWatchingProgressiveRendering();
     this.invalidateNavigationModel();
     if (Platform.isBrowser() && this.browserOfflineHome) {
+      this.isInitialHomeLoading = false;
       this.renderBrowserOfflineHome();
+      this.releaseStartupSplashIfReady();
       return;
     }
     const backFocusState = this.isRestoringFocusFromBack
@@ -11065,6 +11074,9 @@ export const HomeScreen = {
     // been sized yet, which silently lands it back at 0. Still synchronous, so
     // the carried position is in place for the first paint.
     restoreTrackScroll(this.container, reusableRenderState);
+    // The boot splash is held until this commit has drawn Home's cards, so the
+    // first Home the splash uncovers is the one the user can use.
+    this.releaseStartupSplashIfReady();
 
     if (useDesktopNavigation) {
       bindDesktopNavigationEvents(this.container);

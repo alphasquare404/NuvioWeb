@@ -7,6 +7,35 @@
   var active = true;
   var lastStage = "Loading startup files";
 
+  // The application shell is empty while authentication and profile locks
+  // load, so the splash exists before the app bundle gets a chance to paint.
+  var splash = document.body && document.createElement("div");
+  if (splash) {
+    splash.id = "nuvio-startup-splash";
+    splash.setAttribute("aria-hidden", "true");
+    splash.innerHTML =
+      '<img src="assets/brand/app_logo_wordmark.png" data-theme-brand-wordmark alt="">';
+    document.body.appendChild(splash);
+  }
+
+  // Android holds the icon for 350ms, then plays the 60 fps launch reveal.
+  // The WebP has no completion event, so the duration is a timer after load.
+  var LAUNCH_HOLD_MS = 350;
+  var LAUNCH_DURATION_MS = 1350;
+  var LAUNCH_LOAD_TIMEOUT_MS = 3000;
+  // The upstream Android TV gate has a five-second ceiling for Home's first
+  // cards. Letting a slow network hold the splash forever would strand it over
+  // the skeleton Home the app already knows how to show.
+  var HOME_WAIT_FALLBACK_MS = 5000;
+  // This branch has no App Icon selector, so the original Nuvio artwork is the
+  // only launch intro. The other upstream theme variants are not shipped here.
+  var LAUNCH_ICON = "assets/brand/ic_splash_logo.webp";
+  var LAUNCH_ANIMATION = "assets/brand/splash.webp";
+  var launchIntro = null;
+  var launchMode = "animate";
+  var pendingSplashHide = false;
+  var homeWaitTimer = null;
+
   function text(value) {
     return value === undefined || value === null || value === "" ? "Unavailable" : String(value);
   }
@@ -18,6 +47,7 @@
 
   function showError(message, details, code) {
     if (!active || !document.body) return;
+    removeSplash();
     removeOverlay();
 
     var overlay = document.createElement("div");
@@ -66,11 +96,174 @@
     return parts.join("\n");
   }
 
+  function prefersReducedMotion() {
+    try {
+      return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    } catch (_error) {
+      return false;
+    }
+  }
+
+  function readLaunchMode() {
+    try {
+      if (window.localStorage.getItem("startupSplashEnabled") === "false") {
+        return "off";
+      }
+    } catch (_error) {
+      // Storage may be unavailable before the first run; animate by default.
+    }
+    // The app is browser-only here; there is no Android launch frame to keep.
+    if (prefersReducedMotion()) {
+      return "plain";
+    }
+    return "animate";
+  }
+
+  function hideSplash() {
+    if (!splash || splash.style.opacity === "0") {
+      return;
+    }
+    if (homeWaitTimer) {
+      window.clearTimeout(homeWaitTimer);
+      homeWaitTimer = null;
+    }
+    splash.style.opacity = "0";
+    window.setTimeout(removeSplash, 400);
+  }
+
+  function removeSplash() {
+    clearLaunchIntro();
+    if (homeWaitTimer) {
+      window.clearTimeout(homeWaitTimer);
+      homeWaitTimer = null;
+    }
+    if (splash && splash.parentNode) {
+      splash.parentNode.removeChild(splash);
+    }
+    splash = null;
+  }
+
+  function blockKeysDuringLaunchIntro(event) {
+    var key = event.keyCode;
+    if (launchIntro && key !== 8 && key !== 27 && key !== 461 && key !== 10009) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }
+
+  function clearLaunchIntro() {
+    if (launchIntro) {
+      window.clearTimeout(launchIntro.timer);
+      window.removeEventListener("keydown", blockKeysDuringLaunchIntro, true);
+      launchIntro = null;
+    }
+  }
+
+  function finishLaunchIntro(intro, animated) {
+    if (launchIntro !== intro) {
+      return;
+    }
+    clearLaunchIntro();
+    splash.className = animated
+      ? "is-launch-intro is-launch-intro-done"
+      : "is-launch-intro is-launch-intro-static";
+    if (pendingSplashHide) {
+      pendingSplashHide = false;
+      hideSplash();
+    }
+  }
+
+  function armHomeWaitFallback() {
+    if (homeWaitTimer || !splash) {
+      return;
+    }
+    homeWaitTimer = window.setTimeout(function releaseSlowHome() {
+      homeWaitTimer = null;
+      if (!splash || splash.style.opacity === "0") {
+        return;
+      }
+      if (launchIntro) {
+        pendingSplashHide = true;
+      } else {
+        hideSplash();
+      }
+    }, HOME_WAIT_FALLBACK_MS);
+  }
+
+  function startLaunchIntro() {
+    if (!splash || !splash.querySelector) {
+      return;
+    }
+    launchMode = readLaunchMode();
+    if (launchMode === "plain") {
+      return;
+    }
+    splash.className = "is-launch-intro is-launch-intro-" + launchMode;
+    splash.insertAdjacentHTML(
+      "beforeend",
+      '<img class="nuvio-launch-icon" src="' + LAUNCH_ICON + '" alt="">'
+    );
+    if (launchMode !== "animate" || !window.Image) {
+      return;
+    }
+
+    var intro = { timer: null };
+    launchIntro = intro;
+    var image = new window.Image();
+    image.className = "nuvio-launch-animation";
+    image.alt = "";
+    image.onerror = function failLaunchIntro() {
+      finishLaunchIntro(intro, false);
+    };
+    image.onload = function playLaunchIntro() {
+      if (launchIntro !== intro) {
+        return;
+      }
+      window.clearTimeout(intro.timer);
+      splash.className = "is-launch-intro is-launch-intro-playing";
+      intro.timer = window.setTimeout(function completeLaunchIntro() {
+        finishLaunchIntro(intro, true);
+      }, LAUNCH_DURATION_MS);
+    };
+
+    // Match Android TV: play while the app loads so a ready Home is never
+    // covered by a completed animation and the remote is blocked for it.
+    intro.timer = window.setTimeout(function loadLaunchAnimation() {
+      intro.timer = window.setTimeout(image.onerror, LAUNCH_LOAD_TIMEOUT_MS);
+      splash.appendChild(image);
+      image.src = LAUNCH_ANIMATION;
+    }, LAUNCH_HOLD_MS);
+    window.addEventListener("keydown", blockKeysDuringLaunchIntro, true);
+  }
+
+  function ready(waitForHome) {
+    if (active) {
+      active = false;
+      removeOverlay();
+    }
+    if (!splash || splash.style.opacity === "0") {
+      return;
+    }
+    // "off" is the runtime's disabled splash: reveal the first screen without
+    // holding it for a Home gate that may still be fetching.
+    if (waitForHome && launchMode !== "off") {
+      armHomeWaitFallback();
+      return;
+    }
+    if (launchIntro) {
+      pendingSplashHide = true;
+    } else {
+      hideSplash();
+    }
+  }
+
   window.NuvioBootGuard = {
     stage: function stage(name) { if (active && name) lastStage = String(name); },
     fail: function fail(message, details, code) { showError(message, details, code); },
     scriptFailed: function scriptFailed(source) { showError("A required startup file could not be loaded.", text(source), "BOOT-ASSET"); },
-    ready: function ready() { active = false; removeOverlay(); },
+    ready: ready,
+    isSplashVisible: function isSplashVisible() { return !!splash && splash.style.opacity !== "0"; },
+    isStartupSplashEnabled: function isStartupSplashEnabled() { return launchMode !== "off"; },
     loadScript: function loadScript(source) {
       var script = document.createElement("script");
       script.async = false;
@@ -93,4 +286,6 @@
     var reason = event && event.reason;
     if (active) showError("Something went wrong while the application was starting.", reason && (reason.stack || reason.message) ? reason.stack || reason.message : reason, "BOOT-PROMISE");
   });
+
+  startLaunchIntro();
 })(window, document);
