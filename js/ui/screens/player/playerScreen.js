@@ -15447,7 +15447,11 @@ export const PlayerScreen = {
   },
 
   supportsAssSubtitlePlayback() {
-    return Environment.isBrowser() && supportsAssSubtitleRendering();
+    return (
+      PlayerSettingsStore.get().assSubtitleRenderingEnabled !== false &&
+      Environment.isBrowser() &&
+      supportsAssSubtitleRendering()
+    );
   },
 
   assSubtitleCanvas() {

@@ -7838,12 +7838,12 @@ export const SettingsScreen = {
     return (
       this.renderSectionHeader(SECTION_META.find((item) => item.id === "streams")) +
       `<div class="settings-fusion-workspace">
-        <div class="settings-fusion-live-example">${this.renderSettingsStreamPreview(model)}</div>
         <section class="settings-design-card settings-fusion-display">
           <h2>${escapeHtml(t("settings_stream_appearance_group"))}</h2>
           <p class="settings-design-hint">${escapeHtml(t("settings_fusion_display_hint"))}</p>
           <div class="settings-stack">${controls}</div>
         </section>
+        <div class="settings-fusion-live-example">${this.renderSettingsStreamPreview(model)}</div>
         <section class="settings-design-card settings-fusion-sources">${sourcesHtml}</section>
       </div>`
     );
@@ -9049,6 +9049,7 @@ export const SettingsScreen = {
           })
       })
     );
+    togglePlayerSetting("playback:assSubtitleRendering", "assSubtitleRenderingEnabled");
     this.actionMap.set("playback:renderMode", () => {
       this.openOptionDialog({
         title: t("settings.dialogs.subtitleRenderMode"),
@@ -9930,6 +9931,7 @@ export const SettingsScreen = {
           checked: Boolean(model.player.subtitleStyle?.showOnlyPreferredLanguages)
         })}
         ${this.renderActionRow({ focusKey: "playback:subtitleStartupMode", title: t("sub_startup_mode_title", {}, "Subtitle startup mode"), subtitle: t("sub_startup_mode_all_desc", {}, "Choose how addon subtitles are loaded at startup"), value: t(model.player.addonSubtitleStartupMode === "FAST_STARTUP" ? "sub_startup_mode_fast" : model.player.addonSubtitleStartupMode === "PREFERRED_ONLY" ? "sub_startup_mode_preferred" : "sub_startup_mode_all") })}
+        <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("subtitle_style_group_timing", {}, "Timing"))}</div></div>
         ${this.renderToggleRow({
           focusKey: "playback:subtitleAutoSync",
           title: t("subtitle_auto_sync_title", {}, "Subtitle AutoSync"),
@@ -9954,6 +9956,7 @@ export const SettingsScreen = {
               })
             : ""
         }
+        <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("subtitle_tab_style", {}, "Style"))}</div></div>
         ${this.renderActionRow({
           focusKey: "playback:subtitleSize",
           title: t("settings.playback.subtitleSize.title", {}, "Subtitle size"),
@@ -10033,6 +10036,17 @@ export const SettingsScreen = {
               })
             : ""
         }
+        <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("sub_advanced_section", {}, "Advanced Subtitle Rendering"))}</div></div>
+        ${this.renderToggleRow({
+          focusKey: "playback:assSubtitleRendering",
+          title: t("sub_libass", {}, "Use libass for ASS/SSA subtitles"),
+          subtitle: t(
+            "sub_libass_sub",
+            {},
+            "Experimental: advanced ASS/SSA rendering (styles, positioning, animations)"
+          ),
+          checked: model.player.assSubtitleRenderingEnabled !== false
+        })}
         ${this.renderActionRow({
           focusKey: "playback:renderMode",
           title: t("settings.playback.renderMode.title"),
@@ -10071,9 +10085,7 @@ export const SettingsScreen = {
       `;
       const generalRows = playerInformationRows + clockRows + streamFilterRows;
       const preview = this.renderSettingsStreamPreview(model, true);
-      const general = this.usesSettingsPanels()
-        ? preview + stack(generalRows + streamFilterHelp)
-        : stack(generalRows + preview + streamFilterHelp);
+      const general = stack(generalRows + streamFilterHelp) + preview;
       return (
         this.renderSectionHeader(SECTION_META.find((item) => item.id === "playback")) +
         this.renderBrowserPlaybackSections(model, {

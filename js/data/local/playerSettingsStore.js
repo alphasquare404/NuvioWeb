@@ -63,6 +63,7 @@ const DEFAULTS = {
   stillWatchingEpisodeThreshold: 3,
   osdClockEnabled: true,
   subtitleRenderMode: "native",
+  assSubtitleRenderingEnabled: true,
   subtitleStyle: {
     fontSize: 100,
     textColor: "#FFFFFF",
@@ -496,6 +497,7 @@ export function normalizePlayerSettings(settings = {}) {
     ),
     osdClockEnabled: Boolean(persistentSettings.osdClockEnabled ?? DEFAULTS.osdClockEnabled),
     subtitlesEnabled: true,
+    assSubtitleRenderingEnabled: persistentSettings.assSubtitleRenderingEnabled !== false,
     secondaryPreferredAudioLanguage: (() => {
       const normalized = String(
         persistentSettings.secondaryPreferredAudioLanguage ??

@@ -9,6 +9,57 @@ async function settingsScreenSource() {
   return readFile(settingsScreenUrl, "utf8");
 }
 
+test("Playback > Subtitles separates its groups into cards instead of one long card", async () => {
+  const source = await settingsScreenSource();
+  const start = source.indexOf("const subtitleBody =");
+  const end = source.indexOf("const p2pBody =", start);
+  assert.ok(start >= 0 && end > start);
+  const body = source.slice(start, end);
+
+  assert.equal((body.match(/class="settings-group-heading"/g) || []).length, 3);
+  const timing = body.indexOf('t("subtitle_style_group_timing"');
+  const autoSync = body.indexOf('focusKey: "playback:subtitleAutoSync"');
+  const startupMode = body.indexOf('focusKey: "playback:subtitleStartupMode"');
+  assert.ok(startupMode >= 0 && startupMode < timing && timing < autoSync);
+
+  const style = body.indexOf('t("subtitle_tab_style"');
+  const size = body.indexOf('focusKey: "playback:subtitleSize"');
+  const tolerance = body.indexOf('focusKey: "playback:subtitleAutoSyncTolerance"');
+  assert.ok(tolerance >= 0 && tolerance < style && style < size);
+
+  const advanced = body.indexOf('t("sub_advanced_section"');
+  const outlineColor = body.indexOf('focusKey: "playback:subtitleOutlineColor"');
+  const libass = body.indexOf('focusKey: "playback:assSubtitleRendering"');
+  assert.ok(outlineColor >= 0 && outlineColor < advanced && advanced < libass);
+});
+
+test("Playback General and Fusion Style put the stream card preview below the settings unless it is a wide column", async () => {
+  const [source, desktopCss] = await Promise.all([
+    settingsScreenSource(),
+    readFile(desktopCssUrl, "utf8")
+  ]);
+
+  assert.ok(source.includes("const general = stack(generalRows + streamFilterHelp) + preview;"));
+
+  const fusionStart = source.indexOf("renderBrowserFusion(model, sourcesHtml) {");
+  const fusionEnd = source.indexOf("\n  renderStreamsSection(", fusionStart);
+  assert.ok(fusionStart >= 0 && fusionEnd > fusionStart);
+  const fusion = source.slice(fusionStart, fusionEnd);
+  const display = fusion.indexOf("settings-fusion-display");
+  const preview = fusion.indexOf("settings-fusion-live-example");
+  const sources = fusion.indexOf("settings-fusion-sources");
+  assert.ok(display >= 0 && display < preview && preview < sources);
+
+  // The wide layout keeps its two-column workspace and pins the preview to the
+  // right; everywhere it is a standalone page, the DOM order above keeps it below.
+  assert.match(
+    desktopCss,
+    /\.settings-fusion-workspace \{ display:grid; grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);/
+  );
+  assert.match(desktopCss, /\.settings-fusion-display \{ grid-column:1; grid-row:1; \}/);
+  assert.match(desktopCss, /\.settings-fusion-live-example \{ grid-column:2; grid-row:1; \}/);
+});
+
 test("browser Connected Services keeps visible Device Code providers actionable", async () => {
   const source = await settingsScreenSource();
 

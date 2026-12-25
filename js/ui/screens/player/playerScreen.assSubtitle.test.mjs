@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import vm from "node:vm";
 import { readFile } from "node:fs/promises";
 
 const playerUrl = new URL("./playerScreen.js", import.meta.url);
@@ -71,6 +72,63 @@ test("PlayerScreen parses addon ASS as a document before flattening it to VTT", 
     source,
     /void renderer\.renderAt\(time, \{ width, height \}\)\.catch\(\(\) => \{\}\);/
   );
+});
+
+test("Playback > Subtitles can turn the libass renderer off", async () => {
+  const [source, settings, store] = await Promise.all([
+    readFile(playerUrl, "utf8"),
+    readFile(new URL("../settings/settingsScreen.js", import.meta.url), "utf8"),
+    readFile(new URL("../../../data/local/playerSettingsStore.js", import.meta.url), "utf8")
+  ]);
+  const subtitleBodyStart = settings.indexOf("const subtitleBody =");
+  const subtitleBodyEnd = settings.indexOf("const p2pBody =", subtitleBodyStart);
+  assert.ok(subtitleBodyStart >= 0 && subtitleBodyEnd > subtitleBodyStart);
+  const subtitleBody = settings.slice(subtitleBodyStart, subtitleBodyEnd);
+
+  assert.ok(subtitleBody.includes('focusKey: "playback:assSubtitleRendering"'));
+  assert.match(subtitleBody, /t\(\s*"sub_libass"/);
+  assert.match(subtitleBody, /t\(\s*"sub_libass_sub"/);
+  assert.ok(subtitleBody.includes("checked: model.player.assSubtitleRenderingEnabled !== false"));
+  assert.match(
+    settings,
+    /togglePlayerSetting\("playback:assSubtitleRendering", "assSubtitleRenderingEnabled"\)/
+  );
+  assert.match(store, /assSubtitleRenderingEnabled: true/);
+  assert.match(
+    store,
+    /assSubtitleRenderingEnabled: persistentSettings\.assSubtitleRenderingEnabled !== false/
+  );
+  assert.match(
+    source,
+    /supportsAssSubtitlePlayback\(\) \{\s*return \(\s*PlayerSettingsStore\.get\(\)\.assSubtitleRenderingEnabled !== false &&\s*Environment\.isBrowser\(\) &&\s*supportsAssSubtitleRendering\(\)\s*\);\s*\},/
+  );
+  assert.match(
+    source,
+    /async showPlaybackAssScript\(payload\) \{[\s\S]*?if \(!this\.supportsAssSubtitlePlayback\(\)\) return;/
+  );
+});
+
+test("turning libass off makes the player decline ASS playback", async () => {
+  const source = await readFile(playerUrl, "utf8");
+  const gate = (setting, browser = true, supported = true) => {
+    const start = source.indexOf("  supportsAssSubtitlePlayback() {");
+    const end = source.indexOf("\n  assSubtitleCanvas()", start);
+    assert.ok(start >= 0 && end > start);
+    const method = source.slice(start, end).trim().replace(/,$/, "");
+    return vm
+      .runInNewContext(`({ ${method} })`, {
+        Environment: { isBrowser: () => browser },
+        supportsAssSubtitleRendering: () => supported,
+        PlayerSettingsStore: { get: () => ({ assSubtitleRenderingEnabled: setting }) }
+      })
+      .supportsAssSubtitlePlayback();
+  };
+
+  assert.equal(gate(true), true);
+  assert.equal(gate(undefined), true);
+  assert.equal(gate(false), false);
+  assert.equal(gate(true, false, true), false);
+  assert.equal(gate(true, true, false), false);
 });
 
 test("the JASSUB runtime and its WASM/worker assets are shipped as a versioned lazy runtime", async () => {
