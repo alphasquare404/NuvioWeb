@@ -15,6 +15,7 @@ const APP_SHELL = [
   "./css/desktop.css",
   "./css/browser-settings.css",
   "./css/browser-hero.css",
+  "./css/browser-player.css",
   "./manifest.webmanifest",
   "./assets/brand/nuvio-favicon.png",
   "./assets/brand/app_logo_wordmark.png",

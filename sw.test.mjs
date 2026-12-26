@@ -15,6 +15,25 @@ test("app shell precaches the local IMDb badge and Profile logo but not addon or
   assert.doesNotMatch(source, /manifest\.json.*cache\.put|catalog.*cache\.put/i);
 });
 
+test("app shell precaches every local stylesheet the page loads", async () => {
+  const [html, source] = await Promise.all([
+    readFile(new URL("./index.html", import.meta.url), "utf8"),
+    readFile(new URL("./sw.js", import.meta.url), "utf8")
+  ]);
+  const stylesheets = [...html.matchAll(/<link\b[^>]*>/gi)]
+    .map((match) => match[0])
+    .filter((tag) => /\brel=["']stylesheet["']/i.test(tag))
+    .map((tag) => /\bhref=["']([^"']+)["']/i.exec(tag)?.[1] || "")
+    .filter(Boolean)
+    .map((href) => href.replace(/[?#].*$/, ""))
+    .filter((href) => !/^(?:[a-z]+:)?\/\//i.test(href));
+  assert.ok(stylesheets.length > 0, "index.html should link its local stylesheets");
+  for (const href of stylesheets) {
+    const entry = `./${href.replace(/^\.\//, "")}`;
+    assert.ok(source.includes(`"${entry}"`), `app shell must precache ${entry}`);
+  }
+});
+
 test("external playback push uses privacy-safe text and notification clicks focus only this worker scope", async () => {
   const source = await readFile(new URL("./sw.js", import.meta.url), "utf8");
   assert.match(source, /self\.addEventListener\("push"/);
@@ -22,7 +41,10 @@ test("external playback push uses privacy-safe text and notification clicks focu
   assert.match(source, /Playback completed\. Tap to return to NuvioWeb\./);
   assert.match(source, /data: \{ type: "external-playback-return" \}/);
   assert.match(source, /self\.addEventListener\("notificationclick"/);
-  assert.match(source, /self\.clients\.matchAll\(\{ type: "window", includeUncontrolled: true \}\)/);
+  assert.match(
+    source,
+    /self\.clients\.matchAll\(\{ type: "window", includeUncontrolled: true \}\)/
+  );
   assert.match(source, /String\(client\.url \|\| ""\)\.startsWith\(scope\)/);
   assert.match(source, /self\.clients\.openWindow\(scope\)/);
   assert.doesNotMatch(source, /webapp:\/\//);
