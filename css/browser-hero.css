@@ -422,6 +422,11 @@
     width: min(100%, 660px);
     text-align: center;
   }
+  /* The description is nested in its toggle shell, so inheriting from the
+     centered shell is not enough: the desktop card rule sets it left. */
+  .desktop-browser #detail .detail-hero-meta-section .series-detail-description {
+    text-align: center;
+  }
   .desktop-browser .home-layout-modern .home-modern-hero-meta-line {
     justify-content: center;
   }
