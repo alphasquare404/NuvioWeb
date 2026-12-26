@@ -155,6 +155,26 @@ Client remux sends media requests directly to the source. Server probing and
 optional host URL assistance are configured independently. For their privacy,
 requirements, and troubleshooting, see [playback probing](probing.md).
 
+## Offline download relay
+
+Saving a file for offline playback means reading its bytes, and a browser only
+allows that when the media host sends CORS headers. A source can therefore play
+and still fail to download. Set `OFFLINE_DOWNLOAD_RELAY_ENABLED=true` to let
+those downloads pass through your server. In Docker, recreate the containers
+afterwards. The default is `false`.
+
+- The browser always tries the media host first. The relay is used only when
+  that request is blocked or fails.
+- The whole file uses your server's bandwidth in both directions, and the
+  server receives the media URL, including any signature in it. This traffic is
+  not counted by `RELAY_MONTHLY_EGRESS_BYTES`.
+- It requires a signed-in account and is limited to three transfers per account
+  and eight in total.
+- Only public HTTPS addresses on the default port are fetched. Local network
+  and connected media-server addresses are never sent to the relay.
+- Static hosting without the Node server or `debrid-api-bridge` has no relay. A
+  custom reverse proxy must pass `/api/debrid/media/download` without buffering.
+
 ## FFmpeg server dependency
 
 Node preview looks for FFmpeg in this order: `FFMPEG_PATH`, the optional
