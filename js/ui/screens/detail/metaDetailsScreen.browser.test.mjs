@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { resolveAutomaticDownloadSource } from "./seasonOfflineDownload.js";
 
 const metaDetailsScreenUrl = new URL("./metaDetailsScreen.js", import.meta.url);
 
@@ -126,7 +127,8 @@ test("episode context menu offers Download with the same mode dialog as movie do
       enqueued.push(download);
       return { status: "queued" };
     },
-    getPreferredOfflineDownloadSubtitles: () => []
+    getPreferredOfflineDownloadSubtitles: () => [],
+    resolveAutomaticDownloadSource
   };
   const methods = new Function(...Object.keys(services), "return ({" + method + "})")(
     ...Object.values(services)

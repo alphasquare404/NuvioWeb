@@ -1,5 +1,7 @@
 import { renderAutoplaySources, bindAutoplaySources } from "./autoplaySourcesDialog.js";
+import { renderDownloadSources, bindDownloadSources } from "./downloadSourcesDialog.js";
 import { listAutoplayStreamAddons } from "./autoplayAddonSelection.js";
+import { getDownloadAutoSourcePolicy } from "../../../core/offline/downloadSourcePolicy.js";
 import { MediaConnectionsStore } from "../../../core/media/mediaConnections.js";
 import { WatchProgressStore } from "../../../data/local/watchProgressStore.js";
 import { normalizeAccentColor, accentTextColor } from "../../../core/theme/accentColor.js";
@@ -570,6 +572,32 @@ const STREAM_AUTOPLAY_STRATEGY_OPTIONS = [
   { id: "PRIORITY", labelKey: "autoplay_strategy_priority", label: "Follow priority" },
   { id: "FIRST_READY", labelKey: "autoplay_strategy_first_ready", label: "First available" }
 ];
+
+function collectSourcePriorityChoices() {
+  const addons = addonRepository.getConfiguredAddons();
+  const repositories = PluginManager.repositories;
+  const pluginNames = repositories
+    .listRepositories()
+    .filter((repo) => repo.enabled !== false)
+    .flatMap((repo) => {
+      const names = repositories
+        .listScrapers(repo.id)
+        .filter((scraper) => scraper.enabled !== false);
+      return repositories.groupStreamsByRepository && names.length ? [repo] : names;
+    });
+  const plugins = [...PluginManager.listPluginSources(), ...pluginNames]
+    .filter((source) => source?.enabled !== false)
+    .map((source) => String(source?.name || "").trim())
+    .filter(Boolean);
+  return {
+    addons: listAutoplayStreamAddons(addons),
+    plugins,
+    servers: MediaConnectionsStore.get().servers.map((server) => ({
+      id: server.id,
+      label: server.name
+    }))
+  };
+}
 
 const STREAM_AUTOPLAY_TIMEOUT_OPTIONS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30]
   .map((seconds) => ({
@@ -8964,29 +8992,7 @@ export const SettingsScreen = {
     });
     this.actionMap.set("playback:autoStreamSources", () => {
       const scope = ProfileManager.getActiveProfileId();
-      const addons = addonRepository.getConfiguredAddons();
-      const repositories = PluginManager.repositories;
-      const pluginNames = repositories
-        .listRepositories()
-        .filter((repo) => repo.enabled !== false)
-        .flatMap((repo) => {
-          const names = repositories
-            .listScrapers(repo.id)
-            .filter((scraper) => scraper.enabled !== false);
-          return repositories.groupStreamsByRepository && names.length ? [repo] : names;
-        });
-      const plugins = [...PluginManager.listPluginSources(), ...pluginNames]
-        .filter((source) => source?.enabled !== false)
-        .map((source) => String(source?.name || "").trim())
-        .filter(Boolean);
-      const sources = {
-        addons: listAutoplayStreamAddons(addons),
-        plugins,
-        servers: MediaConnectionsStore.get().servers.map((server) => ({
-          id: server.id,
-          label: server.name
-        }))
-      };
+      const sources = collectSourcePriorityChoices();
       const settings = PlayerSettingsStore.get();
       this.openOptionDialog({
         title: t("autoplay_allowed_sources", {}, "Allowed Sources"),
@@ -11601,6 +11607,41 @@ export const SettingsScreen = {
     this.actionMap.set("downloads:requestPersistent", async () => {
       await requestBrowserOfflinePersistentStorage();
     });
+    this.actionMap.set("downloads:autoSourceOrder", () => {
+      this.openOptionDialog({
+        title: t("autoplay_strategy_title", {}, "Automatic source selection order"),
+        options: STREAM_AUTOPLAY_STRATEGY_OPTIONS.map((option) => ({
+          ...option,
+          label: t(option.labelKey, {}, option.label)
+        })),
+        selectedId: getDownloadAutoSourcePolicy(PlayerSettingsStore.get()).strategy,
+        returnFocusKey: "downloads:autoSourceOrder",
+        onSelect: (option) => {
+          const policy = getDownloadAutoSourcePolicy(PlayerSettingsStore.get());
+          PlayerSettingsStore.set({
+            downloadAutoSourcePolicy: { ...policy, strategy: option.id }
+          });
+        }
+      });
+    });
+    this.actionMap.set("downloads:autoSources", () => {
+      const scope = ProfileManager.getActiveProfileId();
+      const sources = collectSourcePriorityChoices();
+      this.openOptionDialog({
+        title: t("autoplay_allowed_sources", {}, "Allowed Sources"),
+        messageHtml: renderDownloadSources(sources, PlayerSettingsStore.get(), t),
+        dialogClassName: "settings-autoplay-sources-dialog",
+        options: [{ id: "done", label: t("collections_editor_done", {}, "Done") }],
+        returnFocusKey: "downloads:autoSources",
+        onRender: (slot) =>
+          bindDownloadSources(slot, {
+            read: () => PlayerSettingsStore.get(),
+            save: (changes) => {
+              if (scope === ProfileManager.getActiveProfileId()) PlayerSettingsStore.set(changes);
+            }
+          })
+      });
+    });
     this.actionMap.set("downloads:playbackTarget", () => {
       this.openOptionDialog({
         title: "Play downloaded media with",
@@ -11660,6 +11701,32 @@ export const SettingsScreen = {
     return `
       ${this.renderSectionHeader(SECTION_META.find((item) => item.id === "downloads"))}
       ${this.downloadCleanupMessage ? `<div class="settings-text-dialog-message">${escapeHtml(this.downloadCleanupMessage)}</div>` : ""}
+      <div class="settings-group-heading"><div class="settings-group-title">Source selection</div></div>
+      <div class="settings-group-card"><div class="settings-stack">
+        ${this.renderActionRow({
+          focusKey: "downloads:autoSourceOrder",
+          title: t("autoplay_strategy_title", {}, "Automatic source selection order"),
+          subtitle: t(
+            "autoplay_strategy_help",
+            {},
+            "Follow the source order or try the first eligible result."
+          ),
+          value: labelForOptionId(
+            STREAM_AUTOPLAY_STRATEGY_OPTIONS,
+            getDownloadAutoSourcePolicy(model.player || {}).strategy,
+            "Follow priority"
+          )
+        })}
+        ${this.renderActionRow({
+          focusKey: "downloads:autoSources",
+          title: t("autoplay_allowed_sources", {}, "Allowed Sources"),
+          subtitle: t(
+            "autoplay_source_priority_hint",
+            {},
+            "Drag groups and sources to set priority. Switch groups or individual sources on or off."
+          )
+        })}
+      </div></div>
       <div class="settings-group-heading"><div class="settings-group-title">Playback</div></div>
       <div class="settings-group-card"><div class="settings-stack">
         ${this.renderActionRow({ focusKey: "downloads:playbackTarget", title: "Play downloaded media with", subtitle: "Handing a file to another app copies it; that app then keeps its own copy.", value: { ask: "Ask every time", internal: "Nuvio player", external: "Another app" }[normalizeOfflinePlaybackTarget(model.player?.offlinePlaybackTarget)], leadingIcon: "play_circle" })}

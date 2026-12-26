@@ -841,6 +841,28 @@ test("Advanced offers the Startup Splash toggle", async () => {
   );
 });
 
+test("Downloads settings expose automatic download source order and allowed sources", async () => {
+  const source = await settingsScreenSource();
+  const start = source.indexOf("renderDownloadsSection(model) {");
+  const end = source.indexOf("\n  confirmOfflineCleanup", start);
+  assert.ok(start >= 0 && end > start);
+  const block = source.slice(start, end);
+
+  assert.match(
+    source,
+    /this\.actionMap\.set\("downloads:autoSourceOrder"[\s\S]*?getDownloadAutoSourcePolicy/
+  );
+  assert.match(
+    source,
+    /this\.actionMap\.set\("downloads:autoSources"[\s\S]*?renderDownloadSources\(sources, PlayerSettingsStore\.get\(\), t\)/
+  );
+  assert.match(source, /bindDownloadSources\(slot/);
+  assert.ok(block.includes('focusKey: "downloads:autoSourceOrder"'));
+  assert.ok(block.includes('focusKey: "downloads:autoSources"'));
+  assert.match(block, /t\("autoplay_strategy_title"/);
+  assert.match(block, /t\("autoplay_allowed_sources"/);
+});
+
 test("Media servers and Seerr share the existing Servers tab instead of a pushed page", async () => {
   const [source, topics] = await Promise.all([
     settingsScreenSource(),

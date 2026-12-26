@@ -173,7 +173,8 @@ import {
   enqueueSeasonDownloadSelections,
   flattenSeasonDownloadStreams,
   getMissingSeasonEpisodes,
-  prepareAutomaticSeasonDownloads
+  prepareAutomaticSeasonDownloads,
+  resolveAutomaticDownloadSource
 } from "./seasonOfflineDownload.js";
 import {
   WATCH_PROGRESS_COMPLETED_THRESHOLD,
@@ -6023,37 +6024,43 @@ export const MetaDetailsScreen = {
         onError: showQueueError
       });
     };
-    const picker = automaticSubtitleMode
-      ? null
-      : this.createDownloadSourcePicker(dialog, movieTitle, buildContext, onChoose);
-    let result;
-    try {
-      result = await streamRepository.getStreamsFromAllAddons("movie", videoId, {
+    const loadStreams = ({ onChunk } = {}) =>
+      streamRepository.getStreamsFromAllAddons("movie", videoId, {
         itemId,
         imdbId: context.imdbId,
         tmdbId: context.tmdbId,
         tvdbId: resolveMetaTvdbId(meta, this.params),
         title: movieTitle,
-        onChunk: picker?.add
+        onChunk
       });
-    } catch (_) {}
-    if (dialog !== this.seasonDownloadDialog) return;
+    const picker = automaticSubtitleMode
+      ? null
+      : this.createDownloadSourcePicker(dialog, movieTitle, buildContext, onChoose);
     if (picker) {
+      let result;
+      try {
+        result = await loadStreams({ onChunk: picker.add });
+      } catch (_) {}
+      if (dialog !== this.seasonDownloadDialog) return;
       picker.finish(result);
       return;
     }
-    const streams = filterFilenameStreams(
-      flattenSeasonDownloadStreams(result || {}),
-      PlayerSettingsStore.get()
-    );
-    const sources = streams.map(buildContext).filter(canQueueBrowserOfflineDownload);
-
-    if (!sources.length) {
+    let selection = null;
+    try {
+      selection = await resolveAutomaticDownloadSource({
+        loadStreams,
+        buildContext,
+        canQueue: canQueueBrowserOfflineDownload,
+        settings: PlayerSettingsStore.get()
+      });
+    } catch (_) {}
+    if (dialog !== this.seasonDownloadDialog) return;
+    if (!selection) {
       showMessage(t("detail_download_no_sources", {}, "No downloadable sources available."));
       return;
     }
 
-    const source = sources[0];
+    const source = selection.context;
     if (automaticSubtitleMode !== "none") {
       try {
         const subtitles = this.createSeasonOfflineSubtitleSnapshot(
@@ -6308,28 +6315,35 @@ export const MetaDetailsScreen = {
         onError: showQueueError
       });
     };
+    const loadStreams = ({ onChunk } = {}) =>
+      this.resolveSeasonEpisodeStreams(episode, { onChunk });
     const picker = automaticSubtitleMode
       ? null
       : this.createDownloadSourcePicker(dialog, episodeLabel, buildContext, onChoose);
-    let result;
-    try {
-      result = await this.resolveSeasonEpisodeStreams(episode, { onChunk: picker?.add });
-    } catch (_) {}
-    if (dialog !== this.seasonDownloadDialog) return true;
     if (picker) {
+      let result;
+      try {
+        result = await loadStreams({ onChunk: picker.add });
+      } catch (_) {}
+      if (dialog !== this.seasonDownloadDialog) return true;
       picker.finish(result);
       return true;
     }
-    const streams = filterFilenameStreams(
-      flattenSeasonDownloadStreams(result || {}),
-      PlayerSettingsStore.get()
-    );
-    const sources = streams.map(buildContext).filter(canQueueBrowserOfflineDownload);
-    if (!sources.length) {
+    let selection = null;
+    try {
+      selection = await resolveAutomaticDownloadSource({
+        loadStreams,
+        buildContext,
+        canQueue: canQueueBrowserOfflineDownload,
+        settings: PlayerSettingsStore.get()
+      });
+    } catch (_) {}
+    if (dialog !== this.seasonDownloadDialog) return true;
+    if (!selection) {
       showMessage(t("detail_download_no_sources", {}, "No downloadable sources available."));
       return true;
     }
-    const source = sources[0];
+    const source = selection.context;
     if (automaticSubtitleMode !== "none") {
       try {
         const subtitles = this.createSeasonOfflineSubtitleSnapshot(
@@ -6737,10 +6751,17 @@ export const MetaDetailsScreen = {
       subtitle: "Automatic",
       content: () => this.createSeasonDownloadSummaryContent(flow)
     });
+    const settings = PlayerSettingsStore.get();
     const prepared = await prepareAutomaticSeasonDownloads({
       episodes: flow.candidates,
       concurrency: 3,
-      resolveStreams: (episode) => this.resolveSeasonEpisodeStreams(episode),
+      resolveSource: (episode) =>
+        resolveAutomaticDownloadSource({
+          loadStreams: ({ onChunk } = {}) => this.resolveSeasonEpisodeStreams(episode, { onChunk }),
+          buildContext: (stream) => this.createSeasonOfflineDownloadContext(episode, stream),
+          canQueue: canQueueBrowserOfflineDownload,
+          settings
+        }),
       buildContext: (episode, stream) => this.createSeasonOfflineDownloadContext(episode, stream),
       canQueue: canQueueBrowserOfflineDownload,
       isCancelled: () => flow.cancelled,

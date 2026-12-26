@@ -2,6 +2,10 @@ import {
   getAutoplaySourcePolicy,
   normalizeAutoplaySourcePriority
 } from "../../core/streams/autoplaySourcePolicy.js";
+import {
+  getDownloadAutoSourcePolicy,
+  normalizeDownloadAutoSourcePriority
+} from "../../core/offline/downloadSourcePolicy.js";
 import { normalizeMediabunnyMode } from "../../core/player/mediabunnySettings.js";
 import { resolveDeviceClass } from "../../ui/navigation/deviceLayout.js";
 import {
@@ -102,6 +106,15 @@ const DEFAULTS = {
   streamReuseLastLinkEnabled: false,
   streamReuseLastLinkCacheHours: 24,
   streamAutoPlayTimeoutSeconds: 3,
+  // Automatic downloads follow the same source-order/allowed-source model as
+  // Auto-play, but keep their own preferences.
+  downloadAutoSourcePolicy: getDownloadAutoSourcePolicy({}),
+  downloadAutoSourcePriority: [],
+  downloadAutoSourceSelectedAddons: [],
+  downloadAutoSourceSelectedPlugins: [],
+  downloadAutoSourceSelectedServers: [],
+  downloadAutoSourceAddonsDisabled: false,
+  downloadAutoSourcePluginsDisabled: false,
   // Retained for profiles that predate the Mediabunny mode setting.
   playerEngine: "native",
   mediabunnyEnabled: true,
@@ -460,6 +473,22 @@ export function normalizePlayerSettings(settings = {}) {
       persistentSettings.offlinePlaybackTarget ?? DEFAULTS.offlinePlaybackTarget
     ),
     syncOfflineProgress: persistentSettings.syncOfflineProgress === true,
+    downloadAutoSourcePolicy: getDownloadAutoSourcePolicy(persistentSettings),
+    downloadAutoSourcePriority: normalizeDownloadAutoSourcePriority(
+      persistentSettings.downloadAutoSourcePriority
+    ),
+    downloadAutoSourceSelectedAddons: normalizeStringList(
+      persistentSettings.downloadAutoSourceSelectedAddons
+    ),
+    downloadAutoSourceSelectedPlugins: normalizeStringList(
+      persistentSettings.downloadAutoSourceSelectedPlugins
+    ),
+    downloadAutoSourceSelectedServers: normalizeStringList(
+      persistentSettings.downloadAutoSourceSelectedServers
+    ),
+    downloadAutoSourceAddonsDisabled: persistentSettings.downloadAutoSourceAddonsDisabled === true,
+    downloadAutoSourcePluginsDisabled:
+      persistentSettings.downloadAutoSourcePluginsDisabled === true,
     showOnlyDirectStreams: persistentSettings.showOnlyDirectStreams === true,
     streamDisplayMode: streamDisplayMode(persistentSettings),
     streamCompatibilityFilter: "OFF",

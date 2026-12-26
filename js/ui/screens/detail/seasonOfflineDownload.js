@@ -1,3 +1,10 @@
+import { filterFilenameStreams } from "../../../core/streams/filenameStreamPolicy.js";
+import {
+  filterDownloadSourceStreams,
+  getDownloadAutoSourcePolicy,
+  orderDownloadSourceStreams
+} from "../../../core/offline/downloadSourcePolicy.js";
+
 function episodeNumber(entry = {}) {
   return Number(entry?.episode ?? entry?.episodeNumber ?? 0);
 }
@@ -56,9 +63,82 @@ export function firstEligibleSeasonDownloadStream(streams = [], buildContext, ca
   return null;
 }
 
+export function selectAutomaticDownloadSource(
+  streams = [],
+  { buildContext, canQueue, settings = {} } = {}
+) {
+  const eligible = filterDownloadSourceStreams(
+    filterFilenameStreams(Array.isArray(streams) ? streams : [], settings),
+    settings
+  );
+  const ordered =
+    getDownloadAutoSourcePolicy(settings).strategy === "PRIORITY"
+      ? orderDownloadSourceStreams(eligible, settings)
+      : eligible;
+  for (const stream of ordered) {
+    const context = buildContext(stream);
+    if (context && canQueue(context)) return { stream, context };
+  }
+  return null;
+}
+
+/**
+ * Resolves the automatic download source for one title.
+ *
+ * Priority mode waits for the complete discovery pass, then follows the
+ * configured group/source order. First-available mode resolves on the first
+ * chunk containing an eligible source, which also lets a season move on while
+ * slower providers are still answering.
+ */
+export async function resolveAutomaticDownloadSource({
+  loadStreams,
+  buildContext,
+  canQueue,
+  settings = {}
+} = {}) {
+  const find = (result) =>
+    selectAutomaticDownloadSource(flattenSeasonDownloadStreams(result), {
+      buildContext,
+      canQueue,
+      settings
+    });
+
+  if (getDownloadAutoSourcePolicy(settings).strategy !== "FIRST_READY") {
+    return find(await loadStreams({}));
+  }
+
+  let settled = false;
+  let resolveFirst;
+  const firstReady = new Promise((resolve) => {
+    resolveFirst = resolve;
+  });
+  const complete = Promise.resolve()
+    .then(() =>
+      loadStreams({
+        onChunk: (chunk) => {
+          if (settled) return;
+          let selected = null;
+          try {
+            selected = find(chunk);
+          } catch (_) {
+            selected = null;
+          }
+          if (!selected) return;
+          settled = true;
+          resolveFirst(selected);
+        }
+      })
+    )
+    .then((result) => (settled ? null : find(result)));
+  const selected = await Promise.race([complete, firstReady]);
+  settled = true;
+  return selected || null;
+}
+
 export async function prepareAutomaticSeasonDownloads({
   episodes = [],
   resolveStreams,
+  resolveSource,
   buildContext,
   canQueue,
   concurrency = 3,
@@ -76,12 +156,17 @@ export async function prepareAutomaticSeasonDownloads({
       const index = nextIndex++;
       const episode = candidates[index];
       try {
-        const streams = flattenSeasonDownloadStreams(await resolveStreams(episode));
-        const selected = firstEligibleSeasonDownloadStream(
-          streams,
-          (stream) => buildContext(episode, stream),
-          canQueue
-        );
+        let selected;
+        if (typeof resolveSource === "function") {
+          selected = await resolveSource(episode);
+        } else {
+          const streams = flattenSeasonDownloadStreams(await resolveStreams(episode));
+          selected = firstEligibleSeasonDownloadStream(
+            streams,
+            (stream) => buildContext(episode, stream),
+            canQueue
+          );
+        }
         results[index] = selected
           ? { episode, status: "selected", ...selected }
           : { episode, status: "unavailable" };
