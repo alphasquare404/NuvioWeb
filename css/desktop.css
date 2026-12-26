@@ -9706,6 +9706,66 @@ html.desktop-browser[data-nav-placement] body .desktop-navigation.is-search-open
   }
 }
 
+/* The floating bar's active pill is one element moved with FLIP by the
+   navigation component; other placements keep their per-item background. */
+.desktop-browser .desktop-navigation-indicator {
+  display: none;
+  pointer-events: none;
+}
+
+html[data-nav-placement="top"].desktop-browser
+  .desktop-navigation-has-indicator
+  .desktop-navigation-item.is-active,
+html[data-nav-placement="bottom"].desktop-browser
+  .desktop-navigation-has-indicator
+  .desktop-navigation-item.is-active {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  color: var(--text-color);
+}
+
+html[data-nav-placement="top"].desktop-browser
+  .desktop-navigation-has-indicator
+  .desktop-navigation-item.is-active
+  > .desktop-navigation-indicator,
+html[data-nav-placement="bottom"].desktop-browser
+  .desktop-navigation-has-indicator
+  .desktop-navigation-item.is-active
+  > .desktop-navigation-indicator {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: rgb(var(--secondary-color-rgb) / 0.18);
+}
+
+html[data-nav-placement="top"].desktop-browser
+  .desktop-navigation-has-indicator
+  .desktop-navigation-item.is-active
+  > :not(.desktop-navigation-indicator),
+html[data-nav-placement="bottom"].desktop-browser
+  .desktop-navigation-has-indicator
+  .desktop-navigation-item.is-active
+  > :not(.desktop-navigation-indicator) {
+  position: relative;
+  z-index: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-nav-placement="top"].desktop-browser
+    .desktop-navigation-has-indicator
+    .desktop-navigation-item.is-active:hover
+    > .desktop-navigation-indicator,
+  html[data-nav-placement="bottom"].desktop-browser
+    .desktop-navigation-has-indicator
+    .desktop-navigation-item.is-active:hover
+    > .desktop-navigation-indicator {
+    background: rgb(var(--secondary-color-rgb) / 0.2);
+  }
+}
+
 @media (max-width: 760px) {
   .desktop-browser .home-screen-shell.desktop-navigation-enabled > .home-main,
   .desktop-browser .home-screen-shell.desktop-navigation-enabled.has-collapsible-sidebar > .home-main,

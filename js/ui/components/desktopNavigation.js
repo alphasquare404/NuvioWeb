@@ -2,6 +2,12 @@ import { Router } from "../navigation/router.js";
 import { I18n } from "../../i18n/index.js";
 import { LayoutPreferences } from "../../data/local/layoutPreferences.js";
 import { isTmdbSearchAvailable, TmdbService } from "../../core/tmdb/tmdbService.js";
+import {
+  canAnimateNavigationIndicator,
+  isFloatingNavigationPlacement,
+  navigationIndicatorOffset,
+  navigationIndicatorRouteForPage
+} from "./navigationIndicatorMotion.js";
 
 const NAVIGATION_ITEMS = [
   {
@@ -175,10 +181,172 @@ const RAIL_SEARCH_MORPH_EASING = "cubic-bezier(0.2, 0.7, 0.3, 1)";
 const SEARCH_SUGGESTION_MIN_CHARS = 2;
 const SEARCH_SUGGESTION_DEBOUNCE_MS = 250;
 const SEARCH_SUGGESTION_LIMIT = 6;
+const NAVIGATION_INDICATOR_ANIMATION_MS = 240;
+const NAVIGATION_INDICATOR_ANIMATION_EASING = "cubic-bezier(0.2, 0.7, 0.3, 1)";
 let railAnchorCleanupTimer = 0;
 let activeSearch = null;
 let dismissedResults = null;
+let pendingNavigationIndicator = null;
+let navigationIndicatorElement = null;
+let navigationIndicatorAnimation = null;
+let navigationIndicatorTargetRoute = "";
 const railSearchMorphs = new WeakMap();
+
+function prefersReducedMotion() {
+  try {
+    return Boolean(
+      typeof globalThis.matchMedia === "function" &&
+      globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  } catch (_error) {
+    return false;
+  }
+}
+
+function cancelNavigationIndicatorAnimation() {
+  if (navigationIndicatorAnimation) {
+    try {
+      navigationIndicatorAnimation.cancel();
+    } catch (_error) {
+      // The animation may already be detached with its old screen.
+    }
+    navigationIndicatorAnimation = null;
+  }
+  navigationIndicatorTargetRoute = "";
+}
+
+function ensureNavigationIndicator() {
+  if (navigationIndicatorElement) return navigationIndicatorElement;
+  const indicator = globalThis.document?.createElement?.("span");
+  if (!indicator) return null;
+  indicator.className = "desktop-navigation-indicator";
+  indicator.setAttribute("aria-hidden", "true");
+  navigationIndicatorElement = indicator;
+  return indicator;
+}
+
+function isNavigationIndicatorAnimationActive() {
+  return Boolean(
+    navigationIndicatorAnimation &&
+    navigationIndicatorAnimation.playState !== "finished" &&
+    navigationIndicatorAnimation.playState !== "idle"
+  );
+}
+
+export function captureNavigationIndicator(container, targetPageRoute = "") {
+  pendingNavigationIndicator = null;
+  const targetRoute = navigationIndicatorRouteForPage(targetPageRoute);
+  if (!targetRoute || !container || typeof container.querySelector !== "function") {
+    return false;
+  }
+  const root = globalThis?.document?.documentElement;
+  const placement = root?.dataset?.navPlacement;
+  if (!isFloatingNavigationPlacement(placement)) return false;
+  const active = container
+    .querySelector(".desktop-navigation")
+    ?.querySelector(".desktop-navigation-item.is-active");
+  if (!active) return false;
+  const route = String(active.dataset?.desktopRoute || "");
+  if (!route) return false;
+  const rect = active.getBoundingClientRect?.();
+  if (!rect || !rect.width || !rect.height) return false;
+  pendingNavigationIndicator = {
+    route,
+    targetRoute,
+    placement,
+    at: Date.now(),
+    rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+  };
+  return true;
+}
+
+export function syncActiveNavigationIndicator(container) {
+  const root = globalThis?.document?.documentElement;
+  const placement = root?.dataset?.navPlacement;
+  const floating = isFloatingNavigationPlacement(placement);
+  const navs = floating ? [...(container?.querySelectorAll?.(".desktop-navigation") || [])] : [];
+  const targetNav =
+    navs.find((nav) => nav.querySelector(".desktop-navigation-item.is-active")) || null;
+  const active = targetNav?.querySelector(".desktop-navigation-item.is-active") || null;
+  const indicatorNavs =
+    globalThis.document?.querySelectorAll?.(".desktop-navigation-has-indicator") || [];
+  indicatorNavs.forEach((nav) => {
+    if (!targetNav || nav !== targetNav) nav.classList.remove("desktop-navigation-has-indicator");
+  });
+  if (!targetNav || !active) {
+    if (navigationIndicatorElement?.parentNode) {
+      navigationIndicatorElement.parentNode.removeChild(navigationIndicatorElement);
+    }
+    cancelNavigationIndicatorAnimation();
+    return;
+  }
+  const activeRect = active.getBoundingClientRect?.();
+  if (!activeRect || !activeRect.width || !activeRect.height) {
+    targetNav.classList.remove("desktop-navigation-has-indicator");
+    if (navigationIndicatorElement?.parentNode) {
+      navigationIndicatorElement.parentNode.removeChild(navigationIndicatorElement);
+    }
+    cancelNavigationIndicatorAnimation();
+    return;
+  }
+  const activeRoute = String(active.dataset?.desktopRoute || "");
+  const pendingForTarget =
+    pendingNavigationIndicator && pendingNavigationIndicator.targetRoute === activeRoute
+      ? pendingNavigationIndicator
+      : null;
+  const animationActive = isNavigationIndicatorAnimationActive();
+  const continuing =
+    !pendingForTarget && animationActive && navigationIndicatorTargetRoute === activeRoute;
+  // Switch the item's background off without letting it fade while the pill is
+  // still travelling. The indicator takes over the highlight immediately.
+  active.style.transition = "none";
+  targetNav.classList.add("desktop-navigation-has-indicator");
+  void active.offsetWidth;
+  active.style.transition = "";
+  const indicator = ensureNavigationIndicator();
+  if (!indicator) return;
+  if (indicator.parentNode !== active) active.appendChild(indicator);
+  if (continuing) return;
+  cancelNavigationIndicatorAnimation();
+  if (!pendingForTarget) return;
+  pendingNavigationIndicator = null;
+  const animate =
+    typeof indicator.animate === "function" &&
+    canAnimateNavigationIndicator({
+      previous: pendingForTarget,
+      activeRoute,
+      placement,
+      reducedMotion: prefersReducedMotion()
+    });
+  if (!animate) return;
+  const start = navigationIndicatorOffset(pendingForTarget.rect, activeRect);
+  if (!start) return;
+  const animation = indicator.animate(
+    [
+      {
+        transform: `translate3d(${start.x}px, ${start.y}px, 0)`,
+        width: `${start.width}px`,
+        height: `${start.height}px`
+      },
+      {
+        transform: "translate3d(0, 0, 0)",
+        width: `${activeRect.width}px`,
+        height: `${activeRect.height}px`
+      }
+    ],
+    {
+      duration: NAVIGATION_INDICATOR_ANIMATION_MS,
+      easing: NAVIGATION_INDICATOR_ANIMATION_EASING
+    }
+  );
+  navigationIndicatorAnimation = animation;
+  navigationIndicatorTargetRoute = activeRoute;
+  animation.onfinish = () => {
+    if (navigationIndicatorAnimation !== animation) return;
+    navigationIndicatorAnimation = null;
+    navigationIndicatorTargetRoute = "";
+  };
+}
 
 export function deferUntilNavigationSearchIdle(container, resume) {
   if (activeSearch?.container !== container || !activeSearch?.form.isConnected) return false;
@@ -775,6 +943,7 @@ export function bindDesktopNavigationEvents(container) {
   // Every screen opens with the bar at its full size, whatever the last one
   // was left at.
   setBottomNavigationCollapsed(false);
+  syncActiveNavigationIndicator(container);
   container?.querySelectorAll(".desktop-navigation").forEach((nav) => {
     nav.onmouseenter = () => {
       const root = globalThis?.document?.documentElement;

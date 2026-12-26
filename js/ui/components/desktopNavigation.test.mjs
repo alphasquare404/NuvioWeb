@@ -29,6 +29,46 @@ test("the active navigation tab uses the theme accent for every placement", asyn
   );
 });
 
+test("the active page pill can slide between floating navigation items", async () => {
+  const source = await readFile(navigationUrl, "utf8");
+  const css = await readFile(desktopCssUrl, "utf8");
+  const router = await readFile(new URL("../navigation/router.js", import.meta.url), "utf8");
+
+  assert.ok(source.includes("const NAVIGATION_INDICATOR_ANIMATION_MS = 240;"));
+  assert.ok(
+    source.includes(
+      'const NAVIGATION_INDICATOR_ANIMATION_EASING = "cubic-bezier(0.2, 0.7, 0.3, 1)";'
+    )
+  );
+  assert.ok(source.includes("export function captureNavigationIndicator(container"));
+  assert.ok(source.includes("export function syncActiveNavigationIndicator(container) {"));
+  assert.ok(source.includes("syncActiveNavigationIndicator(container);"));
+  assert.ok(source.includes("navigationIndicatorOffset(pendingForTarget.rect, activeRect)"));
+  assert.ok(source.includes("reducedMotion: prefersReducedMotion()"));
+  assert.ok(source.includes("indicator.animate("));
+  assert.ok(source.includes("navigationIndicatorTargetRoute === activeRoute"));
+  assert.ok(source.includes("if (indicator.parentNode !== active) active.appendChild(indicator);"));
+  assert.ok(source.includes('active.style.transition = "none";'));
+  assert.ok(
+    router.includes("captureNavigationIndicator(this.getCurrentScreen()?.container, routeName);")
+  );
+  assert.ok(router.includes("syncActiveNavigationIndicator(this.getCurrentScreen()?.container);"));
+
+  assert.match(
+    css,
+    /\.desktop-browser \.desktop-navigation-indicator \{\s*display: none;\s*pointer-events: none;/
+  );
+  assert.match(
+    css,
+    /\.desktop-navigation-has-indicator\s+\.desktop-navigation-item\.is-active\s*\{[^}]*position: relative;[^}]*isolation: isolate;[^}]*background: transparent;/
+  );
+  assert.match(
+    css,
+    /\.desktop-navigation-item\.is-active\s+> \.desktop-navigation-indicator \{[^}]*display: block;[^}]*position: absolute;[^}]*inset: 0;/
+  );
+  assert.doesNotMatch(css, /\.desktop-navigation-indicator \{[^}]*transition:/);
+});
+
 test("the Sidebar uses the shared glass surface of the top navigation", async () => {
   const css = await readFile(desktopCssUrl, "utf8");
   const start = css.indexOf("/* --- Sidebar: a persistent");

@@ -1,5 +1,9 @@
 import { StartupLoadingOverlay } from "../components/startupLoadingOverlay.js";
-import { closeNavigationSearch } from "../components/desktopNavigation.js";
+import {
+  captureNavigationIndicator,
+  closeNavigationSearch,
+  syncActiveNavigationIndicator
+} from "../components/desktopNavigation.js";
 import { NuvioDialog } from "../components/nuvioDialog.js";
 import { HomeScreen } from "../screens/home/homeScreen.js";
 import { PlayerScreen } from "../screens/player/playerScreen.js";
@@ -1155,10 +1159,17 @@ export const Router = {
     const resumableDepth = this.findResumableSuspendedLayer(routeName, options);
     if (resumableDepth >= 0) {
       this.pendingMount = null;
+      // Resuming reuses the screen's DOM instead of mounting it, so move the
+      // bar's active pill here as well; no bindDesktopNavigationEvents runs.
+      captureNavigationIndicator(this.getCurrentScreen()?.container, routeName);
       await this.resumeSuspendedLayer(resumableDepth, routeName, targetParams, previousRoute);
+      syncActiveNavigationIndicator(this.getCurrentScreen()?.container);
       this.settlePreviousRouteBack({ route: this.current, index: this.browserHistoryIndex });
       return;
     }
+    // The navigation tab highlight is drawn inside each screen, so remember
+    // where the outgoing bar's active item is before this mount replaces it.
+    captureNavigationIndicator(this.getCurrentScreen()?.container, routeName);
     // Detail reached from Detail -- More Like This, or a cast member's page --
     // is a forward step like any other, so it gets a container and an instance
     // of its own and the page it came from stays mounted underneath it.
