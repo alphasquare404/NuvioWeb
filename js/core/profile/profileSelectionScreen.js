@@ -33,6 +33,24 @@ function logProfileSelectionTiming(stage, startedAt) {
   });
 }
 
+function canAnimateProfileEntry() {
+  if (globalThis?.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+    return false;
+  }
+  return !globalThis.document?.body?.classList?.contains("performance-constrained");
+}
+
+function isStartupSplashVisible() {
+  return Boolean(globalThis.NuvioBootGuard?.isSplashVisible?.());
+}
+
+function profileCardEnterDelay(index) {
+  return (
+    PROFILE_ENTRY_CARD_BASE_DELAY_MS +
+    Math.max(0, Number(index) || 0) * PROFILE_ENTRY_CARD_STAGGER_MS
+  );
+}
+
 const PINNED_AVATAR_CATEGORIES = ["anime", "animation", "tv", "movie", "gaming"];
 const DEFAULT_PROFILE_COLOR = "#f5f5f5";
 const PROFILE_HOLD_DELAY_MS = 650;
@@ -40,6 +58,18 @@ const PROFILE_PIN_LENGTH = 4;
 const PROFILE_PIN_OPEN_MS = 320;
 const PROFILE_PIN_CLOSE_MS = 240;
 const PROFILE_BACKGROUND_ANIMATION_MS = 520;
+const PROFILE_ENTRY_CARD_BASE_DELAY_MS = 150;
+const PROFILE_ENTRY_CARD_STAGGER_MS = 80;
+const PROFILE_ENTRY_CARD_DURATION_MS = 500;
+// Keep background avatar renders off the freshly mounted picker until the
+// reveal has finished, so an early catalog response cannot replace the
+// animated cards mid-flight. The last card lands at base + stagger + duration;
+// the extra 100ms covers the first animation frame.
+const PROFILE_ENTRY_HOLD_MS =
+  PROFILE_ENTRY_CARD_BASE_DELAY_MS +
+  (MAX_PROFILES - 1) * PROFILE_ENTRY_CARD_STAGGER_MS +
+  PROFILE_ENTRY_CARD_DURATION_MS +
+  100;
 const PROFILE_PIN_TEXT = {
   set: "Set PIN",
   change: "Change PIN",
@@ -389,6 +419,8 @@ export const ProfileSelectionScreen = {
     }
 
     this.container.style.display = "block";
+    this.clearProfileEntryState();
+    this.profileRouteEnterPending = true;
     this.screenMode = String(params?.mode || "selection").toLowerCase();
     this.returnRoute = String(params?.returnRoute || "");
     this.isManagementMode = this.screenMode === "management";
@@ -445,7 +477,7 @@ export const ProfileSelectionScreen = {
       this.render();
     }
     void this.hydrateBrowserAvatarUrls({ allowNetwork: true }).then(() => {
-      if (Router.getCurrentScreen() === this) this.render();
+      if (Router.getCurrentScreen() === this) this.renderAfterProfileEntry();
     });
     void this.loadAvatarCatalog();
   },
@@ -458,7 +490,7 @@ export const ProfileSelectionScreen = {
       // catalog request completes. Re-render once it is available so every
       // profile can use the same avatar resolver as the desktop navbar.
       if (Router.getCurrentScreen() === this) {
-        this.render();
+        this.renderAfterProfileEntry();
       }
     } catch (error) {
       console.warn("Failed to load avatar catalog", error);
@@ -530,6 +562,79 @@ export const ProfileSelectionScreen = {
     );
   },
 
+  clearProfileEntryState() {
+    if (this.profileEntryReleaseTimer) {
+      clearTimeout(this.profileEntryReleaseTimer);
+      this.profileEntryReleaseTimer = null;
+    }
+    if (this.profileEntryAfterSplashTimer) {
+      clearTimeout(this.profileEntryAfterSplashTimer);
+      this.profileEntryAfterSplashTimer = null;
+    }
+    this.profileEntryAfterSplashPending = false;
+    this.profileEntryRenderHold = false;
+    this.profileEntryQueuedRender = false;
+    this.profileRouteEnterPending = false;
+  },
+
+  holdProfileEntryRenders() {
+    this.profileEntryRenderHold = true;
+    if (this.profileEntryReleaseTimer) {
+      clearTimeout(this.profileEntryReleaseTimer);
+    }
+    this.profileEntryReleaseTimer = setTimeout(() => {
+      this.profileEntryReleaseTimer = null;
+      this.profileEntryRenderHold = false;
+      if (!this.profileEntryQueuedRender) {
+        return;
+      }
+      this.profileEntryQueuedRender = false;
+      if (Router.getCurrentScreen() === this) {
+        this.render();
+      }
+    }, PROFILE_ENTRY_HOLD_MS);
+  },
+
+  startProfileEntryAfterStartupSplash() {
+    const waitForSplash = () => {
+      this.profileEntryAfterSplashTimer = null;
+      if (!this.profileEntryAfterSplashPending) {
+        return;
+      }
+      if (Router.getCurrentScreen() !== this) {
+        this.profileEntryAfterSplashPending = false;
+        return;
+      }
+      if (isStartupSplashVisible()) {
+        this.profileEntryAfterSplashTimer = setTimeout(waitForSplash, 50);
+        return;
+      }
+      this.profileEntryAfterSplashPending = false;
+      if (!canAnimateProfileEntry() || this.getRenderedPinOverlayState()) {
+        return;
+      }
+      const screen = this.container?.querySelector(".profile-screen");
+      if (!screen || screen.classList.contains("profile-route-enter")) {
+        return;
+      }
+      screen.classList.add("profile-route-enter");
+      this.holdProfileEntryRenders();
+    };
+    if (this.profileEntryAfterSplashTimer) {
+      clearTimeout(this.profileEntryAfterSplashTimer);
+    }
+    this.profileEntryAfterSplashPending = true;
+    this.profileEntryAfterSplashTimer = setTimeout(waitForSplash, 50);
+  },
+
+  renderAfterProfileEntry() {
+    if (this.profileEntryRenderHold) {
+      this.profileEntryQueuedRender = true;
+      return;
+    }
+    this.render();
+  },
+
   render() {
     const visibleProfiles = this.getVisibleProfiles();
     const isDesktopBrowser = true;
@@ -559,9 +664,16 @@ export const ProfileSelectionScreen = {
       isDesktopBrowser && this.isBrowserKeyboardFocusVisible
         ? " profile-browser-keyboard-focus"
         : "";
+    const profileEntryPending =
+      this.profileRouteEnterPending && !isPinActive && canAnimateProfileEntry();
+    // Startup mounts the picker behind the launch splash. Keep the reveal
+    // parked until the splash starts fading so the first visit sees it too.
+    const profileEntryHeldForSplash = profileEntryPending && isStartupSplashVisible();
+    const profileEntryClass =
+      profileEntryPending && !profileEntryHeldForSplash ? " profile-route-enter" : "";
 
     this.container.innerHTML = `
-      <div class="profile-screen${pinScreenPhaseClass}${compactGridScreenClass}${browserKeyboardFocusClass}">
+      <div class="profile-screen${pinScreenPhaseClass}${compactGridScreenClass}${browserKeyboardFocusClass}${profileEntryClass}">
         ${
           isDesktopBrowser && this.isManagementMode
             ? `<button class="profile-desktop-back-button" type="button" data-action="close-management" aria-label="${escapeHtml(
@@ -579,8 +691,8 @@ export const ProfileSelectionScreen = {
           <p class="profile-subtitle">${escapeHtml(subtitle)}</p>
 
           <div class="${gridClass}" id="profileGrid" data-profile-item-count="${totalItems}">
-            ${visibleProfiles.map((profile) => this.renderProfileCard(profile)).join("")}
-            ${showAddCardInGrid ? this.renderAddProfileCard() : ""}
+            ${visibleProfiles.map((profile, index) => this.renderProfileCard(profile, index)).join("")}
+            ${showAddCardInGrid ? this.renderAddProfileCard(visibleProfiles.length) : ""}
           </div>
 
           ${
@@ -596,6 +708,15 @@ export const ProfileSelectionScreen = {
       ${this.renderEditorOverlay()}
       ${this.renderPinActionToast()}
     `;
+
+    if (this.profileRouteEnterPending) {
+      this.profileRouteEnterPending = false;
+      if (profileEntryHeldForSplash) {
+        this.startProfileEntryAfterStartupSplash();
+      } else if (profileEntryClass) {
+        this.holdProfileEntryRenders();
+      }
+    }
 
     this.bindEvents();
     if (isDesktopBrowser) {
@@ -650,15 +771,16 @@ export const ProfileSelectionScreen = {
     this.container?.querySelector("[data-role='native-pin-input']")?.focus();
   },
 
-  renderProfileCard(profile) {
+  renderProfileCard(profile, index = 0) {
     const avatarUrl = this.browserAvatarUrls?.get(String(profile.id)) || "";
     const isDesktopActive = String(profile.id) === String(this.activeProfileId);
     const profileColor = profile.avatarColorHex || getDefaultProfileColor();
+    const enterDelay = profileCardEnterDelay(index);
     return `
       <div class="profile-card profile-focusable focusable${isDesktopActive ? " is-active-profile" : ""}"
            data-profile-id="${escapeHtml(profile.id)}"
            data-focus-key="profile:${escapeHtml(profile.id)}"
-           style="--profile-accent: ${escapeHtml(profileColor)}"
+           style="--profile-accent: ${escapeHtml(profileColor)}; --profile-card-enter-delay: ${enterDelay}ms"
            tabindex="0">
         <div class="profile-avatar-ring">
           <div class="profile-avatar" style="background:${escapeHtml(profileColor)}">
@@ -703,11 +825,13 @@ export const ProfileSelectionScreen = {
     `;
   },
 
-  renderAddProfileCard() {
+  renderAddProfileCard(index = 0) {
+    const enterDelay = profileCardEnterDelay(index);
     return `
       <div class="profile-card profile-card-add profile-focusable focusable"
            data-profile-id="add"
            data-focus-key="profile:add"
+           style="--profile-card-enter-delay: ${enterDelay}ms"
            tabindex="0">
         <div class="profile-avatar-ring">
           <div class="profile-avatar profile-avatar-add" aria-hidden="true"></div>
@@ -2575,6 +2699,7 @@ export const ProfileSelectionScreen = {
 
   cleanup() {
     this._destroyDialogs();
+    this.clearProfileEntryState();
     this.cancelPendingProfileHold();
     this.suppressHoldMenuEnterUntilKeyUp = false;
     this.focusedNode = null;

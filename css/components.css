@@ -511,6 +511,82 @@ button:focus-visible {
   animation: profileMainEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* The picker's first paint matches the mobile app: the wordmark and title rise
+   20px, then each profile rises 30px and scales up with an 80ms stagger. Only
+   the backdrop stays put, so the content itself is what reveals. */
+.profile-screen.profile-route-enter .profile-brand-logo,
+.profile-screen.profile-route-enter .profile-title {
+  animation: profileRouteReveal 600ms cubic-bezier(0.4, 0, 0.2, 1) backwards;
+}
+
+.profile-screen.profile-route-enter .profile-subtitle {
+  animation: profileRouteReveal 600ms cubic-bezier(0.4, 0, 0.2, 1) 80ms backwards;
+}
+
+.profile-screen.profile-route-enter .profile-card {
+  animation: profileRouteCardReveal 500ms cubic-bezier(0.4, 0, 0.2, 1)
+    var(--profile-card-enter-delay, 150ms) backwards;
+}
+
+.profile-screen.profile-route-enter .profile-selection-actions {
+  --profile-enter-offset: 12px;
+  animation: profileRouteReveal 500ms cubic-bezier(0.4, 0, 0.2, 1) 300ms backwards;
+}
+
+.profile-screen.profile-route-enter .profile-hint {
+  --profile-enter-offset: 12px;
+  animation: profileRouteReveal 450ms cubic-bezier(0.4, 0, 0.2, 1) 500ms backwards;
+}
+
+.profile-screen.profile-route-enter .profile-desktop-back-button {
+  --profile-enter-offset: 12px;
+  animation: profileRouteReveal 450ms cubic-bezier(0.4, 0, 0.2, 1) backwards;
+}
+
+@keyframes profileRouteReveal {
+  from {
+    opacity: 0;
+    transform: translateY(var(--profile-enter-offset, 20px));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes profileRouteCardReveal {
+  from {
+    opacity: 0;
+    transform: translateY(30px) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-screen.profile-route-enter .profile-brand-logo,
+  .profile-screen.profile-route-enter .profile-title,
+  .profile-screen.profile-route-enter .profile-subtitle,
+  .profile-screen.profile-route-enter .profile-card,
+  .profile-screen.profile-route-enter .profile-selection-actions,
+  .profile-screen.profile-route-enter .profile-hint,
+  .profile-screen.profile-route-enter .profile-desktop-back-button {
+    animation: none;
+  }
+}
+
+.performance-constrained .profile-screen.profile-route-enter .profile-brand-logo,
+.performance-constrained .profile-screen.profile-route-enter .profile-title,
+.performance-constrained .profile-screen.profile-route-enter .profile-subtitle,
+.performance-constrained .profile-screen.profile-route-enter .profile-card,
+.performance-constrained .profile-screen.profile-route-enter .profile-selection-actions,
+.performance-constrained .profile-screen.profile-route-enter .profile-hint,
+.performance-constrained .profile-screen.profile-route-enter .profile-desktop-back-button {
+  animation: none !important;
+}
+
 .profile-title {
   margin: 0;
   font-size: 88px;

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -32,24 +33,31 @@ async function loadProfileSelectionScreen() {
           }));
           buildApi.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
             if (args.path === "profile-manager") {
-              return { contents: `export const MAX_PROFILES = 5; export const ProfileManager = { getProfiles: async () => [{ id: "1", name: "Primary" }], getActiveProfileId: () => "1" };` };
+              return {
+                contents: `export const MAX_PROFILES = 5; export const ProfileManager = { getProfiles: async () => [{ id: "1", name: "Primary" }], getActiveProfileId: () => "1" };`
+              };
             }
             if (args.path === "router") {
-              return { contents: `export const Router = { getCurrentScreen: () => null, navigate: async () => {}, back: () => {} };` };
+              return {
+                contents: `export const Router = { getCurrentScreen: () => globalThis.__profileRouterCurrentScreen ?? null, navigate: async () => {}, back: () => {} };`
+              };
             }
             if (args.path === "profile-sync-service") {
               return {
-                contents:
-                  `export const ProfileSyncService = new Proxy({}, { get: (_, key) => globalThis.__profileSyncService?.[key] });`
+                contents: `export const ProfileSyncService = new Proxy({}, { get: (_, key) => globalThis.__profileSyncService?.[key] });`
               };
             }
-            return { contents: `export const removeBrowserProfileAvatar = async () => {}; export const resolveBrowserProfileAvatar = async () => "";` };
+            return {
+              contents: `export const removeBrowserProfileAvatar = async () => {}; export const resolveBrowserProfileAvatar = async () => "";`
+            };
           });
         }
       }
     ]
   });
-  return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`);
+  return import(
+    `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].contents).toString("base64")}`
+  );
 }
 
 test("ProfileSelectionScreen mounts in the browser without a Platform global", async () => {
@@ -216,9 +224,10 @@ test("Profile PIN verify and set flows pass the unchanged string PIN to ProfileS
 test("cancelling the startup PIN prevents a pending verification from activating the profile", async () => {
   let finishVerification;
   globalThis.__profileSyncService = {
-    verifyProfilePin: () => new Promise((resolve) => {
-      finishVerification = resolve;
-    })
+    verifyProfilePin: () =>
+      new Promise((resolve) => {
+        finishVerification = resolve;
+      })
   };
   const { ProfileSelectionScreen } = await loadProfileSelectionScreen();
   preparePinEntry(ProfileSelectionScreen);
@@ -291,4 +300,118 @@ test("a verify failure with a connection still says to try again", async () => {
   const message = await pinErrorAfterFailedVerify(true);
   assert.match(message, /Try again/);
   assert.doesNotMatch(message, /connection/i);
+});
+
+test("Profile selection reveals its contents from below when the picker opens", async () => {
+  const [source, css] = await Promise.all([
+    readFile(new URL("./profileSelectionScreen.js", import.meta.url), "utf8"),
+    readFile(new URL("../../../css/components.css", import.meta.url), "utf8")
+  ]);
+
+  assert.match(
+    source,
+    /this\.clearProfileEntryState\(\);\s*this\.profileRouteEnterPending = true;/
+  );
+  assert.match(
+    source,
+    /profileEntryPending =\s*this\.profileRouteEnterPending && !isPinActive && canAnimateProfileEntry\(\)/
+  );
+  assert.match(
+    source,
+    /profileEntryHeldForSplash = profileEntryPending && isStartupSplashVisible\(\)/
+  );
+  assert.match(source, /this\.startProfileEntryAfterStartupSplash\(\)/);
+  assert.match(source, /screen\.classList\.add\("profile-route-enter"\)/);
+  assert.match(source, /--profile-card-enter-delay:/);
+  assert.equal((source.match(/this\.renderAfterProfileEntry\(\)/g) || []).length, 2);
+  assert.match(css, /@keyframes profileRouteReveal/);
+  assert.match(css, /@keyframes profileRouteCardReveal/);
+  assert.match(
+    css,
+    /\.profile-screen\.profile-route-enter \.profile-card\s*\{[^}]*profileRouteCardReveal/
+  );
+  assert.match(
+    css,
+    /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.profile-screen\.profile-route-enter \.profile-card/
+  );
+});
+
+test("Background avatar renders wait for the profile reveal to finish", async () => {
+  const { ProfileSelectionScreen } = await loadProfileSelectionScreen();
+  const originalRender = ProfileSelectionScreen.render;
+  const originalHold = ProfileSelectionScreen.profileEntryRenderHold;
+  const originalQueued = ProfileSelectionScreen.profileEntryQueuedRender;
+  let renders = 0;
+  ProfileSelectionScreen.render = () => {
+    renders += 1;
+  };
+  ProfileSelectionScreen.profileEntryRenderHold = true;
+  ProfileSelectionScreen.profileEntryQueuedRender = false;
+  try {
+    ProfileSelectionScreen.renderAfterProfileEntry();
+    assert.equal(renders, 0);
+    assert.equal(ProfileSelectionScreen.profileEntryQueuedRender, true);
+
+    ProfileSelectionScreen.profileEntryRenderHold = false;
+    ProfileSelectionScreen.renderAfterProfileEntry();
+    assert.equal(renders, 1);
+  } finally {
+    ProfileSelectionScreen.render = originalRender;
+    ProfileSelectionScreen.profileEntryRenderHold = originalHold;
+    ProfileSelectionScreen.profileEntryQueuedRender = originalQueued;
+  }
+});
+
+test("The first profile reveal waits for the startup splash to start fading", async () => {
+  const { ProfileSelectionScreen } = await loadProfileSelectionScreen();
+  const originalRouterScreen = globalThis.__profileRouterCurrentScreen;
+  const originalBootGuard = globalThis.NuvioBootGuard;
+  const originalContainer = ProfileSelectionScreen.container;
+  const originalGetRenderedPin = ProfileSelectionScreen.getRenderedPinOverlayState;
+  const originalHold = ProfileSelectionScreen.holdProfileEntryRenders;
+  const addedClasses = [];
+  let holdCalls = 0;
+  let splashVisible = true;
+
+  globalThis.__profileRouterCurrentScreen = ProfileSelectionScreen;
+  globalThis.NuvioBootGuard = { isSplashVisible: () => splashVisible };
+  ProfileSelectionScreen.container = {
+    querySelector: () => ({
+      classList: {
+        contains: () => false,
+        add: (name) => addedClasses.push(name)
+      }
+    })
+  };
+  ProfileSelectionScreen.getRenderedPinOverlayState = () => null;
+  ProfileSelectionScreen.holdProfileEntryRenders = () => {
+    holdCalls += 1;
+  };
+
+  try {
+    ProfileSelectionScreen.startProfileEntryAfterStartupSplash();
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    assert.deepEqual(addedClasses, []);
+    assert.equal(holdCalls, 0);
+
+    splashVisible = false;
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    assert.deepEqual(addedClasses, ["profile-route-enter"]);
+    assert.equal(holdCalls, 1);
+  } finally {
+    ProfileSelectionScreen.clearProfileEntryState();
+    ProfileSelectionScreen.container = originalContainer;
+    ProfileSelectionScreen.getRenderedPinOverlayState = originalGetRenderedPin;
+    ProfileSelectionScreen.holdProfileEntryRenders = originalHold;
+    if (originalRouterScreen === undefined) {
+      delete globalThis.__profileRouterCurrentScreen;
+    } else {
+      globalThis.__profileRouterCurrentScreen = originalRouterScreen;
+    }
+    if (originalBootGuard === undefined) {
+      delete globalThis.NuvioBootGuard;
+    } else {
+      globalThis.NuvioBootGuard = originalBootGuard;
+    }
+  }
 });
