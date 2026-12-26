@@ -1063,6 +1063,7 @@ export const LibraryScreen = {
           <div class="library-picker-row library-saved-picker-row library-primary-filter-row${toolbarClass}">
             ${typePickerMarkup}
             ${search}
+            ${this.renderCalendarButton()}
             <button class="library-filter-toggle library-toolbar-icon focusable${expanded ? " is-expanded" : ""}${
               hasActiveFilters ? " has-active-filters" : ""
             }"
@@ -1100,6 +1101,19 @@ export const LibraryScreen = {
         </div>
         ${secondaryPickerMarkup ? `<div class="library-picker-row">${secondaryPickerMarkup}</div>` : ""}
       </section>
+    `;
+  },
+
+  renderCalendarButton() {
+    if (!Platform.isBrowser() || this.layoutPrefs?.hideCalendar) return "";
+    const label = t("nav_calendar", {}, "Calendar");
+    return `
+      <button class="library-calendar-button library-toolbar-icon focusable"
+              type="button"
+              data-action="openCalendar"
+              aria-label="${escapeHtml(label)}">
+        <span class="material-icons" aria-hidden="true">calendar_month</span>
+      </button>
     `;
   },
 
@@ -3035,6 +3049,10 @@ export const LibraryScreen = {
       if (isSelectedSidebarAction(action, "library")) {
         await this.focusMainNode();
       }
+      return;
+    }
+    if (action === "openCalendar") {
+      await Router.navigate("calendar");
       return;
     }
     if (action === "togglePicker") {

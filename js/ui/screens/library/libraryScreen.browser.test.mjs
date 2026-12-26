@@ -18,7 +18,7 @@ async function loadLibraryScreen() {
           const mocks = new Map([
             [
               "router",
-              `export const Router = { getCurrent: () => "library", navigate: async () => {}, back: () => {} };`
+              `export const Router = { getCurrent: () => "library", navigate: async (route, params = {}) => { (globalThis.__libraryNavigations ||= []).push({ route, params }); }, back: () => {} };`
             ],
             [
               "screen",
@@ -136,6 +136,47 @@ test("Library explicit keyboard focus still keeps its target visible", async () 
   LibraryScreen.setFocusedNode.call(screen, card);
 
   assert.equal(globalThis.__libraryEnsureVisibleCalls, 1);
+});
+
+test("Library Saved exposes Calendar as a toolbar button and routes to it", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const makeScreen = (hideCalendar = false) => ({
+    layoutPrefs: { hideCalendar },
+    librarySecondaryFiltersExpanded: false,
+    isDownloadManagerView: () => false,
+    isDownloadedView: () => false,
+    renderPresentationToggle: () => "",
+    renderLibrarySearchButton: () => "",
+    renderPicker: () => "",
+    renderCalendarButton: LibraryScreen.renderCalendarButton,
+    controller: {
+      getSelectedListLabel: () => "All",
+      getSelectedTypeLabel: () => "All",
+      getSelectedSortLabel: () => "Added",
+      getSelectedGenreLabel: () => "All",
+      getSelectedYearLabel: () => "All",
+      getPickerOptions: () => []
+    }
+  });
+  const state = {
+    viewMode: "saved",
+    sourceMode: "local",
+    availableGenres: [],
+    availableYears: [],
+    selectedTypeKey: "__all__"
+  };
+
+  const markup = LibraryScreen.renderPickerGroups.call(makeScreen(), state);
+  assert.match(markup, /data-action="openCalendar"/);
+  assert.match(markup, /aria-label="Calendar"/);
+  assert.match(markup, /library-calendar-button/);
+
+  const hidden = LibraryScreen.renderPickerGroups.call(makeScreen(true), state);
+  assert.doesNotMatch(hidden, /data-action="openCalendar"/);
+
+  globalThis.__libraryNavigations = [];
+  await LibraryScreen.activateNode.call({}, { dataset: { action: "openCalendar" } });
+  assert.deepEqual(globalThis.__libraryNavigations, [{ route: "calendar", params: {} }]);
 });
 
 test("the library list re-reads when Back uncovers it", async () => {

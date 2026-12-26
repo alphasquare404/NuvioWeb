@@ -544,7 +544,7 @@
     <string name="calendar_episode_count_one">%1$d episode</string>
     <string name="calendar_episode_count_other">%1$d episodes</string>
     <string name="layout_hide_calendar">Hide Calendar</string>
-    <string name="layout_hide_calendar_sub">Remove Calendar from the navigation.</string>
+    <string name="layout_hide_calendar_sub">Hide the Calendar button in Library Saved.</string>
     <string name="layout_use_episode_thumbnails_calendar">Use Episode Thumbnails in Calendar</string>
     <string name="layout_use_episode_thumbnails_calendar_sub">Poster cards do not show episode thumbnails, so this applies only to the episode calendar. When disabled, uses backdrop.</string>
     <string name="layout_blur_calendar">Blur Unwatched in Calendar</string>

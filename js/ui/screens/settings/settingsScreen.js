@@ -5596,7 +5596,7 @@ export const SettingsScreen = {
         ${this.renderToggleRow({
           focusKey: "layout:hideCalendar",
           title: t("layout_hide_calendar", {}, "Hide Calendar"),
-          subtitle: t("layout_hide_calendar_sub", {}, "Remove Calendar from the navigation."),
+          subtitle: t("layout_hide_calendar_sub", {}, "Hide the Calendar button in Library Saved."),
           checked: Boolean(model.layout.hideCalendar)
         })}
         ${

@@ -5,6 +5,16 @@ import test from "node:test";
 const navigationUrl = new URL("./desktopNavigation.js", import.meta.url);
 const desktopCssUrl = new URL("../../../css/desktop.css", import.meta.url);
 
+test("Calendar is not a primary navigation destination", async () => {
+  const desktop = await readFile(navigationUrl, "utf8");
+  const sidebar = await readFile(new URL("./sidebarNavigation.js", import.meta.url), "utf8");
+
+  assert.doesNotMatch(desktop, /route:\s*"calendar"/);
+  assert.doesNotMatch(desktop, /nav_calendar/);
+  assert.doesNotMatch(sidebar, /route:\s*"calendar"/);
+  assert.doesNotMatch(sidebar, /gotoCalendar/);
+});
+
 test("the persistent Sidebar folds when the pointer leaves its rail", async () => {
   const source = await readFile(navigationUrl, "utf8");
 

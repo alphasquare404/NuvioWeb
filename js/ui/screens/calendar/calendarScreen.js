@@ -354,9 +354,9 @@ export const CalendarScreen = {
     const scrollTop = preserveScroll ? getBrowserVerticalScrollTop(this.container) : null;
     const useDesktopNavigation = this.isBrowser;
     const rootNavigation = useDesktopNavigation
-      ? renderDesktopNavigation({ selectedRoute: "calendar", profile: this.sidebarProfile })
+      ? renderDesktopNavigation({ selectedRoute: "library", profile: this.sidebarProfile })
       : renderRootSidebar({
-          selectedRoute: "calendar",
+          selectedRoute: "library",
           profile: this.sidebarProfile,
           layout: this.layoutPrefs,
           expanded: false,

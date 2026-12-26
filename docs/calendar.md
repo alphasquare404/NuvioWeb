@@ -1,8 +1,9 @@
 # Calendar
 
 The episode Calendar follows series in the local library, Continue Watching and
-watched history. It shows a Month grid and an Agenda list, opens the existing
-Detail screen for an episode, and caches each fetched series schedule locally.
+watched history. It opens from a Calendar button in the Saved tab of Library. It
+shows a Month grid and an Agenda list, opens the existing Detail screen for an
+episode, and caches each fetched series schedule locally.
 
 ## Data flow
 
@@ -23,8 +24,8 @@ Detail screen for an episode, and caches each fetched series schedule locally.
 
 ## Settings
 
-- **Hide Calendar** removes the Calendar entry from every browser navigation
-  layer and redirects away from the route if it is reached while hidden.
+- **Hide Calendar** hides the Calendar button in Library Saved and redirects away
+  from the route if it is reached while hidden.
 - The last view (Month or Agenda) is stored in `LayoutPreferences` and included
   in profile settings sync as `calendar_view_mode`. `hide_calendar` is synced
   the same way.

@@ -14694,7 +14694,8 @@ html:not([data-nav-placement="top"])
   margin-left: auto;
 }
 
-.desktop-browser .library-download-manager-button {
+.desktop-browser .library-download-manager-button,
+.desktop-browser .library-calendar-button {
   position: relative;
   flex: 0 0 auto;
   display: grid;
@@ -14716,7 +14717,8 @@ html:not([data-nav-placement="top"])
   color: var(--secondary-color);
 }
 
-.desktop-browser .library-download-manager-button .material-icons {
+.desktop-browser .library-download-manager-button .material-icons,
+.desktop-browser .library-calendar-button .material-icons {
   font-size: 22px;
 }
 
@@ -14736,7 +14738,9 @@ html:not([data-nav-placement="top"])
 }
 
 .desktop-browser .library-download-manager-button.focused,
-.desktop-browser .library-download-manager-button:focus-visible {
+.desktop-browser .library-download-manager-button:focus-visible,
+.desktop-browser .library-calendar-button.focused,
+.desktop-browser .library-calendar-button:focus-visible {
   outline: none;
   border-color: var(--focus-color);
 }
@@ -27737,6 +27741,7 @@ html[data-nav-placement="bottom"].desktop-browser
    render time left Calendar behind in a screen that was rendered earlier. */
 html[data-calendar-hidden="true"] .desktop-navigation-item[data-desktop-route="calendar"],
 html[data-calendar-hidden="true"] .home-sidebar [data-action="gotoCalendar"],
-html[data-calendar-hidden="true"] .modern-sidebar-panel [data-action="gotoCalendar"] {
+html[data-calendar-hidden="true"] .modern-sidebar-panel [data-action="gotoCalendar"],
+html[data-calendar-hidden="true"] .library-calendar-button {
   display: none !important;
 }
