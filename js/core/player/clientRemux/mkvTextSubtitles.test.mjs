@@ -201,6 +201,86 @@ test("large ASS style headers are preserved instead of silently dropped", async 
   }
 });
 
+function attachedFont(name, data) {
+  return element("61a7", [
+    element("466e", Buffer.from(name)),
+    element("4660", Buffer.from("font/ttf")),
+    element("465c", data)
+  ]);
+}
+
+async function openFontFixture() {
+  const files = [
+    { name: "alpha.ttf", bytes: Buffer.alloc(48 * 1024, 0x11) },
+    { name: "beta.ttf", bytes: Buffer.alloc(64 * 1024, 0x22) },
+    { name: "gamma.ttf", bytes: Buffer.alloc(80 * 1024, 0x33) }
+  ];
+  const bytes = element("18538067", [
+    element("1654ae6b", []),
+    element(
+      "1941a469",
+      files.map((file) => attachedFont(file.name, file.bytes))
+    ),
+    element("1f43b675", [element("e7", unsigned(1000))])
+  ]);
+  const requests = [];
+  const reader = new MkvTextSubtitles({
+    url: "https://fixture.invalid/fonts.mkv",
+    stats: { size: bytes.length },
+    fetcher: async (_url, options) => {
+      const [, start, end] = new Headers(options.headers).get("range").match(/bytes=(\d+)-(\d+)/);
+      requests.push([Number(start), Number(end)]);
+      const from = Number(start);
+      const to = Number(end);
+      return new Response(bytes.subarray(from, to + 1), {
+        status: 206,
+        headers: {
+          "Content-Range": `bytes ${from}-${to}/${bytes.length}`,
+          "Content-Length": to - from + 1
+        }
+      });
+    }
+  });
+  return { reader, files, requests, tracks: await reader.open(new AbortController().signal) };
+}
+
+test("font attachments reuse pages already read while opening the MKV", async () => {
+  const { reader, files, requests } = await openFontFixture();
+  try {
+    requests.length = 0;
+    const fonts = await reader.readFontAttachments(new AbortController().signal);
+    assert.equal(requests.length, 0);
+    assert.deepEqual(
+      fonts.map((font) => [font.name, font.mime, font.bytes.length]),
+      files.map((file) => [file.name, "font/ttf", file.bytes.length])
+    );
+    fonts.forEach((font, index) => {
+      assert.deepEqual(font.bytes, new Uint8Array(files[index].bytes));
+    });
+  } finally {
+    reader.stats = {};
+  }
+});
+
+test("adjacent font attachments are fetched in one range when their pages are not cached", async () => {
+  const { reader, files, requests } = await openFontFixture();
+  try {
+    reader.pages.clear();
+    requests.length = 0;
+    const fonts = await reader.readFontAttachments(new AbortController().signal);
+    assert.equal(requests.length, 1);
+    assert.deepEqual(
+      fonts.map((font) => [font.name, font.mime, font.bytes.length]),
+      files.map((file) => [file.name, "font/ttf", file.bytes.length])
+    );
+    fonts.forEach((font, index) => {
+      assert.deepEqual(font.bytes, new Uint8Array(files[index].bytes));
+    });
+  } finally {
+    reader.stats = {};
+  }
+});
+
 test("Matroska ASS tracks carry their style header and raw styled events", async () => {
   const { reader, tracks } = await openReader();
   try {

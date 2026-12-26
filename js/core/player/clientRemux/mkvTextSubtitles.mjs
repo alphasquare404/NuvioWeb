@@ -9,8 +9,11 @@ import {
 } from "./bitmapSubtitleTrack.js";
 
 export const SUBTITLE_LIMITS = Object.freeze({
-  pageBytes: 256 * 1024,
-  pages: 16,
+  // Large metadata pages avoid dozens of tiny range round trips for MKV
+  // headers, and often carry the embedded fonts along with them. Three pages
+  // bound the cache to 24 MiB.
+  pageBytes: 8 * 1024 * 1024,
+  pages: 3,
   scanBytes: 64 * 1024 ** 2,
   elements: 120000,
   // ASS signs are overdrawn: one karaoke sequence can use thousands of events
@@ -422,27 +425,92 @@ export class MkvTextSubtitles {
   fontAttachments() {
     return this.attachments.filter((file) => isSubtitleFontAttachment(file));
   }
+  cachedPageBytes(start, end) {
+    // Reuse the large pages open() already fetched instead of downloading the
+    // same font bytes again; return null to let the caller batch a range read.
+    const pageBytes = SUBTITLE_LIMITS.pageBytes;
+    if (end <= start) return new Uint8Array(0);
+    const first = Math.floor(start / pageBytes) * pageBytes;
+    for (let base = first; base < end; base += pageBytes) {
+      if (!this.pages.has(base)) return null;
+    }
+    const out = new Uint8Array(end - start);
+    for (let base = first; base < end; base += pageBytes) {
+      const page = this.pages.get(base);
+      const from = Math.max(base, start);
+      const to = Math.min(base + pageBytes, end);
+      out.set(page.subarray(from - base, to - base), from - start);
+    }
+    return out;
+  }
+
   async readFontAttachments(signal) {
     const files = this.fontAttachments();
     const total = files.reduce((sum, file) => sum + file.size, 0);
     if (total > SUBTITLE_LIMITS.fontBytes) throw Error("subtitle-font-budget");
-    const chunkBytes = 4 * 1024 * 1024;
-    const fonts = [];
+    // Matroska stores attachments back to back. Fetching one range per font
+    // makes a set of dozens of small fonts take dozens of HTTP round trips.
+    // Merge adjacent files into 8 MiB reads, keeping only the fonts ourselves;
+    // an unusually large single font still falls back to chunked reads. Cached
+    // metadata pages win first, so the common case adds no requests at all.
+    const operations = [];
+    let group = null;
     for (const file of files) {
-      const bytes = new Uint8Array(file.size);
-      for (let at = 0; at < file.size; at += chunkBytes) {
-        const end = Math.min(file.size, at + chunkBytes);
-        const part = await readRange(
+      if (file.size > MAX_READ) {
+        if (group) {
+          operations.push(group);
+          group = null;
+        }
+        operations.push({ files: [file], start: file.start, end: file.end, chunked: true });
+        continue;
+      }
+      if (!group || file.start - group.end > 64 * 1024 || file.end - group.start > MAX_READ) {
+        if (group) operations.push(group);
+        group = { files: [], start: file.start, end: file.end };
+      }
+      group.files.push(file);
+      group.end = Math.max(group.end, file.end);
+    }
+    if (group) operations.push(group);
+    const fonts = [];
+    for (const operation of operations) {
+      const cached = this.cachedPageBytes(operation.start, operation.end);
+      if (!cached && operation.chunked) {
+        const file = operation.files[0];
+        const bytes = new Uint8Array(file.size);
+        for (let at = 0; at < file.size; at += MAX_READ) {
+          const end = Math.min(file.size, at + MAX_READ);
+          const part = await readRange(
+            this.url,
+            file.start + at,
+            file.start + end,
+            signal,
+            this.stats,
+            this.fetcher
+          );
+          bytes.set(part, at);
+        }
+        fonts.push({ name: file.name, mime: file.mime, bytes });
+        continue;
+      }
+      const groupBytes =
+        cached ||
+        (await readRange(
           this.url,
-          file.start + at,
-          file.start + end,
+          operation.start,
+          operation.end,
           signal,
           this.stats,
           this.fetcher
-        );
-        bytes.set(part, at);
+        ));
+      for (const file of operation.files) {
+        const offset = file.start - operation.start;
+        fonts.push({
+          name: file.name,
+          mime: file.mime,
+          bytes: groupBytes.slice(offset, offset + file.size)
+        });
       }
-      fonts.push({ name: file.name, mime: file.mime, bytes });
     }
     this.stats.subtitleFontBytes = total;
     return fonts;

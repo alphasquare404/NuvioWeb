@@ -149,7 +149,7 @@ test("embedded ASS windows are published to libass intact and cleared through th
     assert.equal(reader.select(4), true);
     const request = messages.at(-1);
     assert.equal(request.type, "window");
-    assert.equal(request.ahead, 60);
+    assert.equal(request.ahead, 30);
     assert.equal(request.behind, 10);
     await receive({
       type: "window",
@@ -227,7 +227,7 @@ test("embedded ASS fonts are loaded before the first draw and delivered once", a
     });
     const windowRequest = messages.at(-1);
     assert.equal(windowRequest.type, "window");
-    assert.equal(windowRequest.ahead, 60);
+    assert.equal(windowRequest.ahead, 30);
     assert.equal(windowRequest.behind, 10);
     await receive({
       type: "window",
@@ -316,7 +316,7 @@ test("ASS tracks keep the wide window when libass rendering is disabled", async 
     assert.equal(reader.select(4), true);
     const request = messages.at(-1);
     assert.equal(request.type, "window");
-    assert.equal(request.ahead, 60);
+    assert.equal(request.ahead, 30);
     assert.equal(request.behind, 10);
   } finally {
     reader.destroy();

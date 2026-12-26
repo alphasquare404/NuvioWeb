@@ -23,7 +23,9 @@ export const CUE_LIMITS = Object.freeze({
   // request, which can exhaust provider rate limits long before bandwidth.
   // Group nearby block windows into a small number of larger ranges, merging
   // the smallest gaps first until the target count or byte budget is met.
-  cuePrefetchRequests: 32,
+  // Eight round trips is the target here; the 32 MiB budget bounds the extra
+  // video data paged in to get there.
+  cuePrefetchRequests: 8,
   cuePrefetchBytes: 32 * 1024 ** 2,
   cuePrefetchClusterBytes: 512,
   cuePrefetchBlockBytes: 1024,

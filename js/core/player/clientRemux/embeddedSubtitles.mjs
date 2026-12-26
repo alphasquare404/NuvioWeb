@@ -5,9 +5,9 @@ import { buildAssScriptFromMkvEvents, isAssSubtitleCodec } from "../assSubtitle.
 
 // Remote MKV cue extraction can take longer than a 20s future window, leaving
 // every delivered ASS window already stale and the reader in a permanent
-// fetching loop. Keep a wider lead while the protocol's maximum still bounds
-// memory, cue count and deferred decoding.
-const ASS_WINDOW_AHEAD_SECONDS = 60;
+// fetching loop. Coalesced range reads keep a window under the reader's eight
+// second reload lead while 30s still leaves room for a slower provider.
+const ASS_WINDOW_AHEAD_SECONDS = 30;
 export function clearSubtitleCues(track) {
   if (!track) return;
   track.mode = "hidden";
