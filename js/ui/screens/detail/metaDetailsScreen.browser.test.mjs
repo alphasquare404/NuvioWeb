@@ -95,6 +95,115 @@ test("movie download opens a source and subtitle dialog from Detail", async () =
   assert.equal(detail.seasonDownloadDialog.subtitle, "Download queued.");
 });
 
+test("episode context menu offers Download with the same mode dialog as movie downloads", async () => {
+  const source = await metaDetailsScreenSource();
+  const method = source.match(/async openEpisodeDownloadDialog\([\s\S]*?\n {2}\},/)?.[0];
+  assert.ok(method, "openEpisodeDownloadDialog should be findable");
+  assert.match(
+    source,
+    /options\.push\(\{\s*action: "downloadEpisode",\s*label: t\("downloads_download"/
+  );
+  assert.match(source, /downloadEpisode: "download"/);
+  assert.match(
+    source,
+    /if \(option\.action === "downloadEpisode"\) \{[\s\S]*?return this\.openEpisodeDownloadDialog\(episode\)/
+  );
+
+  const enqueued = [];
+  let picker = null;
+  const services = {
+    Platform: { isBrowser: () => true },
+    isBrowserOfflineDownloadSupported: () => true,
+    t: (_key, _params, fallback) => fallback,
+    listOfflineDownloads: async () => [],
+    createOfflineMediaId: () => "episode-identity",
+    filterFilenameStreams: (streams) => streams,
+    flattenSeasonDownloadStreams: (result) =>
+      (result?.data || []).flatMap((group) => group.streams || []),
+    PlayerSettingsStore: { get: () => ({}) },
+    canQueueBrowserOfflineDownload: () => true,
+    enqueueBrowserOfflineDownload: async (download) => {
+      enqueued.push(download);
+      return { status: "queued" };
+    },
+    getPreferredOfflineDownloadSubtitles: () => []
+  };
+  const methods = new Function(...Object.keys(services), "return ({" + method + "})")(
+    ...Object.values(services)
+  );
+  const detail = {
+    ...methods,
+    meta: { name: "Show", type: "series", poster: "", background: "" },
+    params: { itemId: "tt1", itemType: "series" },
+    getEpisodeOfflineMediaId: () => "episode-identity",
+    getOfflineDownloadIdForEpisode: () => "",
+    createSeasonOfflineDownloadContext: (episode, stream) => ({
+      contentType: "episode",
+      itemType: "series",
+      itemId: "tt1",
+      mediaId: "tt1",
+      seriesId: "tt1",
+      seriesTitle: "Show",
+      season: episode.season,
+      episode: episode.episode,
+      stream
+    }),
+    showEpisodeDownloadCopy: () => {},
+    createDownloadSourcePicker: (dialog, subtitle, buildContext, onChoose) => {
+      picker = { dialog, subtitle, buildContext, onChoose, result: null };
+      return {
+        add: () => {},
+        finish: (result) => {
+          picker.result = result;
+        }
+      };
+    },
+    closeSeasonDownloadDialog: () => {
+      detail.seasonDownloadDialog = null;
+    },
+    resolveSeasonEpisodeStreams: async () => ({
+      status: "success",
+      data: [{ streams: [{ id: "downloadable" }] }]
+    }),
+    createSeasonOfflineSubtitleSnapshot: (subtitles) => subtitles,
+    createSeasonOfflineSubtitleSelection: () => ({}),
+    discoverSeasonEpisodeSubtitles: async () => [],
+    openOfflineDownloadOptions: () => {},
+    showSeasonDownloadDialog(options) {
+      this.seasonDownloadDialog = {
+        ...options,
+        buttons: options.buttons || [],
+        appendButtons(buttons) {
+          this.buttons.push(...buttons);
+        },
+        setSubtitle(subtitle) {
+          this.subtitle = subtitle;
+        }
+      };
+    }
+  };
+  const episode = { id: "video-id", season: 1, episode: 2, title: "The One" };
+
+  await detail.openEpisodeDownloadDialog(episode);
+  assert.deepEqual(
+    detail.seasonDownloadDialog.buttons.map(({ label }) => label),
+    ["Automatic", "Automatic + Preferred Subtitle", "Automatic + All Subtitles", "Choose Source"]
+  );
+
+  await detail.openEpisodeDownloadDialog(episode, { chooseSource: true });
+  assert.ok(picker);
+  assert.equal(picker.subtitle, "S1E2 · The One");
+  assert.equal(picker.result.data[0].streams[0].id, "downloadable");
+
+  await detail.openEpisodeDownloadDialog(episode, {
+    chooseSource: true,
+    automaticSubtitleMode: "none"
+  });
+  assert.equal(enqueued.length, 1);
+  assert.equal(enqueued[0].stream.id, "downloadable");
+  assert.equal(detail.seasonDownloadDialog.subtitle, "Download queued.");
+});
+
 test("choosing a season redraws only what the season changes", async () => {
   // A full render restored the scroll from a value captured elsewhere -- zero --
   // so the page jumped to the top, and rebuilding the dropdown under the finger

@@ -6194,6 +6194,231 @@ export const MetaDetailsScreen = {
     });
   },
 
+  async openEpisodeDownloadDialog(
+    episode = {},
+    { chooseSource = false, automaticSubtitleMode = "" } = {}
+  ) {
+    if (!episode?.id || !Platform.isBrowser() || !isBrowserOfflineDownloadSupported()) {
+      return false;
+    }
+    const title = t("downloads_download", {}, "Download");
+    const episodeLabel = [
+      `S${Number(episode.season || 0)}E${Number(episode.episode || 0)}`,
+      episode.title || ""
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const showMessage = (message) => this.showSeasonDownloadDialog({ title, subtitle: message });
+    const findSources = () => void this.openEpisodeDownloadDialog(episode, { chooseSource: true });
+    const showQueued = (queued) =>
+      showMessage(
+        queued.status === "existing"
+          ? t("detail_download_existing", {}, "Already in Downloads.")
+          : t("detail_download_queued", {}, "Download queued.")
+      );
+    const showQueueError = () =>
+      showMessage(t("detail_download_failed", {}, "Could not download this source."));
+    const offline = globalThis.navigator?.onLine === false;
+    const mediaIdentity = this.getEpisodeOfflineMediaId(episode);
+    const buildContext = (stream) => this.createSeasonOfflineDownloadContext(episode, stream);
+
+    if (!chooseSource) {
+      this.showSeasonDownloadDialog({ title, subtitle: episodeLabel });
+      const dialog = this.seasonDownloadDialog;
+      let downloads;
+      try {
+        downloads = await listOfflineDownloads();
+      } catch (_) {
+        if (dialog === this.seasonDownloadDialog) {
+          showMessage(t("detail_download_unavailable", {}, "Downloads are unavailable."));
+        }
+        return true;
+      }
+      if (dialog !== this.seasonDownloadDialog) return true;
+      const verifiedId = this.getOfflineDownloadIdForEpisode(episode);
+      const copies = downloads.filter(
+        (entry) =>
+          entry.status === "completed" &&
+          ((verifiedId && entry.downloadId === verifiedId) ||
+            (mediaIdentity &&
+              (entry.mediaIdentity || createOfflineMediaId(entry)) === mediaIdentity))
+      );
+      const automaticOptions = [
+        ["none", t("detail_download_automatic", {}, "Automatic")],
+        [
+          "preferred",
+          t("detail_download_automatic_preferred", {}, "Automatic + Preferred Subtitle")
+        ],
+        ["all", t("detail_download_automatic_all", {}, "Automatic + All Subtitles")]
+      ];
+      this.showSeasonDownloadDialog({
+        title,
+        actionsClassName: copies.length ? "" : "season-download-mode-actions",
+        subtitle: copies.length
+          ? t("detail_manage_download", {}, "Downloaded · Manage download")
+          : offline
+            ? t("detail_download_offline", {}, "Sources unavailable while offline.")
+            : episodeLabel,
+        buttons: [
+          ...copies.map((copy) => ({
+            label: copy.quality || copy.filename || copy.title || episodeLabel,
+            onAction: () => this.showEpisodeDownloadCopy(episode, copy)
+          })),
+          ...(!offline
+            ? [
+                ...(!copies.length
+                  ? automaticOptions.map(([mode, optionLabel]) => ({
+                      label: optionLabel,
+                      className: "season-download-mode-action",
+                      onAction: () =>
+                        void this.openEpisodeDownloadDialog(episode, {
+                          chooseSource: true,
+                          automaticSubtitleMode: mode
+                        })
+                    }))
+                  : []),
+                {
+                  label: t("detail_download_choose_source", {}, "Choose Source"),
+                  className: "season-download-mode-action season-download-manual-action",
+                  onAction: findSources
+                }
+              ]
+            : [])
+        ]
+      });
+      return true;
+    }
+
+    if (offline) {
+      showMessage(t("detail_download_offline", {}, "Sources unavailable while offline."));
+      return true;
+    }
+    this.showSeasonDownloadDialog({
+      title,
+      actionsClassName: automaticSubtitleMode ? "" : "season-download-source-picker-actions",
+      subtitle: t("detail_download_finding_sources", {}, "Finding sources…")
+    });
+    const dialog = this.seasonDownloadDialog;
+    const onChoose = (source) => {
+      this.closeSeasonDownloadDialog();
+      void this.openOfflineDownloadOptions(source.stream, source, {
+        closeLabel: t("common.close", {}, "Close"),
+        onBack: findSources,
+        onQueued: showQueued,
+        onError: showQueueError
+      });
+    };
+    const picker = automaticSubtitleMode
+      ? null
+      : this.createDownloadSourcePicker(dialog, episodeLabel, buildContext, onChoose);
+    let result;
+    try {
+      result = await this.resolveSeasonEpisodeStreams(episode, { onChunk: picker?.add });
+    } catch (_) {}
+    if (dialog !== this.seasonDownloadDialog) return true;
+    if (picker) {
+      picker.finish(result);
+      return true;
+    }
+    const streams = filterFilenameStreams(
+      flattenSeasonDownloadStreams(result || {}),
+      PlayerSettingsStore.get()
+    );
+    const sources = streams.map(buildContext).filter(canQueueBrowserOfflineDownload);
+    if (!sources.length) {
+      showMessage(t("detail_download_no_sources", {}, "No downloadable sources available."));
+      return true;
+    }
+    const source = sources[0];
+    if (automaticSubtitleMode !== "none") {
+      try {
+        const subtitles = this.createSeasonOfflineSubtitleSnapshot(
+          await this.discoverSeasonEpisodeSubtitles(episode)
+        );
+        const selected =
+          automaticSubtitleMode === "preferred"
+            ? getPreferredOfflineDownloadSubtitles(subtitles, PlayerSettingsStore.get())
+            : subtitles;
+        Object.assign(
+          source,
+          this.createSeasonOfflineSubtitleSelection(automaticSubtitleMode, selected)
+        );
+      } catch (_) {}
+      if (dialog !== this.seasonDownloadDialog) return true;
+    }
+    try {
+      const queued = await enqueueBrowserOfflineDownload(source);
+      if (dialog === this.seasonDownloadDialog) showQueued(queued);
+    } catch (_) {
+      if (dialog === this.seasonDownloadDialog) showQueueError();
+    }
+    return true;
+  },
+
+  showEpisodeDownloadCopy(episode, copy, { confirmDelete = false } = {}) {
+    const back = {
+      label: t("common.back", {}, "Back"),
+      className: "season-download-secondary-action",
+      onAction: () =>
+        confirmDelete
+          ? this.showEpisodeDownloadCopy(episode, copy)
+          : void this.openEpisodeDownloadDialog(episode)
+    };
+    const deleteLabel = t("detail_download_delete", {}, "Delete Download");
+    this.showSeasonDownloadDialog({
+      title: confirmDelete
+        ? deleteLabel
+        : t("detail_manage_download", {}, "Downloaded · Manage download"),
+      subtitle: copy.filename || copy.title || "",
+      buttons: [
+        confirmDelete
+          ? {
+              label: deleteLabel,
+              onAction: async () => {
+                const dialog = this.seasonDownloadDialog;
+                if (this.deletingEpisodeDownload) return;
+                this.deletingEpisodeDownload = true;
+                try {
+                  await deleteBrowserOfflineDownload(copy.downloadId);
+                  await this.refreshOfflineDownloadStatus();
+                  if (dialog === this.seasonDownloadDialog) this.closeSeasonDownloadDialog();
+                } catch (_) {
+                  if (dialog === this.seasonDownloadDialog) {
+                    this.showSeasonDownloadDialog({
+                      title: deleteLabel,
+                      subtitle: t(
+                        "detail_download_delete_failed",
+                        {},
+                        "Could not delete this download."
+                      ),
+                      buttons: [back]
+                    });
+                  }
+                } finally {
+                  this.deletingEpisodeDownload = false;
+                }
+              }
+            }
+          : {
+              label: t("offline.playOffline", {}, "Play Offline"),
+              onAction: () => {
+                this.closeSeasonDownloadDialog();
+                void this.playOfflineDetailDownload(copy, episode);
+              }
+            },
+        ...(!confirmDelete
+          ? [
+              {
+                label: deleteLabel,
+                onAction: () => this.showEpisodeDownloadCopy(episode, copy, { confirmDelete: true })
+              }
+            ]
+          : []),
+        back
+      ]
+    });
+  },
+
   getSeasonDownloadCandidates() {
     return getMissingSeasonEpisodes({
       episodes: this.getSelectedSeasonEpisodes(),
@@ -7408,6 +7633,12 @@ export const MetaDetailsScreen = {
       action: "playManually",
       label: t("choose_stream", {}, "Choose stream")
     });
+    if (Platform.isBrowser() && isBrowserOfflineDownloadSupported()) {
+      options.push({
+        action: "downloadEpisode",
+        label: t("downloads_download", {}, "Download")
+      });
+    }
     // Per episode, because that is the file the subtitle belongs to. The hero
     // button only ever covers whichever episode the hero itself would play.
     if (canOfferOfflineSubtitleHandoff(this.getOfflineSubtitlesForEpisode(episode))) {
@@ -8881,7 +9112,8 @@ export const MetaDetailsScreen = {
         markSeasonUnwatched: "remove_done",
         markPreviousWatched: "playlist_add_check",
         play: "play_arrow",
-        playManually: "play_arrow"
+        playManually: "play_arrow",
+        downloadEpisode: "download"
       }[action] || ""
     );
   },
@@ -9221,6 +9453,10 @@ export const MetaDetailsScreen = {
     if (option.action === "playManually") {
       this.closeEpisodeHoldMenu({ restoreFocus: false });
       return this.startEpisodeFromHoldMenu(episode, { manualSelection: true });
+    }
+    if (option.action === "downloadEpisode") {
+      this.closeEpisodeHoldMenu({ restoreFocus: false });
+      return this.openEpisodeDownloadDialog(episode);
     }
     if (option.action === "toggleWatched") {
       this.closeEpisodeHoldMenu({ restoreFocus: false });
