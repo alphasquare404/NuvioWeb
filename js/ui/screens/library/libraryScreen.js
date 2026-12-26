@@ -1,4 +1,5 @@
 import { Router } from "../../navigation/router.js";
+import { CalendarScreen } from "../calendar/calendarScreen.js";
 import {
   MediaConnectionsStore,
   hasConfiguredMediaServer
@@ -408,6 +409,9 @@ export const LibraryScreen = {
     if (!this.container || Router.getCurrent() !== "library") {
       return;
     }
+    if (this.isCalendarView()) {
+      return;
+    }
     if (this.renderFrame) {
       return;
     }
@@ -421,6 +425,10 @@ export const LibraryScreen = {
   },
 
   handleControllerChange(state = null, change = null) {
+    if (this.isCalendarView()) {
+      this.pendingHydrationState = null;
+      return;
+    }
     const nextState = state || this.controller?.getState?.() || null;
     const canRefreshLibraryContent =
       nextState &&
@@ -522,6 +530,7 @@ export const LibraryScreen = {
       : null;
     this.downloadManagerView = Boolean(params?.downloadManager);
     this.downloadManagerJobs = [];
+    this.calendarView = false;
     this.offlineDownloadsUnsubscribe = null;
 
     this.render();
@@ -610,6 +619,9 @@ export const LibraryScreen = {
       if (this.isSidebarNode(target)) {
         return;
       }
+      if (target.closest?.(".library-calendar-host")) {
+        return;
+      }
       if (target.classList.contains("focusable")) {
         this.setFocusedNode(target);
       }
@@ -633,6 +645,10 @@ export const LibraryScreen = {
         this.controller.setCloudSearchQuery(target.value);
       } else if (target.matches(".library-search-input[data-library-search]")) {
         this.librarySearchQuery = target.value;
+        if (this.isCalendarView()) {
+          CalendarScreen.setEmbeddedSearchQuery?.(target.value);
+          return;
+        }
         if (this.controller?.getState?.()?.viewMode === LIBRARY_VIEW_MODE.CLOUD) {
           this.controller.setCloudSearchQuery(target.value, { notify: false });
         }
@@ -647,6 +663,33 @@ export const LibraryScreen = {
 
   isDownloadManagerView() {
     return Platform.isBrowser() && this.downloadManagerView === true;
+  },
+
+  isCalendarView() {
+    return Platform.isBrowser() && this.calendarView === true;
+  },
+
+  closeCalendarView() {
+    const active = this.isCalendarView();
+    this.calendarView = false;
+    CalendarScreen.unmountEmbedded?.();
+    return active;
+  },
+
+  syncEmbeddedCalendar() {
+    const host = this.container?.querySelector?.("#libraryCalendarHost") || null;
+    const mounted = Boolean(CalendarScreen.isEmbeddedMounted?.());
+    if (!this.isCalendarView()) {
+      if (mounted) CalendarScreen.unmountEmbedded?.();
+      return;
+    }
+    if (!host) return;
+    if (mounted) {
+      CalendarScreen.attachEmbeddedHost?.(host);
+      CalendarScreen.setEmbeddedSearchQuery?.(this.librarySearchQuery || "");
+    } else {
+      void CalendarScreen.mountEmbedded?.(host, { searchQuery: this.librarySearchQuery || "" });
+    }
   },
 
   hasManageableDownloads() {
@@ -874,6 +917,16 @@ export const LibraryScreen = {
         </section>
       `;
     }
+    if (this.isCalendarView()) {
+      return `
+        <section class="library-picker-groups library-saved-picker-groups" id="libraryPickerGroupsMount">
+          <div class="library-picker-row library-saved-picker-row library-primary-filter-row is-calendar-only${toolbarClass}">
+            ${search}
+            ${this.renderCalendarButton()}
+          </div>
+        </section>
+      `;
+    }
     if (this.isDownloadedView()) {
       return `
         <section class="library-picker-groups library-downloaded-picker-groups" id="libraryPickerGroupsMount">
@@ -1063,7 +1116,6 @@ export const LibraryScreen = {
           <div class="library-picker-row library-saved-picker-row library-primary-filter-row${toolbarClass}">
             ${typePickerMarkup}
             ${search}
-            ${this.renderCalendarButton()}
             <button class="library-filter-toggle library-toolbar-icon focusable${expanded ? " is-expanded" : ""}${
               hasActiveFilters ? " has-active-filters" : ""
             }"
@@ -1073,6 +1125,7 @@ export const LibraryScreen = {
                     aria-label="${escapeHtml(t("library_filter_toggle", {}, "Filters"))}">
               ${iconSvg(LIBRARY_FILTER_ICON, "library-filter-toggle-icon")}
             </button>
+            ${this.renderCalendarButton()}
           </div>
           ${
             expanded
@@ -1106,13 +1159,18 @@ export const LibraryScreen = {
 
   renderCalendarButton() {
     if (!Platform.isBrowser() || this.layoutPrefs?.hideCalendar) return "";
-    const label = t("nav_calendar", {}, "Calendar");
+    const active = this.isCalendarView();
+    const label = active
+      ? t("library_calendar_back", {}, "Back to saved")
+      : t("nav_calendar", {}, "Calendar");
     return `
-      <button class="library-calendar-button library-toolbar-icon focusable"
+      <button class="library-calendar-button library-toolbar-icon focusable${active ? " is-active" : ""}"
               type="button"
-              data-action="openCalendar"
+              data-action="selectCalendarLibraryView"
+              data-view-mode="calendar"
+              aria-pressed="${active ? "true" : "false"}"
               aria-label="${escapeHtml(label)}">
-        <span class="material-icons" aria-hidden="true">calendar_month</span>
+        <span class="material-icons" aria-hidden="true">${active ? "arrow_back" : "calendar_month"}</span>
       </button>
     `;
   },
@@ -1142,6 +1200,9 @@ export const LibraryScreen = {
   renderLibraryContentArea(state) {
     if (this.isDownloadManagerView()) {
       return `<div id="libraryContentAreaMount">${this.renderDownloadManagerContent()}</div>`;
+    }
+    if (this.isCalendarView()) {
+      return `<div id="libraryContentAreaMount" class="library-calendar-view"><div id="libraryCalendarHost" class="library-calendar-host"></div></div>`;
     }
     if (this.isDownloadedView()) {
       return `<div id="libraryContentAreaMount">${this.renderDownloadedLibraryContent()}</div>`;
@@ -1207,6 +1268,9 @@ export const LibraryScreen = {
   // Typing must not cost the caret, so only the grid and the count are
   // rewritten -- never the field itself.
   refreshLibraryContentAndCount() {
+    if (this.isCalendarView()) {
+      return;
+    }
     const state = this.controller?.getState?.();
     if (!state || !this.container) {
       return;
@@ -1220,6 +1284,9 @@ export const LibraryScreen = {
   },
 
   getLibrarySearchPlaceholder(state) {
+    if (this.isCalendarView()) {
+      return t("library_search_calendar", {}, "Search calendar");
+    }
     if (this.isDownloadedView() || this.isDownloadManagerView()) {
       return t("library_search_downloads", {}, "Search downloads");
     }
@@ -1603,6 +1670,9 @@ export const LibraryScreen = {
   },
 
   updateRenderedLibraryContent(state, { preservePickerRow = true } = {}) {
+    if (this.isCalendarView()) {
+      return;
+    }
     if (!this.container || !this.container.querySelector(".library-shell")) {
       this.requestRender();
       return;
@@ -2010,7 +2080,11 @@ export const LibraryScreen = {
     // Poster geometry lives in CSS (.library-shell). It used to be written here
     // as an inline custom property, which no stylesheet can override, so a
     // responsive breakpoint could never retune it.
-    if ((state.isLoading || state.isSyncing) && !this.isDownloadedView()) {
+    if (
+      (state.isLoading || state.isSyncing) &&
+      !this.isDownloadedView() &&
+      !this.isCalendarView()
+    ) {
       this.renderLoading();
       ScreenUtils.indexFocusables(this.container);
       if (!this.layoutPrefs?.modernSidebar) {
@@ -2057,6 +2131,7 @@ export const LibraryScreen = {
     `;
     this.libraryRouteEnterPending = false;
 
+    this.syncEmbeddedCalendar();
     this.buildGridRows();
     ScreenUtils.indexFocusables(this.container);
     if (useDesktopNavigation) {
@@ -3051,8 +3126,17 @@ export const LibraryScreen = {
       }
       return;
     }
-    if (action === "openCalendar") {
-      await Router.navigate("calendar");
+    if (action === "selectCalendarLibraryView") {
+      if (this.isCalendarView()) {
+        this.closeCalendarView();
+      } else {
+        this.calendarView = true;
+        this.downloadedView = false;
+        this.downloadManagerView = false;
+      }
+      this.downloadedPickerOpen = false;
+      this.controller.closePicker();
+      this.render();
       return;
     }
     if (action === "togglePicker") {
@@ -3108,6 +3192,7 @@ export const LibraryScreen = {
       return;
     }
     if (action === "selectLibraryViewMode") {
+      this.closeCalendarView();
       this.downloadedView = false;
       this.downloadManagerView = false;
       this.downloadedPickerOpen = false;
@@ -3115,6 +3200,7 @@ export const LibraryScreen = {
       return;
     }
     if (action === "selectDownloadedLibraryView") {
+      this.closeCalendarView();
       this.downloadedView = true;
       this.downloadManagerView = false;
       this.downloadedPickerOpen = false;
@@ -3128,6 +3214,7 @@ export const LibraryScreen = {
       // is the way back: the Downloaded tab stays lit while the manager is
       // open, so pressing it reads as a no-op.
       const toManager = !this.isDownloadManagerView();
+      this.closeCalendarView();
       this.downloadManagerView = toManager;
       this.downloadedView = !toManager;
       this.downloadedPickerOpen = false;
@@ -3308,6 +3395,9 @@ export const LibraryScreen = {
 
   async onKeyDown(event) {
     if (Platform.isBrowser() && event?.target?.closest?.(".desktop-navigation")) {
+      return;
+    }
+    if (event?.target?.closest?.(".library-calendar-host")) {
       return;
     }
     if (Environment.isBackEvent(event)) {
@@ -3491,9 +3581,13 @@ export const LibraryScreen = {
     void Promise.resolve(this.controller.reload({ preserveOverlay: true })).catch((error) => {
       console.warn("Library refresh on reveal failed", error);
     });
+    if (this.isCalendarView()) {
+      CalendarScreen.onEmbeddedRouteRevealed?.({ previousRoute });
+    }
   },
 
   cleanup() {
+    this.closeCalendarView();
     this.unsubscribeMediaServerChanges?.();
     this.unsubscribeMediaServerChanges = null;
     this.pageHeadingCollapseCleanup?.();

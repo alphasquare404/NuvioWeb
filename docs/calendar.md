@@ -1,9 +1,10 @@
 # Calendar
 
 The episode Calendar follows series in the local library, Continue Watching and
-watched history. It opens from a Calendar button in the Saved tab of Library. It
-shows a Month grid and an Agenda list, opens the existing Detail screen for an
-episode, and caches each fetched series schedule locally.
+watched history. It opens inside the Saved tab of Library from a Calendar button
+at the right end of the toolbar, and its back button returns to Saved. It shows a
+Month grid and an Agenda list, opens the existing Detail screen for an episode,
+and caches each fetched series schedule locally.
 
 ## Data flow
 

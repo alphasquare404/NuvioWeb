@@ -58,6 +58,21 @@ function monthKeyOf(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
+function calendarEntryMatchesSearch(entry = {}, query = "") {
+  if (!query) return true;
+  const fields = [
+    entry.name,
+    entry.title,
+    entry.originalName,
+    ...(Array.isArray(entry.episodes) ? entry.episodes.map((episode) => episode?.title) : [])
+  ];
+  return fields.some((value) =>
+    String(value || "")
+      .toLowerCase()
+      .includes(query)
+  );
+}
+
 export const CalendarScreen = {
   getRouteStateKey() {
     return "calendar";
@@ -74,20 +89,17 @@ export const CalendarScreen = {
     };
   },
 
-  async mount(_params = {}, navigationContext = {}) {
-    this.container = document.getElementById("calendar");
-    if (!this.container) {
-      return;
-    }
-    ScreenUtils.show(this.container);
-    this.layoutPrefs = LayoutPreferences.get();
-    if (this.layoutPrefs.hideCalendar) {
-      ScreenUtils.hide(this.container);
-      void Router.navigate("home", {}, { replaceHistory: true });
-      return;
-    }
-
+  initializeView({
+    layoutPrefs = LayoutPreferences.get(),
+    restoredState = null,
+    embedded = false,
+    searchQuery = "",
+    autoFocus = true
+  } = {}) {
+    this.layoutPrefs = layoutPrefs;
     this.destroyed = false;
+    this.embedded = embedded;
+    this.embeddedActive = embedded;
     this.calendarMountToken = Number(this.calendarMountToken || 0) + 1;
     this.isBrowser = Platform.isBrowser();
     this.today = localDateFromKey(localDateKey(new Date())) || new Date();
@@ -103,29 +115,54 @@ export const CalendarScreen = {
     this.snapshot = null;
     this.hasRefreshed = false;
     this.isRefreshing = true;
-    this.autoFocusPending = true;
+    this.autoFocusPending = autoFocus;
     this.restoredFocusKey = "";
     this.lastEpisodeKey = "";
     this.calendarRenderTimer = null;
+    this.searchQuery = String(searchQuery || "");
+    this.embeddedRevealFocusTimer = null;
+
+    if (restoredState && typeof restoredState === "object") {
+      this.viewMode = restoredState.viewMode === "agenda" ? "agenda" : "month";
+      this.selectedMonth = String(restoredState.monthKey || this.selectedMonth);
+      const restoredDate = localDateFromKey(restoredState.selectedDateKey);
+      if (restoredDate) {
+        this.selectedDate = restoredDate;
+      }
+      this.restoredFocusKey = String(restoredState.focusKey || "");
+      this.lastEpisodeKey = String(restoredState.lastEpisodeKey || "");
+      if (!this.restoredFocusKey && this.lastEpisodeKey) {
+        this.restoredFocusKey = `episode:${this.lastEpisodeKey}`;
+      }
+    }
+  },
+
+  async mount(_params = {}, navigationContext = {}) {
+    if (this.embedded) {
+      this.unmountEmbedded();
+    }
+    this.container = document.getElementById("calendar");
+    if (!this.container) {
+      return;
+    }
+    ScreenUtils.show(this.container);
+    const layoutPrefs = LayoutPreferences.get();
+    if (layoutPrefs.hideCalendar) {
+      ScreenUtils.hide(this.container);
+      void Router.navigate("home", {}, { replaceHistory: true });
+      return;
+    }
 
     const restored =
       navigationContext?.restoreRouteState && navigationContext?.restoredState
         ? navigationContext.restoredState
         : null;
-    if (restored && typeof restored === "object") {
-      this.viewMode = restored.viewMode === "agenda" ? "agenda" : "month";
-      this.selectedMonth = String(restored.monthKey || this.selectedMonth);
-      const restoredDate = localDateFromKey(restored.selectedDateKey);
-      if (restoredDate) {
-        this.selectedDate = restoredDate;
-      }
-      this.restoredFocusKey = String(restored.focusKey || "");
-      this.lastEpisodeKey = String(restored.lastEpisodeKey || "");
-      if (!this.restoredFocusKey && this.lastEpisodeKey) {
-        this.restoredFocusKey = `episode:${this.lastEpisodeKey}`;
-      }
-    }
-
+    this.initializeView({
+      layoutPrefs,
+      restoredState: restored,
+      embedded: false,
+      autoFocus: true
+    });
     this.sidebarProfile = null;
     try {
       this.sidebarProfile = await getSidebarProfileState();
@@ -138,6 +175,79 @@ export const CalendarScreen = {
     this.bindCalendarEvents();
     this.render();
     void this.loadCalendarData();
+  },
+
+  async mountEmbedded(host, { searchQuery = "" } = {}) {
+    if (!host) {
+      return;
+    }
+    this.container = host;
+    this.initializeView({
+      layoutPrefs: LayoutPreferences.get(),
+      embedded: true,
+      searchQuery,
+      autoFocus: false
+    });
+    this.sidebarProfile = null;
+    this.snapshot = CalendarRepository.getCachedSnapshot();
+    this.computeCalendarModel();
+    this.bindCalendarEvents();
+    this.render();
+    void this.loadCalendarData();
+  },
+
+  isEmbeddedMounted() {
+    return Boolean(
+      this.embedded &&
+      this.embeddedActive &&
+      !this.destroyed &&
+      this.container &&
+      Router.getCurrent() === "library"
+    );
+  },
+
+  attachEmbeddedHost(host) {
+    if (!this.isEmbeddedMounted() || !host || host === this.container) {
+      return;
+    }
+    this.unbindCalendarEvents();
+    this.container = host;
+    this.bindCalendarEvents();
+    this.render({ preserveFocus: false, preserveScroll: false });
+  },
+
+  setEmbeddedSearchQuery(query) {
+    if (!this.isEmbeddedMounted()) {
+      return;
+    }
+    const next = String(query || "");
+    if (next === (this.searchQuery || "")) {
+      return;
+    }
+    this.searchQuery = next;
+    this.computeCalendarModel();
+    this.render({ preserveFocus: true, preserveScroll: true });
+  },
+
+  unmountEmbedded() {
+    if (!this.embedded) {
+      return;
+    }
+    this.cleanup();
+    this.embedded = false;
+    this.embeddedActive = false;
+  },
+
+  unbindCalendarEvents() {
+    if (this.container && this.calendarClickHandler) {
+      this.container.removeEventListener("click", this.calendarClickHandler);
+    }
+    if (this.container && this.calendarErrorHandler) {
+      this.container.removeEventListener("error", this.calendarErrorHandler, true);
+    }
+    this.calendarClickHandler = null;
+    this.calendarErrorHandler = null;
+    this.calendarEventsBound = false;
   },
 
   bindCalendarEvents() {
@@ -189,6 +299,9 @@ export const CalendarScreen = {
 
   cleanup() {
     this.destroyed = true;
+    if (this.embedded) {
+      this.embeddedActive = false;
+    }
     if (this.hiddenCalendarRedirectTimer) {
       clearTimeout(this.hiddenCalendarRedirectTimer);
       this.hiddenCalendarRedirectTimer = null;
@@ -197,25 +310,44 @@ export const CalendarScreen = {
       clearTimeout(this.revealFocusTimer);
       this.revealFocusTimer = null;
     }
+    if (this.embeddedRevealFocusTimer) {
+      clearTimeout(this.embeddedRevealFocusTimer);
+      this.embeddedRevealFocusTimer = null;
+    }
     this.calendarMountToken = Number(this.calendarMountToken || 0) + 1;
     if (this.calendarRenderTimer) {
       clearTimeout(this.calendarRenderTimer);
       this.calendarRenderTimer = null;
     }
-    if (this.container && this.calendarClickHandler) {
-      this.container.removeEventListener("click", this.calendarClickHandler);
-    }
-    if (this.container && this.calendarErrorHandler) {
-      this.container.removeEventListener("error", this.calendarErrorHandler, true);
-    }
-    this.calendarClickHandler = null;
-    this.calendarErrorHandler = null;
-    this.calendarEventsBound = false;
+    this.unbindCalendarEvents();
     ScreenUtils.hide(this.container);
   },
 
   isMounted() {
-    return !this.destroyed && Boolean(this.container) && Router.getCurrent() === "calendar";
+    if (this.destroyed || !this.container) {
+      return false;
+    }
+    if (this.embedded) {
+      return Boolean(this.embeddedActive) && Router.getCurrent() === "library";
+    }
+    return Router.getCurrent() === "calendar";
+  },
+
+  onEmbeddedRouteRevealed({ previousRoute = "" } = {}) {
+    if (!this.isEmbeddedMounted() || previousRoute !== "detail") {
+      return;
+    }
+    clearTimeout(this.embeddedRevealFocusTimer);
+    this.embeddedRevealFocusTimer = setTimeout(() => {
+      this.embeddedRevealFocusTimer = null;
+      if (!this.isEmbeddedMounted()) {
+        return;
+      }
+      const rowKey = this.lastEpisodeKey ? `episode:${this.lastEpisodeKey}` : "";
+      if (!rowKey || !this.focusCalendarKey(rowKey)) {
+        this.focusInitialCalendarNode();
+      }
+    }, 0);
   },
 
   computeCalendarModel() {
@@ -224,8 +356,13 @@ export const CalendarScreen = {
     const targetIds = Array.isArray(this.targets)
       ? new Set(this.targets.map((target) => String(target.contentId || "")))
       : null;
-    const series = (snapshot.series || []).filter((entry) =>
-      targetIds ? targetIds.has(String(entry.contentId || "")) : true
+    const query = String(this.searchQuery || "")
+      .trim()
+      .toLowerCase();
+    const series = (snapshot.series || []).filter(
+      (entry) =>
+        (!targetIds || targetIds.has(String(entry.contentId || ""))) &&
+        calendarEntryMatchesSearch(entry, query)
     );
 
     this.today = localDateFromKey(localDateKey(new Date())) || this.today || new Date();
@@ -352,6 +489,29 @@ export const CalendarScreen = {
     }
     const activeKey = focusKey || (preserveFocus ? this.captureFocusKey() : "");
     const scrollTop = preserveScroll ? getBrowserVerticalScrollTop(this.container) : null;
+    if (this.embedded) {
+      this.container.innerHTML = `
+        <div class="calendar-embedded-view">
+          ${this.renderCalendarHeader()}
+          <div class="calendar-content">${this.renderCalendarContent()}</div>
+        </div>
+      `;
+      ScreenUtils.indexFocusables(this.container);
+      if (preserveScroll && scrollTop != null) {
+        setBrowserVerticalScrollTop(scrollTop, this.container);
+      }
+      if (this.autoFocusPending) {
+        this.autoFocusPending = false;
+        const key = this.restoredFocusKey || activeKey;
+        this.restoredFocusKey = "";
+        if (!key || !this.focusCalendarKey(key)) {
+          this.focusInitialCalendarNode();
+        }
+      } else if (activeKey) {
+        this.focusCalendarKey(activeKey);
+      }
+      return;
+    }
     const useDesktopNavigation = this.isBrowser;
     const rootNavigation = useDesktopNavigation
       ? renderDesktopNavigation({ selectedRoute: "library", profile: this.sidebarProfile })

@@ -14585,6 +14585,10 @@ html:not([data-nav-placement="top"])
   flex-wrap: nowrap;
 }
 
+.desktop-browser .library-primary-filter-row.is-calendar-only {
+  justify-content: flex-end;
+}
+
 .desktop-browser
   .library-shell.desktop-navigation-enabled
   .library-picker-row.library-primary-filter-row
@@ -14712,7 +14716,8 @@ html:not([data-nav-placement="top"])
   cursor: pointer;
 }
 
-.desktop-browser .library-download-manager-button.is-active {
+.desktop-browser .library-download-manager-button.is-active,
+.desktop-browser .library-calendar-button.is-active {
   border-color: var(--secondary-color);
   color: var(--secondary-color);
 }
@@ -14720,6 +14725,10 @@ html:not([data-nav-placement="top"])
 .desktop-browser .library-download-manager-button .material-icons,
 .desktop-browser .library-calendar-button .material-icons {
   font-size: 22px;
+}
+
+.desktop-browser .library-calendar-button {
+  justify-self: end;
 }
 
 .desktop-browser .library-download-manager-button .library-download-manager-count {
@@ -27619,9 +27628,30 @@ body.quick-setup-tour-open {
     .calendar-today-button,
     .calendar-next-airing,
     .calendar-episode-row
+  ):focus-visible,
+.desktop-browser
+  .library-calendar-host
+  :is(
+    .calendar-cell,
+    .calendar-view-mode,
+    .calendar-month-arrow,
+    .calendar-today-button,
+    .calendar-next-airing,
+    .calendar-episode-row
   ):focus-visible {
   outline: 2px solid var(--focus-color, var(--secondary-color));
   outline-offset: 2px;
+}
+
+/* Calendar is a view inside Library Saved now, not a page of its own. The
+   wrapper keeps its header clear of the filter row without the standalone
+   calendar's full-page top padding. */
+.desktop-browser .library-calendar-host {
+  width: 100%;
+}
+
+.desktop-browser .library-calendar-host .calendar-header {
+  margin-top: 0;
 }
 
 @media (max-width: 900px) {
