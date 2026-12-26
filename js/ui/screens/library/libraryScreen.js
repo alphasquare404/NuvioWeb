@@ -531,6 +531,7 @@ export const LibraryScreen = {
     this.downloadManagerView = Boolean(params?.downloadManager);
     this.downloadManagerJobs = [];
     this.calendarView = false;
+    this.calendarViewMode = this.layoutPrefs?.calendarViewMode === "agenda" ? "agenda" : "month";
     this.offlineDownloadsUnsubscribe = null;
 
     this.render();
@@ -645,10 +646,6 @@ export const LibraryScreen = {
         this.controller.setCloudSearchQuery(target.value);
       } else if (target.matches(".library-search-input[data-library-search]")) {
         this.librarySearchQuery = target.value;
-        if (this.isCalendarView()) {
-          CalendarScreen.setEmbeddedSearchQuery?.(target.value);
-          return;
-        }
         if (this.controller?.getState?.()?.viewMode === LIBRARY_VIEW_MODE.CLOUD) {
           this.controller.setCloudSearchQuery(target.value, { notify: false });
         }
@@ -686,9 +683,8 @@ export const LibraryScreen = {
     if (!host) return;
     if (mounted) {
       CalendarScreen.attachEmbeddedHost?.(host);
-      CalendarScreen.setEmbeddedSearchQuery?.(this.librarySearchQuery || "");
     } else {
-      void CalendarScreen.mountEmbedded?.(host, { searchQuery: this.librarySearchQuery || "" });
+      void CalendarScreen.mountEmbedded?.(host);
     }
   },
 
@@ -921,7 +917,7 @@ export const LibraryScreen = {
       return `
         <section class="library-picker-groups library-saved-picker-groups" id="libraryPickerGroupsMount">
           <div class="library-picker-row library-saved-picker-row library-primary-filter-row is-calendar-only${toolbarClass}">
-            ${search}
+            ${this.renderCalendarViewSwitcher()}
             ${this.renderCalendarButton()}
           </div>
         </section>
@@ -1157,6 +1153,11 @@ export const LibraryScreen = {
     `;
   },
 
+  renderCalendarViewSwitcher() {
+    const mode = this.calendarViewMode === "agenda" ? "agenda" : "month";
+    return CalendarScreen.renderViewSwitcher?.(mode) || "";
+  },
+
   renderCalendarButton() {
     if (!Platform.isBrowser() || this.layoutPrefs?.hideCalendar) return "";
     const active = this.isCalendarView();
@@ -1284,9 +1285,6 @@ export const LibraryScreen = {
   },
 
   getLibrarySearchPlaceholder(state) {
-    if (this.isCalendarView()) {
-      return t("library_search_calendar", {}, "Search calendar");
-    }
     if (this.isDownloadedView() || this.isDownloadManagerView()) {
       return t("library_search_downloads", {}, "Search downloads");
     }
@@ -2115,7 +2113,9 @@ export const LibraryScreen = {
             </div>
             ${this.renderPickerGroups(state)}
             ${
-              libraryUsesInlineSearch() || state.viewMode === LIBRARY_VIEW_MODE.SERVERS
+              libraryUsesInlineSearch() ||
+              state.viewMode === LIBRARY_VIEW_MODE.SERVERS ||
+              this.isCalendarView()
                 ? ""
                 : this.renderLibrarySearchField(state)
             }
@@ -3131,11 +3131,21 @@ export const LibraryScreen = {
         this.closeCalendarView();
       } else {
         this.calendarView = true;
+        this.calendarViewMode =
+          LayoutPreferences.get().calendarViewMode === "agenda" ? "agenda" : "month";
         this.downloadedView = false;
         this.downloadManagerView = false;
       }
       this.downloadedPickerOpen = false;
       this.controller.closePicker();
+      this.render();
+      return;
+    }
+    if (action === "setCalendarView" && this.isCalendarView()) {
+      const mode = node.dataset.viewMode === "agenda" ? "agenda" : "month";
+      this.calendarViewMode = mode;
+      CalendarScreen.setEmbeddedViewMode?.(mode);
+      this.layoutPrefs = LayoutPreferences.get();
       this.render();
       return;
     }

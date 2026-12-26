@@ -33,8 +33,9 @@ async function loadLibraryScreen() {
     globalThis.__calendarAttachCalls = (globalThis.__calendarAttachCalls || 0) + 1;
     globalThis.__calendarAttachHost = host;
   },
-  setEmbeddedSearchQuery: (query) => {
-    globalThis.__calendarLastQuery = query;
+  renderViewSwitcher: (mode = "month") => \`<div class="calendar-view-switcher" data-test-view-switcher="\${mode}"></div>\`,
+  setEmbeddedViewMode: (mode) => {
+    globalThis.__calendarViewMode = mode;
   },
   unmountEmbedded: () => {
     globalThis.__calendarEmbeddedMounted = false;
@@ -168,15 +169,17 @@ test("Library Saved toggles Calendar in place from a far-right toolbar button", 
   const { LibraryScreen } = await loadLibraryScreen();
   const makeScreen = (calendarView = false, hideCalendar = false) => ({
     calendarView,
+    calendarViewMode: "month",
     layoutPrefs: { hideCalendar },
     librarySecondaryFiltersExpanded: false,
     isCalendarView: LibraryScreen.isCalendarView,
     isDownloadManagerView: () => false,
     isDownloadedView: () => false,
     renderPresentationToggle: () => "",
-    renderLibrarySearchButton: () => "",
+    renderLibrarySearchButton: () => `<span data-search-stub></span>`,
     renderPicker: () => "",
     renderCalendarButton: LibraryScreen.renderCalendarButton,
+    renderCalendarViewSwitcher: LibraryScreen.renderCalendarViewSwitcher,
     controller: {
       getSelectedListLabel: () => "All",
       getSelectedTypeLabel: () => "All",
@@ -200,17 +203,21 @@ test("Library Saved toggles Calendar in place from a far-right toolbar button", 
   assert.ok(filterIndex >= 0 && calendarIndex > filterIndex, "Calendar is the far-right action");
   assert.match(saved, /aria-label="Calendar"/);
   assert.match(saved, /calendar_month/);
+  assert.match(saved, /data-search-stub/);
 
   const hidden = LibraryScreen.renderPickerGroups.call(makeScreen(false, true), state);
   assert.doesNotMatch(hidden, /data-action="selectCalendarLibraryView"/);
 
   const calendar = LibraryScreen.renderPickerGroups.call(makeScreen(true), state);
   assert.match(calendar, /is-calendar-only/);
+  assert.match(calendar, /calendar-view-switcher/);
+  assert.match(calendar, /data-test-view-switcher="month"/);
   assert.match(calendar, /aria-label="Back to saved"/);
   assert.match(calendar, /aria-pressed="true"/);
   assert.match(calendar, /arrow_back/);
   assert.match(calendar, /data-action="selectCalendarLibraryView"/);
   assert.doesNotMatch(calendar, /data-action="toggleLibraryFilters"/);
+  assert.doesNotMatch(calendar, /data-search-stub/);
 
   const renders = [];
   const context = {
@@ -228,15 +235,24 @@ test("Library Saved toggles Calendar in place from a far-right toolbar button", 
   globalThis.__libraryNavigations = [];
   await LibraryScreen.activateNode.call(context, node);
   assert.equal(context.calendarView, true);
+  assert.equal(context.calendarViewMode, "month");
   assert.equal(renders.length, 1);
   assert.deepEqual(globalThis.__libraryNavigations, []);
+
+  globalThis.__calendarViewMode = "month";
+  await LibraryScreen.activateNode.call(context, {
+    dataset: { action: "setCalendarView", viewMode: "agenda" }
+  });
+  assert.equal(context.calendarViewMode, "agenda");
+  assert.equal(globalThis.__calendarViewMode, "agenda");
+  assert.equal(renders.length, 2);
 
   context.calendarView = true;
   globalThis.__calendarUnmountCalls = 0;
   await LibraryScreen.activateNode.call(context, node);
   assert.equal(context.calendarView, false);
   assert.equal(globalThis.__calendarUnmountCalls, 1);
-  assert.equal(renders.length, 2);
+  assert.equal(renders.length, 3);
 });
 
 test("Library mounts Calendar into its own page and unmounts it when leaving Saved", async () => {
@@ -244,7 +260,6 @@ test("Library mounts Calendar into its own page and unmounts it when leaving Sav
   const host = {};
   const context = {
     calendarView: true,
-    librarySearchQuery: "kaguya",
     isCalendarView: LibraryScreen.isCalendarView,
     container: { querySelector: (selector) => (selector === "#libraryCalendarHost" ? host : null) }
   };
@@ -255,11 +270,9 @@ test("Library mounts Calendar into its own page and unmounts it when leaving Sav
   LibraryScreen.syncEmbeddedCalendar.call(context);
   assert.equal(globalThis.__calendarMountCalls, 1);
   assert.equal(globalThis.__calendarMountArgs.host, host);
-  assert.equal(globalThis.__calendarMountArgs.options.searchQuery, "kaguya");
 
   LibraryScreen.syncEmbeddedCalendar.call(context);
   assert.equal(globalThis.__calendarAttachCalls, 1);
-  assert.equal(globalThis.__calendarLastQuery, "kaguya");
 
   globalThis.__calendarUnmountCalls = 0;
   LibraryScreen.syncEmbeddedCalendar.call({ ...context, calendarView: false });

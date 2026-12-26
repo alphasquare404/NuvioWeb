@@ -1904,7 +1904,6 @@
     <string name="library_download_manager">Download manager</string>
     <string name="library_download_manager_back">Back to downloaded</string>
     <string name="library_calendar_back">Back to saved</string>
-    <string name="library_search_calendar">Search calendar</string>
     <string name="library_count_titles">{{count}} titles</string>
     <string name="library_count_files">{{count}} files</string>
     <string name="library_count_title_one">{{count}} title</string>

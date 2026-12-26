@@ -14586,7 +14586,7 @@ html:not([data-nav-placement="top"])
 }
 
 .desktop-browser .library-primary-filter-row.is-calendar-only {
-  justify-content: flex-end;
+  justify-content: space-between;
 }
 
 .desktop-browser
@@ -27644,14 +27644,17 @@ body.quick-setup-tour-open {
 }
 
 /* Calendar is a view inside Library Saved now, not a page of its own. The
-   wrapper keeps its header clear of the filter row without the standalone
-   calendar's full-page top padding. */
+   toolbar owns the Month/Agenda switch, so the host only carries calendar
+   content without the standalone calendar's full-page top padding. */
 .desktop-browser .library-calendar-host {
   width: 100%;
 }
 
-.desktop-browser .library-calendar-host .calendar-header {
-  margin-top: 0;
+.desktop-browser
+  .library-primary-filter-row.is-calendar-only
+  .calendar-view-mode:focus-visible {
+  outline: 2px solid var(--focus-color, var(--secondary-color));
+  outline-offset: 2px;
 }
 
 @media (max-width: 900px) {
@@ -27683,6 +27686,14 @@ body.quick-setup-tour-open {
   .desktop-browser .calendar-view-mode {
     flex: 1 1 0;
     justify-content: center;
+  }
+
+  .desktop-browser
+    .library-primary-filter-row.is-calendar-only
+    .calendar-view-switcher {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 0;
   }
 
   .desktop-browser .calendar-month-main,

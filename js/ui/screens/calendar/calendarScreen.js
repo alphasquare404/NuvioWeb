@@ -58,21 +58,6 @@ function monthKeyOf(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function calendarEntryMatchesSearch(entry = {}, query = "") {
-  if (!query) return true;
-  const fields = [
-    entry.name,
-    entry.title,
-    entry.originalName,
-    ...(Array.isArray(entry.episodes) ? entry.episodes.map((episode) => episode?.title) : [])
-  ];
-  return fields.some((value) =>
-    String(value || "")
-      .toLowerCase()
-      .includes(query)
-  );
-}
-
 export const CalendarScreen = {
   getRouteStateKey() {
     return "calendar";
@@ -93,7 +78,6 @@ export const CalendarScreen = {
     layoutPrefs = LayoutPreferences.get(),
     restoredState = null,
     embedded = false,
-    searchQuery = "",
     autoFocus = true
   } = {}) {
     this.layoutPrefs = layoutPrefs;
@@ -119,7 +103,6 @@ export const CalendarScreen = {
     this.restoredFocusKey = "";
     this.lastEpisodeKey = "";
     this.calendarRenderTimer = null;
-    this.searchQuery = String(searchQuery || "");
     this.embeddedRevealFocusTimer = null;
 
     if (restoredState && typeof restoredState === "object") {
@@ -177,7 +160,7 @@ export const CalendarScreen = {
     void this.loadCalendarData();
   },
 
-  async mountEmbedded(host, { searchQuery = "" } = {}) {
+  async mountEmbedded(host) {
     if (!host) {
       return;
     }
@@ -185,7 +168,6 @@ export const CalendarScreen = {
     this.initializeView({
       layoutPrefs: LayoutPreferences.get(),
       embedded: true,
-      searchQuery,
       autoFocus: false
     });
     this.sidebarProfile = null;
@@ -216,17 +198,19 @@ export const CalendarScreen = {
     this.render({ preserveFocus: false, preserveScroll: false });
   },
 
-  setEmbeddedSearchQuery(query) {
-    if (!this.isEmbeddedMounted()) {
-      return;
+  setEmbeddedViewMode(mode) {
+    if (!this.embedded) {
+      return false;
     }
-    const next = String(query || "");
-    if (next === (this.searchQuery || "")) {
-      return;
+    const next = mode === "agenda" ? "agenda" : "month";
+    if (next === this.viewMode) {
+      return false;
     }
-    this.searchQuery = next;
-    this.computeCalendarModel();
-    this.render({ preserveFocus: true, preserveScroll: true });
+    this.viewMode = next;
+    this.autoFocusPending = false;
+    LayoutPreferences.set({ calendarViewMode: next });
+    this.layoutPrefs = LayoutPreferences.get();
+    return true;
   },
 
   unmountEmbedded() {
@@ -356,13 +340,8 @@ export const CalendarScreen = {
     const targetIds = Array.isArray(this.targets)
       ? new Set(this.targets.map((target) => String(target.contentId || "")))
       : null;
-    const query = String(this.searchQuery || "")
-      .trim()
-      .toLowerCase();
-    const series = (snapshot.series || []).filter(
-      (entry) =>
-        (!targetIds || targetIds.has(String(entry.contentId || ""))) &&
-        calendarEntryMatchesSearch(entry, query)
+    const series = (snapshot.series || []).filter((entry) =>
+      targetIds ? targetIds.has(String(entry.contentId || "")) : true
     );
 
     this.today = localDateFromKey(localDateKey(new Date())) || this.today || new Date();
@@ -492,7 +471,6 @@ export const CalendarScreen = {
     if (this.embedded) {
       this.container.innerHTML = `
         <div class="calendar-embedded-view">
-          ${this.renderCalendarHeader()}
           <div class="calendar-content">${this.renderCalendarContent()}</div>
         </div>
       `;
@@ -555,6 +533,15 @@ export const CalendarScreen = {
     }
   },
 
+  renderViewSwitcher(selectedMode = this.viewMode) {
+    return `
+      <div class="calendar-view-switcher" role="tablist" aria-label="${escapeAttribute(t("calendar_title", {}, "Calendar"))}">
+        ${this.renderViewModeButton("month", "calendar_view_month", "Month", selectedMode)}
+        ${this.renderViewModeButton("agenda", "calendar_view_agenda", "Agenda", selectedMode)}
+      </div>
+    `;
+  },
+
   renderCalendarHeader() {
     const updating = Boolean(this.isRefreshing && (this.allDays || []).length);
     return `
@@ -563,16 +550,13 @@ export const CalendarScreen = {
           <h1 class="calendar-title">${escapeHtml(t("calendar_title", {}, "Calendar"))}</h1>
           <span class="calendar-updating${updating ? " is-visible" : ""}" aria-live="polite" aria-hidden="${updating ? "false" : "true"}">${escapeHtml(t("calendar_updating", {}, "Updating…"))}</span>
         </div>
-        <div class="calendar-view-switcher" role="tablist" aria-label="${escapeAttribute(t("calendar_title", {}, "Calendar"))}">
-          ${this.renderViewModeButton("month", "calendar_view_month", "Month")}
-          ${this.renderViewModeButton("agenda", "calendar_view_agenda", "Agenda")}
-        </div>
+        ${this.renderViewSwitcher()}
       </header>
     `;
   },
 
-  renderViewModeButton(mode, labelKey, fallback) {
-    const selected = this.viewMode === mode;
+  renderViewModeButton(mode, labelKey, fallback, selectedMode = this.viewMode) {
+    const selected = selectedMode === mode;
     return `
       <button type="button"
               class="calendar-view-mode focusable${selected ? " is-selected" : ""}"
