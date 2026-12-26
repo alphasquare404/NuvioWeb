@@ -33,6 +33,7 @@ const ACCOUNT_LOCAL_STORAGE_KEYS = new Set([
   "providerCredentialSyncPendingProfiles",
   "homeContinueWatchingDisplaySnapshot",
   "homeContinueWatchingEnrichmentCache",
+  "calendarSnapshots",
   "browserProfileAvatarCacheIndex",
   "memberAccessCache",
   "manualSyncCode",
@@ -207,6 +208,24 @@ export function clearProfileLocalData(profileId, storage = globalThis.localStora
         delete value.profiles[pid];
         storage.setItem(key, JSON.stringify(value));
         changed = true;
+        return;
+      }
+      // Calendar snapshots are keyed `local_p2` / `<account>_p2`, one scope per
+      // profile, rather than by an id inside a profile map. A recycled slot must
+      // not inherit that profile's series cache.
+      if (value.scopes && typeof value.scopes === "object" && !Array.isArray(value.scopes)) {
+        const suffix = `_p${pid}`;
+        let removed = false;
+        Object.keys(value.scopes).forEach((scope) => {
+          if (scope.endsWith(suffix)) {
+            delete value.scopes[scope];
+            removed = true;
+          }
+        });
+        if (removed) {
+          storage.setItem(key, JSON.stringify(value));
+          changed = true;
+        }
         return;
       }
       // Plain maps keyed by profile id, such as the sync baselines. Only a

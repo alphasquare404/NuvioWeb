@@ -823,6 +823,8 @@ const FEATURE_ADAPTERS = {
         show_full_release_date: layout.showFullReleaseDate !== false,
         blur_unwatched_episodes: Boolean(layout.blurUnwatchedEpisodes),
         hide_unreleased_content: Boolean(layout.hideUnreleasedContent),
+        hide_calendar: Boolean(layout.hideCalendar),
+        calendar_view_mode: layout.calendarViewMode === "agenda" ? "AGENDA" : "MONTH",
         use_episode_thumbnails_in_cw: layout.useEpisodeThumbnailsInCw !== false,
         blur_continue_watching_next_up: Boolean(layout.blurContinueWatchingNextUp),
         show_unaired_next_up: layout.showUnairedNextUp !== false,
@@ -859,6 +861,7 @@ const FEATURE_ADAPTERS = {
         "detail_page_trailer_button_enabled",
         "blur_unwatched_episodes",
         "hide_unreleased_content",
+        "hide_calendar",
         "use_episode_thumbnails_in_cw",
         "blur_continue_watching_next_up",
         "show_unaired_next_up",
@@ -888,6 +891,10 @@ const FEATURE_ADAPTERS = {
         projected.discover_location = normalizeDiscoverLocationForAndroid(
           raw.search_discover_enabled === false ? "OFF" : "IN_SEARCH"
         );
+      }
+      if (stringOrNull(raw.calendar_view_mode)) {
+        projected.calendar_view_mode =
+          String(raw.calendar_view_mode).trim().toUpperCase() === "AGENDA" ? "AGENDA" : "MONTH";
       }
       if (stringOrNull(raw.focused_poster_backdrop_trailer_playback_target)) {
         projected.focused_poster_backdrop_trailer_playback_target =
@@ -1051,6 +1058,13 @@ const FEATURE_ADAPTERS = {
       }
       if (booleanOrNull(raw.hide_unreleased_content) != null) {
         partial.hideUnreleasedContent = Boolean(raw.hide_unreleased_content);
+      }
+      if (booleanOrNull(raw.hide_calendar) != null) {
+        partial.hideCalendar = Boolean(raw.hide_calendar);
+      }
+      if (stringOrNull(raw.calendar_view_mode)) {
+        partial.calendarViewMode =
+          String(raw.calendar_view_mode).trim().toUpperCase() === "AGENDA" ? "agenda" : "month";
       }
       if (booleanOrNull(raw.use_episode_thumbnails_in_cw) != null) {
         partial.useEpisodeThumbnailsInCw = Boolean(raw.use_episode_thumbnails_in_cw);

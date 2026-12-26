@@ -609,6 +609,17 @@ export const I18n = {
     return interpolate(options?.fallback ?? key, params);
   },
 
+  getQuantityString(key, quantity, params = [], options = {}) {
+    const count = Number(quantity) || 0;
+    const pluralSuffix = Math.abs(count) === 1 ? "one" : "other";
+    const pluralKey = `${key}_${pluralSuffix}`;
+    const localized = this.t(pluralKey, params, {
+      ...options,
+      fallback: options?.fallback?.[pluralSuffix] ?? options?.fallback ?? ""
+    });
+    return localized || this.t(pluralKey, params, { ...options, fallback: pluralKey });
+  },
+
   apply() {
     const locale = this.getLocale();
     if (typeof document !== "undefined" && document?.documentElement) {

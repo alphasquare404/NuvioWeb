@@ -272,6 +272,31 @@ async function deleteWatchedItemsFromCloud(items = []) {
   }
 }
 
+// Android CalendarRepository's Trakt sibling projection: watched shows from one
+// account can be spelled under several catalog ids, and the calendar groups
+// those aliases instead of showing the same series twice.
+export function buildTraktShowIdSiblings(shows = []) {
+  const siblings = new Map();
+  (Array.isArray(shows) ? shows : []).forEach((show) => {
+    const keys = Array.from(watchedItemIdentityValues({ ...show, type: "series" })).filter(Boolean);
+    if (keys.length <= 1) return;
+    keys.forEach((key) => {
+      if (siblings.has(key)) {
+        const existing = siblings.get(key);
+        existing.clear();
+        existing.add("__ambiguous__");
+        return;
+      }
+      siblings.set(key, new Set(keys.filter((value) => value !== key)));
+    });
+  });
+  const result = {};
+  siblings.forEach((group, alias) => {
+    if (group.size) result[alias] = Array.from(group);
+  });
+  return result;
+}
+
 class WatchedItemsRepository {
   /**
    * Watched items this device recorded, without a provider's history merged in.
@@ -565,6 +590,19 @@ class WatchedItemsRepository {
       })().catch((error) => {
         console.warn("MDBList watched history removal failed", error);
       });
+    }
+  }
+
+  async getTraktShowIdSiblings() {
+    if (!shouldUseTrakt()) {
+      return {};
+    }
+    try {
+      const shows = await TraktAuthService.fetchWatchedShows();
+      return buildTraktShowIdSiblings(shows);
+    } catch (error) {
+      console.warn("Trakt watched shows lookup failed", error);
+      return {};
     }
   }
 

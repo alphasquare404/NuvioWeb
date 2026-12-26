@@ -17,19 +17,21 @@ class MetaRepository {
     this.inFlightMetaAll = new Map();
   }
 
-  async getMeta(addonBaseUrl, type, id) {
+  async getMeta(addonBaseUrl, type, id, options = {}) {
     if (isMediaCatalogBase(addonBaseUrl) || mediaTitleRef(id)) {
       return safeApiCall(() => loadMediaTitle(id));
     }
+    const useCache = options?.bypassCache !== true;
     const normalizedType = String(type || "").trim();
     const normalizedId = String(id || "").trim();
     const cacheKey = `${addonRepository.canonicalizeUrl(addonBaseUrl)}:${normalizedType}:${normalizedId}`;
-    if (this.metaCache.has(cacheKey)) {
+    if (useCache && this.metaCache.has(cacheKey)) {
       return { status: "success", data: this.metaCache.get(cacheKey) };
     }
 
-    if (this.inFlightMeta.has(cacheKey)) {
-      return this.inFlightMeta.get(cacheKey);
+    const inFlightKey = useCache ? cacheKey : `${cacheKey}:fresh`;
+    if (this.inFlightMeta.has(inFlightKey)) {
+      return this.inFlightMeta.get(inFlightKey);
     }
 
     const request = (async () => {
@@ -44,29 +46,33 @@ class MetaRepository {
         return { status: "error", message: "Meta not found", code: 404 };
       }
 
-      this.metaCache.set(cacheKey, meta);
+      if (useCache) {
+        this.metaCache.set(cacheKey, meta);
+      }
       return { status: "success", data: meta };
     })();
 
-    this.inFlightMeta.set(cacheKey, request);
+    this.inFlightMeta.set(inFlightKey, request);
     try {
       return await request;
     } finally {
-      this.inFlightMeta.delete(cacheKey);
+      this.inFlightMeta.delete(inFlightKey);
     }
   }
 
-  async getMetaFromAllAddons(type, id) {
+  async getMetaFromAllAddons(type, id, options = {}) {
     if (mediaTitleRef(id)) return safeApiCall(() => loadMediaTitle(id));
+    const bypassCache = options?.bypassCache === true;
     const requestedType = String(type || "").trim();
     const inferredType = this.inferCanonicalType(requestedType, id);
     const cacheKey = `all:${requestedType}:${inferredType}:${String(id || "").trim()}`;
-    if (this.metaCache.has(cacheKey)) {
+    if (!bypassCache && this.metaCache.has(cacheKey)) {
       return { status: "success", data: this.metaCache.get(cacheKey) };
     }
 
-    if (this.inFlightMetaAll.has(cacheKey)) {
-      return this.inFlightMetaAll.get(cacheKey);
+    const inFlightKey = bypassCache ? `${cacheKey}:fresh` : cacheKey;
+    if (this.inFlightMetaAll.has(inFlightKey)) {
+      return this.inFlightMetaAll.get(inFlightKey);
     }
 
     const request = (async () => {
@@ -143,23 +149,81 @@ class MetaRepository {
         });
       }
 
+      let lastError = null;
       for (const { addon, type: candidateType } of candidates) {
-        const result = await this.getMeta(addon.baseUrl, candidateType, id);
+        const result = await this.getMeta(addon.baseUrl, candidateType, id, { bypassCache });
         if (result.status === "success") {
-          this.metaCache.set(cacheKey, result.data);
+          if (!bypassCache) {
+            this.metaCache.set(cacheKey, result.data);
+          }
           return result;
+        }
+        if (Number(result?.code) !== 404) {
+          lastError = result;
         }
       }
 
-      return { status: "error", message: "Meta not found in installed addons", code: 404 };
+      return (
+        lastError || { status: "error", message: "Meta not found in installed addons", code: 404 }
+      );
     })();
 
-    this.inFlightMetaAll.set(cacheKey, request);
+    this.inFlightMetaAll.set(inFlightKey, request);
     try {
       return await request;
     } finally {
-      this.inFlightMetaAll.delete(cacheKey);
+      this.inFlightMetaAll.delete(inFlightKey);
     }
+  }
+
+  // A light /meta read for the Calendar: only the episode list and the series
+  // artwork are needed, and the result must not pull the full Detail shape
+  // into a screen that only groups release dates.
+  async getEpisodeSchedule(type, id) {
+    if (mediaTitleRef(id)) {
+      return { status: "missing" };
+    }
+    const scheduleId = String(id || "").trim();
+    if (!scheduleId) {
+      return { status: "missing" };
+    }
+    const result = await this.getMetaFromAllAddons(type, scheduleId, { bypassCache: true });
+    if (result?.status === "success" && result.data) {
+      const meta = result.data;
+      const episodes = (Array.isArray(meta.videos) ? meta.videos : [])
+        .map((video) => {
+          const videoId = String(video?.id || video?.videoId || "").trim();
+          const season = Number(video?.season);
+          const episode = Number(video?.episode ?? video?.number);
+          const released = String(video?.released || "").trim();
+          if (!videoId || !(season > 0) || !(episode > 0) || !released) {
+            return null;
+          }
+          return {
+            videoId,
+            season,
+            episode,
+            title: String(video?.name || video?.title || "").trim() || null,
+            released,
+            thumbnail: String(video?.thumbnail || "").trim() || null
+          };
+        })
+        .filter(Boolean);
+      return {
+        status: "found",
+        schedule: {
+          name: String(meta.name || "").trim() || null,
+          poster: meta.poster || null,
+          background: meta.background || null,
+          logo: meta.logo || null,
+          episodes
+        }
+      };
+    }
+    if (Number(result?.code) === 404) {
+      return { status: "missing" };
+    }
+    return { status: "failed" };
   }
 
   invalidateDetailCache(id) {

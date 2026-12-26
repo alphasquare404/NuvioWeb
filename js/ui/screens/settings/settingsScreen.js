@@ -5161,6 +5161,11 @@ export const SettingsScreen = {
         hideUnreleasedContent: !LayoutPreferences.get().hideUnreleasedContent
       });
     });
+    this.actionMap.set("layout:hideCalendar", () => {
+      LayoutPreferences.set({
+        hideCalendar: !LayoutPreferences.get().hideCalendar
+      });
+    });
     this.actionMap.set("layout:useEpisodeThumbnailsInCw", () => {
       LayoutPreferences.set({
         useEpisodeThumbnailsInCw: !LayoutPreferences.get().useEpisodeThumbnailsInCw
@@ -5588,6 +5593,12 @@ export const SettingsScreen = {
           subtitle: t("settings.layout.hideUnreleased.subtitle"),
           checked: Boolean(model.layout.hideUnreleasedContent)
         })}
+        ${this.renderToggleRow({
+          focusKey: "layout:hideCalendar",
+          title: t("layout_hide_calendar", {}, "Hide Calendar"),
+          subtitle: t("layout_hide_calendar_sub", {}, "Remove Calendar from the navigation."),
+          checked: Boolean(model.layout.hideCalendar)
+        })}
         ${
           isDesktopBrowser
             ? this.renderCollapsibleRow({
@@ -5605,6 +5616,8 @@ export const SettingsScreen = {
       </div>
     `;
 
+    const episodeThumbnailsApply =
+      String(model.layout.continueWatchingCardStyle || "card") !== "poster";
     const continueWatchingBody = `
       <div class="settings-stack">
         ${
@@ -5627,11 +5640,21 @@ export const SettingsScreen = {
         }
         ${this.renderToggleRow({
           focusKey: "layout:useEpisodeThumbnailsInCw",
-          title: t("settings.layout.useEpisodeThumbnailsInCw.title", {}, "Use Episode Thumbnails"),
-          subtitle: t(
-            "settings.layout.useEpisodeThumbnailsInCw.subtitle",
+          title: t(
+            episodeThumbnailsApply
+              ? "settings.layout.useEpisodeThumbnailsInCw.title"
+              : "layout_use_episode_thumbnails_calendar",
             {},
-            "Show episode artwork in Continue Watching cards."
+            episodeThumbnailsApply ? "Use Episode Thumbnails" : "Use Episode Thumbnails in Calendar"
+          ),
+          subtitle: t(
+            episodeThumbnailsApply
+              ? "settings.layout.useEpisodeThumbnailsInCw.subtitle"
+              : "layout_use_episode_thumbnails_calendar_sub",
+            {},
+            episodeThumbnailsApply
+              ? "Show episode artwork in Continue Watching cards."
+              : "Poster cards do not show episode thumbnails, so this applies only to the episode calendar. When disabled, uses backdrop."
           ),
           checked: model.layout.useEpisodeThumbnailsInCw !== false
         })}
@@ -5640,14 +5663,20 @@ export const SettingsScreen = {
             ? this.renderToggleRow({
                 focusKey: "layout:blurContinueWatchingNextUp",
                 title: t(
-                  "settings.layout.blurContinueWatchingNextUp.title",
+                  episodeThumbnailsApply
+                    ? "settings.layout.blurContinueWatchingNextUp.title"
+                    : "layout_blur_calendar",
                   {},
-                  "Blur Next Up Artwork"
+                  episodeThumbnailsApply ? "Blur Next Up Artwork" : "Blur Unwatched in Calendar"
                 ),
                 subtitle: t(
-                  "settings.layout.blurContinueWatchingNextUp.subtitle",
+                  episodeThumbnailsApply
+                    ? "settings.layout.blurContinueWatchingNextUp.subtitle"
+                    : "layout_blur_calendar_sub",
                   {},
-                  "Blur upcoming episode artwork in Continue Watching."
+                  episodeThumbnailsApply
+                    ? "Blur upcoming episode artwork in Continue Watching."
+                    : "Poster cards do not show episode thumbnails, so this applies only to the episode calendar."
                 ),
                 checked: Boolean(model.layout.blurContinueWatchingNextUp)
               })

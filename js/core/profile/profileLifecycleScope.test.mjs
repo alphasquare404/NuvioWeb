@@ -65,6 +65,14 @@ test("F14: deleting a profile purges the history its slot would inherit", async 
     1: { lastSuccessfulPushAt: 1_000 },
     2: { lastSuccessfulPushAt: 2_000 }
   });
+  LocalStore.set("calendarSnapshots", {
+    scopes: {
+      local_p1: { series: [], cursor: null, pending: [], retries: {} },
+      local_p2: { series: [], cursor: null, pending: [], retries: {} },
+      "user-a_p1": { series: [], cursor: null, pending: [], retries: {} },
+      "user-a_p2": { series: [], cursor: null, pending: [], retries: {} }
+    }
+  });
   TraktAuthStore.saveToken({ access_token: "old-token", refresh_token: "old-refresh" }, "2");
 
   assert.equal(await ProfileManager.deleteProfile("2"), true);
@@ -72,6 +80,10 @@ test("F14: deleting a profile purges the history its slot would inherit", async 
   assert.equal(WatchedItemsStore.listForProfile("2").length, 0);
   assert.equal(WatchProgressStore.listForProfile("2").length, 0);
   assert.equal(LocalStore.get("watchedItemsSyncState")["2"], undefined);
+  assert.deepEqual(Object.keys(LocalStore.get("calendarSnapshots").scopes).sort(), [
+    "local_p1",
+    "user-a_p1"
+  ]);
   assert.equal(TraktAuthStore.get("2").accessToken, null);
   // The surviving profile is untouched.
   assert.equal(WatchedItemsStore.listForProfile("1")[0].contentId, "primary-history");

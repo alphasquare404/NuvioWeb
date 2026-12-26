@@ -56,6 +56,8 @@ const DEFAULTS = {
   modernSidebar: false,
   modernSidebarBlur: false,
   hideUnreleasedContent: false,
+  hideCalendar: false,
+  calendarViewMode: "month",
   showFullReleaseDate: true,
   useEpisodeThumbnailsInCw: true,
   blurContinueWatchingNextUp: false,
@@ -277,6 +279,9 @@ function normalizeLayoutPreferences(value = {}) {
     showFullReleaseDate: merged.showFullReleaseDate !== false,
     detailPageTrailerButtonEnabled: Boolean(merged.detailPageTrailerButtonEnabled),
     blurUnwatchedEpisodes: Boolean(merged.blurUnwatchedEpisodes),
+    hideCalendar: Boolean(merged.hideCalendar),
+    calendarViewMode:
+      String(merged.calendarViewMode || "month").toLowerCase() === "agenda" ? "agenda" : "month",
     useEpisodeThumbnailsInCw: merged.useEpisodeThumbnailsInCw !== false,
     blurContinueWatchingNextUp: Boolean(merged.blurContinueWatchingNextUp),
     showUnairedNextUp: merged.showUnairedNextUp !== false,
@@ -364,6 +369,10 @@ function applyLayoutPresentation(settings) {
   root.dataset.navSidebarSide = normalizeBrowserNavigationSidebarSide(
     settings.browserNavigationSidebarSide
   );
+  // Screens are cached while suspended, so hiding Calendar only at render time
+  // left the old button in a resumed screen. A document-level attribute reaches
+  // every navigation layer at once, including one that was rendered earlier.
+  root.dataset.calendarHidden = settings.hideCalendar ? "true" : "false";
 }
 
 export const LayoutPreferences = {
