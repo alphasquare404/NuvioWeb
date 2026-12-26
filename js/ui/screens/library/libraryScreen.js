@@ -2099,8 +2099,8 @@ export const LibraryScreen = {
             ? renderDesktopNavigation({ selectedRoute: "library", profile: this.sidebarProfile })
             : this.renderSidebar()
         }
-        <main class="home-main library-main">
-          <section class="library-page">
+        <main class="home-main library-main${this.isCalendarView() ? " is-calendar-view" : ""}">
+          <section class="library-page${this.isCalendarView() ? " is-calendar-view" : ""}">
             <header class="library-page-header page-heading" data-page-heading>
               <div class="library-page-heading">
                 <h1 class="library-page-title page-heading-title">${escapeHtml(t("library_title", {}, "Library"))}</h1>

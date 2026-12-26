@@ -27650,6 +27650,69 @@ body.quick-setup-tour-open {
   width: 100%;
 }
 
+/* The standalone Calendar centers its content in a 1440px column. Inside
+   Library that leaves the Calendar narrower than the toolbar it sits under,
+   so the embedded view follows the page width instead. */
+.desktop-browser .library-calendar-host .calendar-content {
+  max-width: none;
+  margin-inline: 0;
+}
+
+/* Let the embedded Calendar fill the rest of the desktop page rather than
+   floating as a short card in the middle of the screen. */
+@media (min-width: 901px) {
+  .desktop-browser
+    .library-shell.desktop-navigation-enabled
+    > .library-main.is-calendar-view {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .desktop-browser
+    .library-shell.desktop-navigation-enabled
+    .library-page.is-calendar-view {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .desktop-browser .library-page.is-calendar-view .library-calendar-view {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .desktop-browser .library-page.is-calendar-view .library-calendar-host {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .desktop-browser .library-page.is-calendar-view .calendar-embedded-view {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .desktop-browser
+    .library-page.is-calendar-view
+    .calendar-embedded-view
+    > .calendar-content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .desktop-browser .library-page.is-calendar-view .calendar-empty-state {
+    flex: 1;
+  }
+}
+
 .desktop-browser
   .library-primary-filter-row.is-calendar-only
   .calendar-view-mode:focus-visible {
