@@ -27849,3 +27849,623 @@ html[data-calendar-hidden="true"] .modern-sidebar-panel [data-action="gotoCalend
 html[data-calendar-hidden="true"] .library-calendar-button {
   display: none !important;
 }
+
+/* ---------------------------------------------------------------------------
+   Settings → Content & Discovery → Media servers. The page replaces the
+   discovery tabs while it is open, like the native settings subpages.
+   --------------------------------------------------------------------------- */
+.desktop-browser .settings-shell .settings-content-header.media-servers-header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  margin: 0 0 18px;
+  padding: 2px 0 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.desktop-browser .settings-shell .media-servers-back {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-color);
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.desktop-browser .settings-shell .media-servers-back .material-icons {
+  font-size: 28px;
+  line-height: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser .settings-shell .media-servers-back:hover {
+    background: color-mix(in srgb, var(--text-color) 9%, transparent);
+  }
+}
+
+.desktop-browser .settings-shell .media-servers-back.focused,
+.desktop-browser .settings-shell .media-servers-back:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: 2px;
+}
+
+.desktop-browser .settings-shell .media-servers-header .settings-header-copy {
+  display: block;
+  min-width: 0;
+  margin: 0;
+}
+
+.desktop-browser .settings-shell .media-servers-title {
+  margin: 0;
+  color: var(--text-color);
+  font-size: clamp(26px, 2vw, 32px);
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.desktop-browser .settings-shell .media-servers-page {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  width: 100%;
+  min-width: 0;
+  padding-bottom: 16px;
+}
+
+.desktop-browser .settings-shell .media-servers-section {
+  min-width: 0;
+}
+
+.desktop-browser .settings-shell .media-servers-section-label {
+  margin: 0 0 10px;
+  padding: 0 4px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.desktop-browser .settings-shell .media-servers-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--settings-list-edge, var(--border-color));
+  border-radius: var(--settings-list-radius, 18px);
+  background: var(--settings-list-surface, color-mix(in srgb, var(--bg-elevated) 55%, transparent));
+}
+
+.desktop-browser .settings-shell .media-servers-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 84px;
+  padding: 16px 18px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.desktop-browser .settings-shell .media-servers-row + .media-servers-row {
+  border-top: 1px solid color-mix(in srgb, var(--settings-list-edge, var(--border-color)) 80%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser .settings-shell .media-servers-row:hover {
+    background: color-mix(in srgb, var(--secondary-color) 6%, transparent);
+  }
+}
+
+.desktop-browser .settings-shell .media-servers-row:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: -2px;
+}
+
+.desktop-browser .settings-shell .media-servers-icon,
+.desktop-browser .settings-shell .media-servers-logo-tile {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-elevated) 78%, transparent);
+}
+
+.desktop-browser .settings-shell .media-servers-icon {
+  color: var(--text-secondary);
+}
+
+.desktop-browser .settings-shell .media-servers-icon .material-icons {
+  font-size: 24px;
+}
+
+.desktop-browser .settings-shell .media-servers-logo-tile img {
+  display: block;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+
+.desktop-browser .settings-shell .media-servers-row-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.desktop-browser .settings-shell .media-servers-row-title {
+  overflow: hidden;
+  color: var(--text-color);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-browser .settings-shell .media-servers-row-subtitle {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.desktop-browser .settings-shell .media-servers-empty {
+  padding: 17px 18px;
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+/* The account sheets are native dialogs so they live in the top layer and
+   never become part of the settings page's focus grid. */
+.desktop-browser dialog.media-servers-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  max-height: none;
+  margin: 0;
+  padding: 24px;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+}
+
+.desktop-browser dialog.media-servers-dialog-backdrop[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.desktop-browser dialog.media-servers-dialog-backdrop::backdrop {
+  background: rgba(0, 0, 0, 0.64);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.desktop-browser .media-servers-sheet {
+  width: min(720px, 100%);
+  max-height: min(760px, calc(100vh - 48px));
+  overflow-y: auto;
+  padding: 18px 28px 28px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 28px;
+  background: var(--settings-surface, var(--bg-elevated));
+  color: var(--text-color);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+  box-sizing: border-box;
+  scrollbar-width: thin;
+}
+
+.desktop-browser .media-servers-sheet-handle {
+  width: 38px;
+  height: 4px;
+  margin: 0 auto 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.desktop-browser .media-servers-sheet-header {
+  margin: 0;
+}
+
+.desktop-browser .media-servers-sheet-title {
+  margin: 0;
+  color: var(--text-color);
+  font-size: 24px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.desktop-browser .media-servers-sheet-subtitle {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.desktop-browser .media-servers-signin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.desktop-browser .media-servers-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.desktop-browser .media-servers-field {
+  width: 100%;
+  min-height: 64px;
+  padding: 0 18px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  outline: none;
+  background: color-mix(in srgb, var(--bg-color) 35%, transparent);
+  color: var(--text-color);
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.3;
+  box-sizing: border-box;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.desktop-browser .media-servers-field::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
+.desktop-browser .media-servers-field:focus {
+  border-color: var(--secondary-color);
+  box-shadow: 0 0 0 1px var(--secondary-color);
+}
+
+.desktop-browser .media-servers-field:disabled {
+  opacity: 0.6;
+}
+
+.desktop-browser .media-servers-password-field {
+  position: relative;
+}
+
+.desktop-browser .media-servers-password-field .media-servers-field {
+  padding-right: 58px;
+}
+
+.desktop-browser .media-servers-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.desktop-browser .media-servers-password-toggle:hover {
+  background: color-mix(in srgb, var(--text-color) 8%, transparent);
+  color: var(--text-color);
+}
+
+.desktop-browser .media-servers-password-toggle:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: 2px;
+}
+
+.desktop-browser .media-servers-password-toggle:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.desktop-browser .media-servers-password-toggle .material-icons {
+  font-size: 22px;
+}
+
+.desktop-browser .media-servers-error {
+  margin: 0;
+  color: var(--error-color, #cf6679);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.desktop-browser .media-servers-error[hidden] {
+  display: none;
+}
+
+.desktop-browser .media-servers-connect {
+  width: 100%;
+  min-height: 56px;
+  margin-top: 2px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--secondary-color);
+  color: var(--on-secondary, #0b0b0b);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    opacity 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser .media-servers-connect:not(:disabled):hover {
+    filter: brightness(0.94);
+  }
+}
+
+.desktop-browser .media-servers-connect:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: 3px;
+}
+
+.desktop-browser .media-servers-connect:disabled {
+  background: color-mix(in srgb, var(--bg-elevated) 78%, transparent);
+  color: var(--text-tertiary);
+  cursor: default;
+}
+
+.desktop-browser .media-servers-manage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.desktop-browser .media-servers-option,
+.desktop-browser .media-servers-library-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-color) 28%, transparent);
+  color: var(--text-color);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desktop-browser .media-servers-option:hover,
+.desktop-browser .media-servers-library-row:hover {
+  background: color-mix(in srgb, var(--text-color) 6%, transparent);
+}
+
+.desktop-browser .media-servers-option:focus-visible,
+.desktop-browser .media-servers-library-row:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: 1px;
+}
+
+.desktop-browser .media-servers-switch {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  width: 42px;
+  height: 24px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  box-sizing: border-box;
+  transition: background-color 140ms ease;
+}
+
+.desktop-browser .media-servers-switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 140ms ease;
+}
+
+.desktop-browser .media-servers-option[aria-checked="true"] .media-servers-switch,
+.desktop-browser .media-servers-library-row[aria-checked="true"] .media-servers-switch {
+  background: var(--secondary-color);
+}
+
+.desktop-browser .media-servers-option[aria-checked="true"] .media-servers-switch-thumb,
+.desktop-browser .media-servers-library-row[aria-checked="true"] .media-servers-switch-thumb {
+  background: var(--on-secondary, #111);
+  transform: translateX(18px);
+}
+
+.desktop-browser .media-servers-manage-libraries {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.desktop-browser .media-servers-manage-heading {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.desktop-browser .media-servers-library-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.desktop-browser .media-servers-library-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-browser .media-servers-manage-note {
+  margin: 0;
+  padding: 10px 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.desktop-browser .media-servers-manage-note.is-error {
+  color: var(--error-color, #cf6679);
+}
+
+.desktop-browser .media-servers-manage-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.desktop-browser .media-servers-done,
+.desktop-browser .media-servers-remove {
+  flex: 1 1 0;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-color);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.desktop-browser .media-servers-done:hover {
+  background: color-mix(in srgb, var(--text-color) 6%, transparent);
+}
+
+.desktop-browser .media-servers-remove {
+  border-color: color-mix(in srgb, var(--error-color) 34%, var(--border-color));
+  color: var(--error-color, #cf6679);
+}
+
+.desktop-browser .media-servers-remove:hover {
+  background: color-mix(in srgb, var(--error-color) 10%, transparent);
+}
+
+.desktop-browser .media-servers-done:focus-visible,
+.desktop-browser .media-servers-remove:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .desktop-browser .settings-shell .settings-content-header.media-servers-header {
+    margin-bottom: 16px;
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .desktop-browser .settings-shell .media-servers-title {
+    font-size: 26px;
+  }
+
+  .desktop-browser .settings-shell .media-servers-page {
+    gap: 22px;
+  }
+
+  .desktop-browser .settings-shell .media-servers-section-label {
+    margin-bottom: 8px;
+  }
+
+  .desktop-browser .settings-shell .media-servers-row {
+    min-height: 76px;
+    gap: 12px;
+    padding: 13px 14px;
+  }
+
+  .desktop-browser .settings-shell .media-servers-icon,
+  .desktop-browser .settings-shell .media-servers-logo-tile {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+  }
+
+  .desktop-browser .settings-shell .media-servers-logo-tile img {
+    width: 30px;
+    height: 30px;
+  }
+
+  .desktop-browser .settings-shell .media-servers-row-title {
+    font-size: 16px;
+  }
+
+  .desktop-browser .settings-shell .media-servers-row-subtitle {
+    font-size: 12.5px;
+  }
+
+  .desktop-browser dialog.media-servers-dialog-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .desktop-browser dialog.media-servers-dialog-backdrop[open] {
+    align-items: flex-end;
+  }
+
+  .desktop-browser .media-servers-sheet {
+    width: 100%;
+    max-height: calc(100dvh - 28px);
+    padding: 14px 18px calc(24px + env(safe-area-inset-bottom));
+    border-radius: 26px 26px 0 0;
+  }
+
+  .desktop-browser .media-servers-sheet-handle {
+    margin-bottom: 16px;
+  }
+
+  .desktop-browser .media-servers-field {
+    min-height: 58px;
+    padding: 0 16px;
+    font-size: 16px;
+  }
+
+  .desktop-browser .media-servers-sheet-title {
+    font-size: 22px;
+  }
+}

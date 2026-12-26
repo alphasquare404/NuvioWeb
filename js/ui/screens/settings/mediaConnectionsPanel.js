@@ -96,6 +96,54 @@ export function renderMediaConnections(t) {
   </div>`;
 }
 
+export function renderSeerrConnections(t) {
+  const { seerr } = MediaConnectionsStore.get();
+  const label = (key, fallback) => escape(t(key, {}, fallback));
+  const disconnect = label("media_connection_disconnect", "Disconnect");
+  const methodLabel = label("media_seerr_login_method", "Sign-in method");
+  const seerrOption = label("media_seerr_sign_in_local", "Sign in with Seerr");
+  const jellyfinOption = label("media_seerr_sign_in_jellyfin", "Sign in with Jellyfin");
+  const choiceField = (name, title, value, caption) => `
+    <div class="media-server-type-field">
+      <span>${title}</span>
+      <input type="hidden" name="${name}" value="${value}" />
+      <button type="button" data-media-type-trigger="${name}" aria-label="${title}: ${caption}" data-media-type-label="${title}" aria-haspopup="dialog">
+        <span data-media-type-value>${caption}</span><span class="material-icons" aria-hidden="true">expand_more</span>
+      </button>
+    </div>`;
+  const fields = () => `
+    <label>${label("media_seerr_url", "Seerr URL")}<input name="url" type="url" required placeholder="https://" /></label>
+    <label><span data-media-identity-label>${label("media_connection_email", "Seerr email")}</span><input name="username" autocomplete="username" required /></label>
+    <label><span data-media-password-label>${label("media_seerr_password", "Seerr Password")}</span><input name="password" type="password" autocomplete="current-password" /></label>`;
+  return `<div class="media-connections is-seerr-only" data-media-connections>
+    <section>
+      <h3>Seerr</h3>
+      <div class="media-seerr-notice">
+        <span>${label("media_seerr_cors_notice", "Your Seerr reverse proxy may need to allow this site before you can sign in.")}</span>
+        <a href="/assets/seerr-cors.md" target="_blank" rel="noopener noreferrer">${label("media_seerr_cors_guide", "Seerr setup guide")}</a>
+      </div>
+      ${
+        seerr
+          ? `<div class="media-connection-row"><strong>${escape(seerr.name)}</strong><div class="media-connection-actions"><button type="button" data-seerr-requests>${label("media_connection_my_requests", "My Requests")}</button><button type="button" data-media-disconnect="seerr">${disconnect}</button></div></div>
+          <p data-seerr-request-status role="status"></p><ul data-seerr-request-list></ul>`
+          : `<form data-media-login="seerr" autocomplete="off">
+            ${choiceField("method", methodLabel, "local", seerrOption)}
+            ${fields()}<button type="submit">${label("media_connection_sign_in", "Sign in")}</button><p role="status"></p>
+          </form>`
+      }
+    </section>
+    ${
+      seerr
+        ? ""
+        : `<dialog data-media-type-dialog="method" aria-label="${methodLabel}">
+      <header><strong>${methodLabel}</strong></header>
+      <button type="button" data-media-type-option="local" aria-pressed="true">${seerrOption}</button>
+      <button type="button" data-media-type-option="jellyfin" aria-pressed="false">${jellyfinOption}</button>
+    </dialog>`
+    }
+  </div>`;
+}
+
 export function bindMediaConnections(slot, render, t) {
   const panel = slot.querySelector("[data-media-connections]");
   if (!panel || panel.dataset.bound) return;

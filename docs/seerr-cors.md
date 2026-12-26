@@ -23,7 +23,7 @@ For Caddy, Traefik, or another proxy, apply the same rules to Seerr's API. The b
 
 ## Verify the connection
 
-1. In NuvioWeb, go to **Settings → Content & Discovery → Servers → Seerr**. Choose **Sign in with Seerr** for a local Seerr account or **Sign in with Jellyfin** to use your Jellyfin username and password. Enter the Seerr URL for either method.
+1. In NuvioWeb, go to **Settings → Content & Discovery → Seerr**. Choose **Sign in with Seerr** for a local Seerr account or **Sign in with Jellyfin** to use your Jellyfin username and password. Enter the Seerr URL for either method.
 2. Open **My Requests**. If sign-in fails, check the browser's Network panel. The `OPTIONS` request to `/api/v1/auth/local` or `/api/v1/auth/jellyfin` should show HTTP 204 and the exact NuvioWeb origin. The API response should include that same origin and `Access-Control-Allow-Credentials: true`.
 3. If preflight succeeds but login or sending a request fails, check the actual API response and Seerr logs. Seerr's optional CSRF protection is separate from CORS. Browsers can also block session cookies when the apps are hosted on unrelated domains.
 4. If Seerr responds with HTTP 403, try the same sign-in method on your Seerr website. With Jellyfin, enter your Jellyfin username. With a local Seerr account, enter your Seerr email.

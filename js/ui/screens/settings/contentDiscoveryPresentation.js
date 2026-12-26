@@ -1,4 +1,10 @@
-export const CONTENT_DISCOVERY_TOPICS = ["addons", "plugins", "collections", "mediaConnections"];
+export const CONTENT_DISCOVERY_TOPICS = [
+  "addons",
+  "plugins",
+  "collections",
+  "mediaConnections",
+  "seerr"
+];
 
 export function visibleContentDiscoveryTopics(essential = false) {
   return CONTENT_DISCOVERY_TOPICS.filter((id) => !essential || id !== "plugins");

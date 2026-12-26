@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderMediaConnections } from "./mediaConnectionsPanel.js";
+import { renderMediaConnections, renderSeerrConnections } from "./mediaConnectionsPanel.js";
 
 const storage = new Map();
 globalThis.localStorage = {
@@ -36,6 +36,25 @@ test("Add Server reuses the + Add Addon trigger style", () => {
     /<summary class="settings-manager-add-trigger"><span class="material-icons" aria-hidden="true">add<\/span>Add server<\/summary>/
   );
   assert.doesNotMatch(html, /<summary><span class="material-icons"/);
+});
+
+test("Seerr can be rendered on its own without the media server form", () => {
+  storage.clear();
+  storage.set(
+    "mediaConnections",
+    JSON.stringify({
+      __profileScoped: true,
+      version: 1,
+      profiles: { 1: { servers: [], seerr: null } }
+    })
+  );
+  const html = renderSeerrConnections(t);
+  assert.match(html, /media-connections is-seerr-only/);
+  assert.match(html, /<h3>Seerr<\/h3>/);
+  assert.match(html, /data-media-login="seerr"/);
+  assert.doesNotMatch(html, /data-media-login="server"/);
+  assert.doesNotMatch(html, /media-server-card/);
+  assert.doesNotMatch(html, /Add server/);
 });
 
 test("Seerr actions keep My Requests beside Disconnect", () => {
