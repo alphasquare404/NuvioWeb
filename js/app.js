@@ -27,6 +27,7 @@ import { I18n } from "./i18n/index.js";
 import { maybeOpenPartyJoinPrompt } from "./ui/components/partyJoinPrompt.js";
 import { installPartyEffects } from "./ui/components/partyEffects.js";
 import { resolveExperienceRoute } from "./core/profile/experienceModeRouting.js";
+import { runQuickSetupMigrations } from "./core/profile/quickSetupMigration.js";
 import { initializeBrowserOfflineDownloadQueue } from "./core/offline/browserOfflineDownloadQueue.js";
 import { installExternalPlaybackReturnCoordinator } from "./ui/components/browserExternalPlaybackHandoff.js";
 import { markContinueWatchingStale } from "./ui/screens/home/continueWatchingStaleSignal.js";
@@ -308,6 +309,12 @@ function setupProviderCredentialForegroundLifecycle() {
 
 async function bootstrapApp() {
   const bootstrapStartedAt = startupNow();
+  markBootStage("Preparing quick setup");
+  try {
+    runQuickSetupMigrations();
+  } catch (error) {
+    console.warn("Quick setup migration failed", error);
+  }
   markBootStage("Rendering application shell");
   renderAppShell();
   appShellRendered = true;

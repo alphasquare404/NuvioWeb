@@ -143,6 +143,7 @@ import {
   renderAutomationReturnGuide
 } from "../../components/browserAutomationReturn.js";
 import { selectReturnMethodsOffered } from "../onboarding/quickSetupSteps.js";
+import { QuickSetupDialog } from "../onboarding/quickSetupDialog.js";
 import { bindBrowserHorizontalTabScroll } from "../../components/browserHorizontalTabScroll.js";
 import { bindHorizontalRailDragScroll } from "../../components/horizontalRailDragScroll.js";
 import {
@@ -4398,6 +4399,20 @@ export const SettingsScreen = {
     this.actionMap.set("advanced:startupSplash", () => {
       ProfileManager.setStartupSplashEnabled(!ProfileManager.isStartupSplashEnabled());
     });
+    this.actionMap.set("advanced:openQuickSetup", () => QuickSetupDialog.open());
+    const quickSetupGroup = `
+      <div class="settings-group-heading"><div class="settings-group-title">${escapeHtml(t("advanced_quick_setup_group", {}, "Quick Setup"))}</div></div>
+      <div class="settings-group-card"><div class="settings-stack">
+        ${this.renderActionRow({
+          focusKey: "advanced:openQuickSetup",
+          title: t("advanced_open_quick_setup", {}, "Open Quick Setup"),
+          subtitle: t(
+            "advanced_open_quick_setup_subtitle",
+            {},
+            "Review playback, subtitles, labels, and offline sync."
+          )
+        })}
+      </div></div>`;
     const isEssential = model.experience?.mode === "ESSENTIAL";
     this.actionMap.set("advanced:switchExperience", () => {
       const targetMode = isEssential ? "ADVANCED" : "ESSENTIAL";
@@ -4458,7 +4473,8 @@ export const SettingsScreen = {
             ),
             value: t("experience_mode_essential", {}, "Essential")
           })}
-        </div></div>`;
+        </div></div>
+        ${quickSetupGroup}`;
     }
 
     return `
@@ -4476,6 +4492,7 @@ export const SettingsScreen = {
           value: t("experience_mode_advanced", {}, "Advanced")
         })}
       </div></div>
+      ${quickSetupGroup}
       ${
         isDesktopBrowser
           ? ""

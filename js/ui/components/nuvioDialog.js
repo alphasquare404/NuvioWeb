@@ -69,7 +69,8 @@ export class NuvioDialog {
     onKey = null,
     onKeyUp = null,
     initialFocusIndex = 0,
-    suppressEnterUntilKeyUp = false
+    suppressEnterUntilKeyUp = false,
+    nativeContentKeyboard = false
   }) {
     this.title = title;
     this.subtitle = subtitle;
@@ -87,11 +88,16 @@ export class NuvioDialog {
     this.onKeyUp = onKeyUp;
     this.initialFocusIndex = Math.max(0, Number(initialFocusIndex) || 0);
     this.suppressEnterUntilKeyUp = Boolean(suppressEnterUntilKeyUp);
+    // Dialogs with native form controls (selects, switches, links) opt out of
+    // the button-focus/activation walk for those controls. Otherwise Space and
+    // Enter would activate a dialog button instead of the focused control.
+    this.nativeContentKeyboard = Boolean(nativeContentKeyboard);
 
     this._focusedIndex = this.initialFocusIndex;
     this._destroyed = false;
     this._backdrop = null;
     this._panel = null;
+    this._contentElement = null;
     this._buttonEls = [];
     this._enterSuppressed = this.suppressEnterUntilKeyUp;
     this._keyHandler = this._onKey.bind(this);
@@ -181,6 +187,7 @@ export class NuvioDialog {
       const content = typeof this.content === "function" ? this.content(panel) : this.content;
       if (content) {
         panel.appendChild(content);
+        this._contentElement = content;
       }
     }
 
@@ -347,6 +354,13 @@ export class NuvioDialog {
     if (typeof this.onKey === "function" && this.onKey(key, e) === true) {
       e.preventDefault();
       e.stopPropagation();
+      return;
+    }
+
+    // Native controls inside content own their own activation and cursor keys.
+    // This leaves Tab focus movement and the browser's select/typing behavior
+    // intact without disturbing dialogs that render only Nuvio buttons.
+    if (this.nativeContentKeyboard && this._contentElement?.contains?.(target)) {
       return;
     }
 

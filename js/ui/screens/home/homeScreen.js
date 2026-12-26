@@ -16,6 +16,7 @@ import { isWatchProgressFromOtherSource } from "../../../data/repository/watchPr
 import { watchProgressCardKey } from "../../../domain/model/watchProgress.js";
 import { Router } from "../../navigation/router.js";
 import { ensureSpatialFocusVisible, ScreenUtils } from "../../navigation/screen.js";
+import { QuickSetupDialog } from "../onboarding/quickSetupDialog.js";
 import { addonRepository } from "../../../data/repository/addonRepository.js";
 import { catalogRepository } from "../../../data/repository/catalogRepository.js";
 import { CloudLibraryPlaybackProgressStore } from "../../../data/local/cloudLibraryPlaybackStore.js";
@@ -9313,6 +9314,7 @@ export const HomeScreen = {
       }).catch((error) => {
         console.warn("Home background refresh failed", error);
       });
+      this.scheduleQuickSetupCheck(activeProfileId);
       logHomePerf("mount", {
         ms: Number((homePerfNow() - mountStart).toFixed(2)),
         route: "home",
@@ -9386,6 +9388,7 @@ export const HomeScreen = {
         .catch((error) => {
           console.warn("Home initial background load failed", error);
         });
+      void this.initialLoadPromise.then(() => this.scheduleQuickSetupCheck(activeProfileId));
       logHomePerf("mount", {
         ms: Number((homePerfNow() - mountStart).toFixed(2)),
         route: "home",
@@ -9396,12 +9399,27 @@ export const HomeScreen = {
       return;
     }
     await this.loadData({ background: false });
+    this.scheduleQuickSetupCheck(activeProfileId);
     logHomePerf("mount", {
       ms: Number((homePerfNow() - mountStart).toFixed(2)),
       route: "home",
       background: false,
       layoutMode: String(this.layoutMode || "")
     });
+  },
+
+  // Wait until Home's first load and the profile-activation overlay have
+  // settled, then offer the one-time browser tour. The version check inside
+  // QuickSetupDialog keeps this from reopening for profiles already seen.
+  scheduleQuickSetupCheck(profileId) {
+    if (!Platform.isBrowser() || !profileId) return;
+    clearTimeout(this.quickSetupCheckTimer);
+    this.quickSetupCheckTimer = setTimeout(() => {
+      this.quickSetupCheckTimer = null;
+      if (Router.getCurrent() !== "home") return;
+      if (String(ProfileManager.getActiveProfileId() || "") !== String(profileId)) return;
+      QuickSetupDialog.openIfNeeded({ profileId });
+    }, 260);
   },
 
   bindCollectionStoreSubscription() {
@@ -13525,6 +13543,8 @@ export const HomeScreen = {
   },
 
   cleanup() {
+    clearTimeout(this.quickSetupCheckTimer);
+    this.quickSetupCheckTimer = null;
     this.cloudPlaybackRequest = null;
     if (this.browserOfflineHomeEventsBound) {
       window.removeEventListener("offline", this.browserOfflineHomeOfflineHandler);

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PlayerSettingsStore, normalizePlayerSettings } from "./playerSettingsStore.js";
 
-test("libass ASS subtitle rendering is on by default and can be turned off", () => {
-  assert.equal(PlayerSettingsStore.getDefaults().assSubtitleRenderingEnabled, true);
+test("new profiles turn libass off while saved profiles without the field keep it on", () => {
+  assert.equal(PlayerSettingsStore.getDefaults().assSubtitleRenderingEnabled, false);
   assert.equal(normalizePlayerSettings({}).assSubtitleRenderingEnabled, true);
   assert.equal(
     normalizePlayerSettings({ assSubtitleRenderingEnabled: false }).assSubtitleRenderingEnabled,

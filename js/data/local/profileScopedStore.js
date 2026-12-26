@@ -34,6 +34,20 @@ function isProfileScopedEnvelope(value) {
   );
 }
 
+// Whether a profile already has a saved value in this store. Used by one-time
+// default migrations: changing an initial value must not change a profile that
+// has never saved anything, while the next profile created should get the new
+// initial value. A legacy (non-envelope) value applies to every known profile.
+export function hasProfileScopedEntry(key, profileId = null) {
+  const raw = LocalStore.get(key, null);
+  if (raw == null) return false;
+  if (!isProfileScopedEnvelope(raw)) return true;
+  return Object.prototype.hasOwnProperty.call(
+    raw.profiles,
+    normalizeProfileId(profileId ?? ProfileManager.getActiveProfileId())
+  );
+}
+
 function getKnownProfileIds() {
   const storedProfiles = LocalStore.get(PROFILES_KEY, null);
   const ids = Array.isArray(storedProfiles)

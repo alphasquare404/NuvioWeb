@@ -1,4 +1,4 @@
-import { createProfileScopedStore } from "./profileScopedStore.js";
+import { createProfileScopedStore, hasProfileScopedEntry } from "./profileScopedStore.js";
 import {
   normalizeClientLabelLimit,
   normalizePlaybackLabelSource,
@@ -15,7 +15,7 @@ const LEGACY_DEBRID_KEY = "debridSettings";
 
 const DEFAULT_STREAM_BADGE_SETTINGS = {
   rules: { imports: [] },
-  showPlaybackLabels: false,
+  showPlaybackLabels: true,
   compatibilityCheckEnabled: true,
   filenameAllAddons: false,
   metadataFilenameFallback: false,
@@ -126,6 +126,10 @@ function parseImportInput(value = "") {
 }
 
 export const StreamBadgeSettingsStore = {
+  hasSavedProfileSettings(profileId) {
+    return hasProfileScopedEntry(KEY, profileId);
+  },
+
   getForProfile(profileId) {
     return store.getForProfile(profileId);
   },

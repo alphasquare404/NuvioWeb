@@ -9,7 +9,7 @@ import {
   filenameStreamDisplayMode,
   normalizeFilenameStreamFilter
 } from "../../core/streams/filenameStreamPolicy.js";
-import { createProfileScopedStore } from "./profileScopedStore.js";
+import { createProfileScopedStore, hasProfileScopedEntry } from "./profileScopedStore.js";
 import {
   OFFLINE_PLAYBACK_TARGETS,
   normalizeOfflinePlaybackTarget
@@ -142,7 +142,10 @@ const INITIAL_PLAYER_SETTINGS = {
   mediabunnyMode: resolveDeviceClass() === "desktop" ? "decode" : "process",
   filenamePlaybackRoutingEnabled: true,
   filenameStreamFilter: ["all"],
-  decodeStreamFilter: ["all"]
+  decodeStreamFilter: ["all"],
+  // New profiles start with libass off. Keep the normalizer above defaulting a
+  // missing field to on so profiles saved before this default kept their state.
+  assSubtitleRenderingEnabled: false
 };
 
 const STREAM_AUTO_PLAY_MODES = ["MANUAL", "FIRST_STREAM", "REGEX_MATCH"];
@@ -553,6 +556,10 @@ const store = createProfileScopedStore({
 export const PlayerSettingsStore = {
   getDefaults() {
     return normalizePlayerSettings(INITIAL_PLAYER_SETTINGS);
+  },
+
+  hasSavedProfileSettings(profileId) {
+    return hasProfileScopedEntry(KEY, profileId);
   },
 
   getForProfile(profileId) {

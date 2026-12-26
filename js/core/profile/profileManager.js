@@ -68,6 +68,18 @@ export const ProfileManager = {
     LocalStore.set(PROFILES_KEY, normalized);
   },
 
+  // Existing profiles without creating the default one. One-time data
+  // migrations use this before any screen reads the profile list.
+  getStoredProfileIds() {
+    const stored = LocalStore.get(PROFILES_KEY, null);
+    if (!Array.isArray(stored) || !stored.length) {
+      return [];
+    }
+    return Array.from(
+      new Set(stored.map((profile, index) => String(normalizeProfile(profile, index).id)))
+    );
+  },
+
   getNextProfileIndex(profiles = []) {
     return getFirstAvailableProfileIndex(profiles);
   },
