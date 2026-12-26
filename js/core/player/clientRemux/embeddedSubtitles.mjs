@@ -2,6 +2,12 @@ import { cueText } from "./mkvTextSubtitles.mjs";
 import { bitmapSubtitleFormat } from "./bitmapSubtitleTrack.js";
 import { BitmapSubtitleDecoder } from "../bitmapSubtitleDecoder.js";
 import { buildAssScriptFromMkvEvents, isAssSubtitleCodec } from "../assSubtitle.js";
+
+// Remote MKV cue extraction can take longer than a 20s future window, leaving
+// every delivered ASS window already stale and the reader in a permanent
+// fetching loop. Keep a wider lead while the protocol's maximum still bounds
+// memory, cue count and deferred decoding.
+const ASS_WINDOW_AHEAD_SECONDS = 60;
 export function clearSubtitleCues(track) {
   if (!track) return;
   track.mode = "hidden";
@@ -157,7 +163,9 @@ export function createEmbeddedSubtitles({
       requestId: request,
       trackId: candidate.id,
       time: Math.max(0, getTime() - delay),
-      ...(onAssScript && isAssSubtitleCodec(candidate.codec) ? { ahead: 20, behind: 10 } : {})
+      ...(isAssSubtitleCodec(candidate.codec)
+        ? { ahead: ASS_WINDOW_AHEAD_SECONDS, behind: 10 }
+        : {})
     });
     return promise;
   }
@@ -274,7 +282,9 @@ export function createEmbeddedSubtitles({
       requestId: request,
       trackId: selected,
       time: target,
-      ...(usesAssRenderer() ? { ahead: 20, behind: 10 } : {})
+      ...(isAssSubtitleCodec(candidate?.codec)
+        ? { ahead: ASS_WINDOW_AHEAD_SECONDS, behind: 10 }
+        : {})
     });
   }
   function select(id) {

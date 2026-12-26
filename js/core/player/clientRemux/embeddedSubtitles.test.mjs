@@ -149,7 +149,7 @@ test("embedded ASS windows are published to libass intact and cleared through th
     assert.equal(reader.select(4), true);
     const request = messages.at(-1);
     assert.equal(request.type, "window");
-    assert.equal(request.ahead, 20);
+    assert.equal(request.ahead, 60);
     assert.equal(request.behind, 10);
     await receive({
       type: "window",
@@ -227,7 +227,7 @@ test("embedded ASS fonts are loaded before the first draw and delivered once", a
     });
     const windowRequest = messages.at(-1);
     assert.equal(windowRequest.type, "window");
-    assert.equal(windowRequest.ahead, 20);
+    assert.equal(windowRequest.ahead, 60);
     assert.equal(windowRequest.behind, 10);
     await receive({
       type: "window",
@@ -289,6 +289,35 @@ test("a failed embedded font read still reaches the ASS track", async () => {
     });
     assert.equal(messages.at(-1).type, "window");
     assert.equal(scripts.length, 0);
+  } finally {
+    reader.destroy();
+  }
+});
+
+test("ASS tracks keep the wide window when libass rendering is disabled", async () => {
+  const messages = [];
+  const worker = { postMessage: (message) => messages.push(message), terminate() {} };
+  const reader = createEmbeddedSubtitles({
+    video: { paused: true },
+    getTime: () => 20,
+    onTracks() {},
+    onStatus() {},
+    onDecodedCues() {},
+    makeTransport: () => worker
+  });
+  try {
+    reader.setSource("https://media.example/ass-text.mkv");
+    const sourceId = messages[0].sourceId;
+    const receive = (data) => worker.onmessage({ data: { sourceId, ...data } });
+    await receive({
+      type: "tracks",
+      tracks: [{ id: 4, codec: "S_TEXT/ASS", supported: true }]
+    });
+    assert.equal(reader.select(4), true);
+    const request = messages.at(-1);
+    assert.equal(request.type, "window");
+    assert.equal(request.ahead, 60);
+    assert.equal(request.behind, 10);
   } finally {
     reader.destroy();
   }

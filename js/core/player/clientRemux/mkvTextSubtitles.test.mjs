@@ -154,6 +154,53 @@ test("subtitle blocks without a duration last until the next cue in sequential m
   );
 });
 
+async function openLargeAssHeaderFixture() {
+  const style =
+    "Style: Default,Arial,24,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1\n";
+  const header = `[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\n${style.repeat(2600)}\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`;
+  assert.ok(header.length > 256 * 1024);
+  const bytes = element("18538067", [
+    element("1654ae6b", [
+      element("ae", [
+        element("d7", unsigned(2)),
+        element("83", unsigned(17)),
+        element("86", Buffer.from("S_TEXT/ASS")),
+        element("63a2", Buffer.from(header))
+      ])
+    ]),
+    element("1f43b675", [element("e7", unsigned(1000))])
+  ]);
+  const reader = new MkvTextSubtitles({
+    url: "https://fixture.invalid/large-ass-header.mkv",
+    stats: { size: bytes.length },
+    fetcher: async (_url, options) => {
+      const [, start, end] = new Headers(options.headers).get("range").match(/bytes=(\d+)-(\d+)/);
+      const from = Number(start);
+      const to = Number(end);
+      return new Response(bytes.subarray(from, to + 1), {
+        status: 206,
+        headers: {
+          "Content-Range": `bytes ${from}-${to}/${bytes.length}`,
+          "Content-Length": to - from + 1
+        }
+      });
+    }
+  });
+  return { reader, header, tracks: await reader.open(new AbortController().signal) };
+}
+
+test("large ASS style headers are preserved instead of silently dropped", async () => {
+  const { reader, header, tracks } = await openLargeAssHeaderFixture();
+  try {
+    const track = tracks.find((entry) => entry.codec === "S_TEXT/ASS");
+    assert.ok(track);
+    assert.equal(track.assHeader.length, header.length);
+    assert.match(track.assHeader, /\[V4\+ Styles\]/);
+  } finally {
+    reader.stats = {};
+  }
+});
+
 test("Matroska ASS tracks carry their style header and raw styled events", async () => {
   const { reader, tracks } = await openReader();
   try {

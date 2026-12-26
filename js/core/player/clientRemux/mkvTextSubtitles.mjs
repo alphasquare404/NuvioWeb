@@ -22,7 +22,11 @@ export const SUBTITLE_LIMITS = Object.freeze({
   cues: 32768,
   cueBytes: 64 * 1024,
   windowTextBytes: 32 * 1024 ** 2,
-  assHeaderBytes: 256 * 1024,
+  // Aegisub exports with many sign styles and extradata can exceed 256 KiB:
+  // an observed 39-style header was ~383 KiB. Track headers stay bounded
+  // individually and across the whole file.
+  assHeaderBytes: 2 * 1024 * 1024,
+  assHeaderTotalBytes: 8 * 1024 * 1024,
   attachments: 64,
   fontBytes: 32 * 1024 ** 2,
   tracks: 128,
@@ -124,6 +128,7 @@ export class MkvTextSubtitles {
     this.textCache = new Map();
     this.textCacheBytes = 0;
     this.attachments = [];
+    this.assHeaderTotalBytes = 0;
     this.indexedBefore = -Infinity;
     this.indexComplete = false;
   }
@@ -263,6 +268,7 @@ export class MkvTextSubtitles {
   }
   async open(signal) {
     this.elements = 0;
+    this.assHeaderTotalBytes = 0;
     this.readStart = this.stats.bytes || 0;
     await readRange(this.url, 0, 1, signal, this.stats, this.fetcher);
     let segment;
@@ -366,7 +372,14 @@ export class MkvTextSubtitles {
         )
           invalid();
         if (isAssSubtitleCodec(t.codec) && codecPrivate) {
-          t.assHeader = await this.assHeaderText(codecPrivate, signal);
+          const headerBytes = codecPrivate.end - codecPrivate.start;
+          if (
+            headerBytes <= SUBTITLE_LIMITS.assHeaderBytes &&
+            (this.assHeaderTotalBytes || 0) + headerBytes <= SUBTITLE_LIMITS.assHeaderTotalBytes
+          ) {
+            t.assHeader = await this.assHeaderText(codecPrivate, signal);
+            this.assHeaderTotalBytes = (this.assHeaderTotalBytes || 0) + headerBytes;
+          }
         }
         t.supported = supported.has(t.codec) && !t.encoded && !t.scaled;
         t.reason = t.supported
