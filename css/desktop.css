@@ -27851,67 +27851,13 @@ html[data-calendar-hidden="true"] .library-calendar-button {
 }
 
 /* ---------------------------------------------------------------------------
-   Settings → Content & Discovery → Media servers. The page replaces the
-   discovery tabs while it is open, like the native settings subpages.
+   Settings → Content & Discovery → Servers. The server rows and the Seerr
+   connection share the existing Servers tab instead of opening a new page.
    --------------------------------------------------------------------------- */
-.desktop-browser .settings-shell .settings-content-header.media-servers-header {
+.desktop-browser .settings-shell .media-servers-tab {
   display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 12px;
-  margin: 0 0 18px;
-  padding: 2px 0 0;
-  border: 0;
-  background: transparent;
-  text-align: left;
-}
-
-.desktop-browser .settings-shell .media-servers-back {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--text-color);
-  cursor: pointer;
-  transition: background-color 140ms ease;
-}
-
-.desktop-browser .settings-shell .media-servers-back .material-icons {
-  font-size: 28px;
-  line-height: 1;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .desktop-browser .settings-shell .media-servers-back:hover {
-    background: color-mix(in srgb, var(--text-color) 9%, transparent);
-  }
-}
-
-.desktop-browser .settings-shell .media-servers-back.focused,
-.desktop-browser .settings-shell .media-servers-back:focus-visible {
-  outline: 2px solid var(--secondary-color);
-  outline-offset: 2px;
-}
-
-.desktop-browser .settings-shell .media-servers-header .settings-header-copy {
-  display: block;
-  min-width: 0;
-  margin: 0;
-}
-
-.desktop-browser .settings-shell .media-servers-title {
-  margin: 0;
-  color: var(--text-color);
-  font-size: clamp(26px, 2vw, 32px);
-  font-weight: 650;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
+  flex-direction: column;
+  gap: 26px;
 }
 
 .desktop-browser .settings-shell .media-servers-page {
@@ -27920,7 +27866,6 @@ html[data-calendar-hidden="true"] .library-calendar-button {
   gap: 26px;
   width: 100%;
   min-width: 0;
-  padding-bottom: 16px;
 }
 
 .desktop-browser .settings-shell .media-servers-section {
@@ -28395,14 +28340,8 @@ html[data-calendar-hidden="true"] .library-calendar-button {
 }
 
 @media (max-width: 600px) {
-  .desktop-browser .settings-shell .settings-content-header.media-servers-header {
-    margin-bottom: 16px;
-    padding-bottom: 0;
-    border-bottom: 0;
-  }
-
-  .desktop-browser .settings-shell .media-servers-title {
-    font-size: 26px;
+  .desktop-browser .settings-shell .media-servers-tab {
+    gap: 22px;
   }
 
   .desktop-browser .settings-shell .media-servers-page {

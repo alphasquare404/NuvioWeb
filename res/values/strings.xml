@@ -1006,7 +1006,6 @@
     <string name="media_connection_no_requests">No requests yet.</string>
     <string name="media_seerr_title_unavailable">Title unavailable</string>
     <string name="media_connection_unreachable">Could not reach this server from the browser.</string>
-    <string name="settings_media_servers">Media servers</string>
     <string name="servers_section_connected">Servers</string>
     <string name="servers_section_add">Add server</string>
     <string name="servers_empty">No servers connected yet.</string>
@@ -1027,9 +1026,6 @@
     <string name="servers_error_unreachable">Could not reach the server.</string>
     <string name="servers_error_forbidden">This user does not have access.</string>
     <string name="servers_error_failed">Could not connect to the server.</string>
-    <string name="seerr_title">Seerr</string>
-    <string name="settings_discovery_count_seerr">{{count}} connected</string>
-    <string name="settings_discovery_count_seerr_one">{{count}} connected</string>
     <string name="servers_libraries">Libraries</string>
     <string name="servers_no_libraries">No movie or series libraries are available to this user.</string>
     <string name="media_seerr_cors_notice">Your Seerr reverse proxy may need to allow this site before you can sign in.</string>

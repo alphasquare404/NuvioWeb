@@ -18,8 +18,7 @@ test("Essential mode never offers or selects the Plugins manager", () => {
   assert.deepEqual(visibleContentDiscoveryTopics(true), [
     "addons",
     "collections",
-    "mediaConnections",
-    "seerr"
+    "mediaConnections"
   ]);
   assert.equal(activeContentDiscoveryTopic("plugins", { wide: true, essential: true }), "addons");
   assert.equal(activeContentDiscoveryTopic("plugins", { essential: false }), "plugins");

@@ -5955,16 +5955,6 @@ export const SettingsScreen = {
     const essential = ExperienceModeStore.isEssential();
     if (!visibleContentDiscoveryTopics(essential).includes(id)) return;
     const current = activeContentDiscoveryTopic(this.contentDiscoveryTopic, { wide, essential });
-    if (Platform.isBrowser() && id === "mediaConnections") {
-      if (this.desktopMediaServersOpen) return;
-      this.desktopMediaServersOpen = true;
-      this.desktopMediaServersReturnTopic =
-        current && current !== "mediaConnections" ? current : "addons";
-      this.contentFocusKey = "mediaServers:back";
-      this.focusZone = "content";
-      return;
-    }
-    this.desktopMediaServersOpen = false;
     this.contentDiscoveryTopic = !wide && current === id ? null : id;
     if (this.contentDiscoveryTopic) {
       this.contentDiscoveryLoaded ||= new Set();
@@ -5996,40 +5986,8 @@ export const SettingsScreen = {
           : null;
   },
 
-  renderBrowserMediaServersPage() {
-    const back = () => {
-      this.desktopMediaServersOpen = false;
-      this.contentDiscoveryTopic = this.desktopMediaServersReturnTopic || "addons";
-      this.contentFocusKey = "contentDiscovery:tab:mediaConnections";
-      this.focusZone = "content";
-    };
-    this.actionMap.set("mediaServers:back", back);
-    return `
-      <header class="settings-content-header media-servers-header">
-        <button class="media-servers-back settings-content-focusable focusable"
-                type="button"
-                data-zone="content"
-                ${this.registerAction("mediaServers:back", back)}
-                aria-label="${escapeAttribute(t("common.back", {}, "Back"))}">
-          <span class="material-icons" aria-hidden="true">arrow_back</span>
-        </button>
-        <div class="settings-header-copy">
-          <h1 class="media-servers-title">${escapeHtml(t("settings_media_servers", {}, "Media servers"))}</h1>
-        </div>
-      </header>
-      ${this.desktopMediaServersManager.render()}
-    `;
-  },
-
   renderBrowserContentDiscovery() {
     const wide = this.usesSettingsPanels();
-    if (Platform.isBrowser() && this.desktopMediaServersOpen) {
-      this.contentDiscoveryActiveTopic = null;
-      this.desktopAddonExpanded = false;
-      this.desktopPluginExpanded = false;
-      this.desktopCollectionExpanded = false;
-      return this.renderBrowserMediaServersPage();
-    }
     const topics = visibleContentDiscoveryTopics(ExperienceModeStore.isEssential());
     const active = activeContentDiscoveryTopic(this.contentDiscoveryTopic, {
       wide,
@@ -6045,25 +6003,21 @@ export const SettingsScreen = {
       addons: t("addon_title", {}, "Addons"),
       plugins: t("plugin_title", {}, "Plugins"),
       collections: t("settings_discovery_collections", {}, "Collections"),
-      mediaConnections: t("media_connections_title", {}, "Servers"),
-      seerr: t("seerr_title", {}, "Seerr")
+      mediaConnections: t("media_connections_title", {}, "Servers")
     };
     const icons = {
       addons: "view_module",
       plugins: "extension",
       collections: "folder",
-      mediaConnections: "dns",
-      seerr: "inbox"
+      mediaConnections: "dns"
     };
     const { servers, seerr } = MediaConnectionsStore.get();
     const counts = Object.fromEntries(
       topics.map((id) => [
         id,
         id === "mediaConnections"
-          ? servers.length
-          : id === "seerr"
-            ? Number(Boolean(seerr))
-            : this.contentDiscoveryManager(id)?.count || 0
+          ? servers.length + Number(Boolean(seerr))
+          : this.contentDiscoveryManager(id)?.count || 0
       ])
     );
     const summary = (id) =>
@@ -6084,11 +6038,9 @@ export const SettingsScreen = {
         const key = `contentDiscovery:${id}`;
         this.actionMap.set(key, () => this.selectContentDiscoveryTopic(id));
         const body =
-          id === "seerr"
-            ? renderSeerrConnections(t)
-            : id === "mediaConnections"
-              ? ""
-              : this.contentDiscoveryManager(id)?.render() || "";
+          id === "mediaConnections"
+            ? `<div class="media-servers-tab">${this.desktopMediaServersManager.render()}${renderSeerrConnections(t)}</div>`
+            : this.contentDiscoveryManager(id)?.render() || "";
         return `<section class="settings-discovery-topic${active === id ? " is-open" : ""}" data-discovery-topic="${id}">
         <button type="button" class="settings-discovery-heading settings-content-focusable focusable" id="${prefix}-heading-${id}" aria-controls="${prefix}-body-${id}" aria-expanded="${active === id}" data-zone="content" data-role="section-toggle" ${this.registerAction(key, this.actionMap.get(key))}>
           <span class="settings-discovery-icon material-icons" aria-hidden="true">${icons[id]}</span><span class="settings-discovery-copy"><span class="settings-discovery-title">${escapeHtml(titles[id])}</span><span class="settings-discovery-summary">${escapeHtml(summary(id))}</span></span><span class="settings-discovery-chevron" aria-hidden="true">${iconSvg(ROW_ICONS.expand, "settings-row-icon")}</span>
@@ -11975,7 +11927,11 @@ export const SettingsScreen = {
     if (isDesktopBrowser && this.desktopCollectionExpanded && section.id === "contentDiscovery") {
       this.desktopCollectionManager.bind(contentSlot);
     }
-    if (isDesktopBrowser && this.desktopMediaServersOpen && section.id === "contentDiscovery") {
+    if (
+      isDesktopBrowser &&
+      section.id === "contentDiscovery" &&
+      this.contentDiscoveryActiveTopic === "mediaConnections"
+    ) {
       this.desktopMediaServersManager.bind(contentSlot);
     }
     if (
@@ -12203,7 +12159,6 @@ export const SettingsScreen = {
     if (!section) {
       return;
     }
-    this.desktopMediaServersOpen = false;
     // On a narrow browser the section replaces the index. In panels the
     // section belongs to the current page, beside the rail.
     if (settingsUsesRoutePages() && !this.usesSettingsPanels()) {
@@ -12664,9 +12619,7 @@ export const SettingsScreen = {
             ? topics.length - 1
             : (current + (event.key === "ArrowLeft" ? -1 : 1) + topics.length) % topics.length;
       await this.selectContentDiscoveryTopic(topics[next]);
-      this.contentFocusKey = this.desktopMediaServersOpen
-        ? "mediaServers:back"
-        : `contentDiscovery:tab:${topics[next]}`;
+      this.contentFocusKey = `contentDiscovery:tab:${topics[next]}`;
       this.focusZone = "content";
       await this.render({ refreshModel: false });
       return;
@@ -12961,8 +12914,6 @@ export const SettingsScreen = {
     this.contentDiscoveryActiveTopic = null;
     this.contentDiscoveryContentId = null;
     this.contentDiscoveryLoaded = null;
-    this.desktopMediaServersOpen = false;
-    this.desktopMediaServersReturnTopic = undefined;
     this.desktopMediaServersManager?.dispose?.();
     this.playbackSettingsLayoutQuery?.removeEventListener?.(
       "change",

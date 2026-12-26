@@ -840,3 +840,20 @@ test("Advanced offers the Startup Splash toggle", async () => {
     /focusKey: "advanced:startupSplash",[\s\S]*?title: t\("appearance_startup_splash", \{\}, "Startup Splash"\),[\s\S]*?checked: ProfileManager\.isStartupSplashEnabled\(\)/
   );
 });
+
+test("Media servers and Seerr share the existing Servers tab instead of a pushed page", async () => {
+  const [source, topics] = await Promise.all([
+    settingsScreenSource(),
+    readFile(new URL("./contentDiscoveryPresentation.js", import.meta.url), "utf8")
+  ]);
+
+  assert.match(
+    source,
+    /<div class="media-servers-tab">\$\{this\.desktopMediaServersManager\.render\(\)\}\$\{renderSeerrConnections\(t\)\}<\/div>/
+  );
+  assert.doesNotMatch(
+    source,
+    /renderBrowserMediaServersPage|mediaServers:back|desktopMediaServersOpen/
+  );
+  assert.doesNotMatch(topics, /"seerr"/);
+});
