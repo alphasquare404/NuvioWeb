@@ -18,27 +18,24 @@
     document.body.appendChild(splash);
   }
 
-  // Android holds the icon for 350ms, then plays the 60 fps launch reveal.
-  // The WebP has no completion event, so the duration is a timer after load.
-  var LAUNCH_HOLD_MS = 350;
-  var LAUNCH_DURATION_MS = 1350;
-  var LAUNCH_VIDEO_END_TIMEOUT_MS = 4000;
-  var LAUNCH_LOAD_TIMEOUT_MS = 3000;
-  var LAUNCH_FALLBACK_DURATION_MS = 2000;
+  // The launch reveal is an SVG/Lottie animation rendered into the page. Unlike
+  // an autoplaying video, it is ordinary DOM work, so Safari and an installed
+  // PWA run it under the same rules as the rest of the interface.
+  var LAUNCH_TIMEOUT_MS = 4200;
   // The upstream Android TV gate has a five-second ceiling for Home's first
   // cards. Letting a slow network hold the splash forever would strand it over
   // the skeleton Home the app already knows how to show.
   var HOME_WAIT_FALLBACK_MS = 5000;
   // This branch has no App Icon selector, so the original Nuvio artwork is the
   // only launch intro. The other upstream theme variants are not shipped here.
-  var LAUNCH_ICON = "assets/brand/ic_splash_logo.webp";
-  var LAUNCH_ANIMATION = "assets/brand/splash.webp";
-  var LAUNCH_VIDEO = "assets/brand/splash.mp4";
-  var LAUNCH_FALLBACK_ANIMATION = "assets/brand/splash.gif";
+  var LAUNCH_SYMBOL = "assets/brand/launch_symbol.png";
+  var LAUNCH_LOTTIE_RUNTIME = "assets/libs/lottie_light.min.js";
+  var LAUNCH_ANIMATION_DATA = "assets/brand/splash.json";
   var launchIntro = null;
   var launchMode = "animate";
   var pendingSplashHide = false;
   var homeWaitTimer = null;
+  var lottieRuntimePromise = null;
 
   function text(value) {
     return value === undefined || value === null || value === "" ? "Unavailable" : String(value);
@@ -123,35 +120,6 @@
     return "animate";
   }
 
-  // Apple WebKit decodes animated WebP through ImageIO, which rebuilds every
-  // frame from frame 0; a 72-frame launch reveal falls behind its own 1.25s
-  // clock, so the fixed image timer cuts it off. Use the equivalent H.264
-  // reveal there, whose playback ends with an event we can wait for.
-  function shouldUseVideoLaunch() {
-    try {
-      var navigator = window.navigator || {};
-      var userAgent = String(navigator.userAgent || "");
-      var platform = String(navigator.platform || "");
-      var iOS = /iPad|iPhone|iPod/.test(platform) || /iPad|iPhone|iPod/.test(userAgent);
-      if (iOS) {
-        return true;
-      }
-      var mac = /Mac/.test(platform) || /Macintosh|Mac OS X/.test(userAgent);
-      if (!mac) {
-        return false;
-      }
-      if (Number(navigator.maxTouchPoints || 0) > 1) {
-        return true;
-      }
-      return (
-        /AppleWebKit/.test(userAgent) &&
-        !/(Chrome|Chromium|CriOS|FxiOS|Edg|OPR)\//.test(userAgent)
-      );
-    } catch (_error) {
-      return false;
-    }
-  }
-
   function hideSplash() {
     if (!splash || splash.style.opacity === "0") {
       return;
@@ -178,32 +146,58 @@
 
   function blockKeysDuringLaunchIntro(event) {
     var key = event.keyCode;
-    if (launchIntro && key !== 8 && key !== 27 && key !== 461 && key !== 10009) {
+    if (launchIntro && !launchIntro.done && key !== 8 && key !== 27 && key !== 461 && key !== 10009) {
       event.preventDefault();
       event.stopPropagation();
     }
   }
 
   function clearLaunchIntro() {
-    if (launchIntro) {
-      window.clearTimeout(launchIntro.timer);
-      if (launchIntro.media && typeof launchIntro.media.pause === "function") {
-        try {
-          launchIntro.media.pause();
-        } catch (_error) {
-          // A media element that has not loaded yet may reject pause().
-        }
-      }
-      window.removeEventListener("keydown", blockKeysDuringLaunchIntro, true);
-      launchIntro = null;
+    if (!launchIntro) {
+      return;
     }
+    var intro = launchIntro;
+    launchIntro = null;
+    window.clearTimeout(intro.timer);
+    if (intro.controller && typeof intro.controller.abort === "function") {
+      try {
+        intro.controller.abort();
+      } catch (_error) {
+        // An already completed fetch ignores the abort.
+      }
+    }
+    if (intro.lottie && typeof intro.lottie.destroy === "function") {
+      try {
+        intro.lottie.destroy();
+      } catch (_error) {
+        // The animation may already be gone with the splash.
+      }
+    }
+    window.removeEventListener("keydown", blockKeysDuringLaunchIntro, true);
   }
 
   function finishLaunchIntro(intro, animated) {
-    if (launchIntro !== intro) {
+    if (launchIntro !== intro || intro.done) {
       return;
     }
-    clearLaunchIntro();
+    intro.done = true;
+    window.clearTimeout(intro.timer);
+    if (intro.controller && typeof intro.controller.abort === "function") {
+      try {
+        intro.controller.abort();
+      } catch (_error) {
+        // An already completed fetch ignores the abort.
+      }
+    }
+    if (!animated && intro.lottie && typeof intro.lottie.destroy === "function") {
+      try {
+        intro.lottie.destroy();
+      } catch (_error) {
+        // The animation may already be gone with the splash.
+      }
+      intro.lottie = null;
+    }
+    window.removeEventListener("keydown", blockKeysDuringLaunchIntro, true);
     splash.className = animated
       ? "is-launch-intro is-launch-intro-done"
       : "is-launch-intro is-launch-intro-static";
@@ -222,12 +216,115 @@
       if (!splash || splash.style.opacity === "0") {
         return;
       }
-      if (launchIntro) {
+      if (launchIntro && !launchIntro.done) {
         pendingSplashHide = true;
       } else {
         hideSplash();
       }
     }, HOME_WAIT_FALLBACK_MS);
+  }
+
+  function loadLottieRuntime() {
+    if (window.lottie && typeof window.lottie.loadAnimation === "function") {
+      return Promise.resolve(window.lottie);
+    }
+    if (lottieRuntimePromise) {
+      return lottieRuntimePromise;
+    }
+    lottieRuntimePromise = new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = LAUNCH_LOTTIE_RUNTIME;
+      script.async = true;
+      script.onload = function lottieRuntimeLoaded() {
+        if (window.lottie && typeof window.lottie.loadAnimation === "function") {
+          resolve(window.lottie);
+        } else {
+          reject(new Error("lottie-runtime-unavailable"));
+        }
+      };
+      script.onerror = function lottieRuntimeFailed() {
+        reject(new Error("lottie-runtime-failed"));
+      };
+      (document.head || document.body).appendChild(script);
+    }).catch(function (error) {
+      lottieRuntimePromise = null;
+      throw error;
+    });
+    return lottieRuntimePromise;
+  }
+
+  function fetchLaunchAnimationData(intro) {
+    if (typeof window.fetch !== "function") {
+      return Promise.reject(new Error("splash-data-fetch-unavailable"));
+    }
+    var options = {};
+    if (typeof window.AbortController === "function") {
+      intro.controller = new window.AbortController();
+      options.signal = intro.controller.signal;
+    }
+    return window.fetch(LAUNCH_ANIMATION_DATA, options).then(function (response) {
+      if (!response || !response.ok) throw new Error("splash-data-unavailable");
+      return response.json();
+    });
+  }
+
+  function startLottieLaunchIntro(intro) {
+    var container = document.createElement("div");
+    container.className = "nuvio-launch-animation nuvio-launch-lottie";
+    container.setAttribute("aria-hidden", "true");
+    splash.appendChild(container);
+    intro.timer = window.setTimeout(function timeoutLaunchIntro() {
+      if (launchIntro === intro && !intro.done) {
+        finishLaunchIntro(intro, false);
+      }
+    }, LAUNCH_TIMEOUT_MS);
+
+    Promise.all([loadLottieRuntime(), fetchLaunchAnimationData(intro)])
+      .then(function (results) {
+        if (launchIntro !== intro || intro.done) {
+          return;
+        }
+        var lottie = results[0];
+        var animationData = results[1];
+        if (!animationData || !Array.isArray(animationData.layers) || !animationData.layers.length) {
+          throw new Error("splash-animation-empty");
+        }
+        var animation = lottie.loadAnimation({
+          container: container,
+          renderer: "svg",
+          loop: false,
+          autoplay: true,
+          animationData: animationData
+        });
+        intro.lottie = animation;
+        var reveal = function revealLottie() {
+          if (launchIntro !== intro || intro.done) {
+            return;
+          }
+          splash.className = "is-launch-intro is-launch-intro-playing";
+        };
+        animation.addEventListener("DOMLoaded", reveal);
+        if (animation.isLoaded === true) {
+          reveal();
+        }
+        animation.addEventListener("complete", function lottieComplete() {
+          if (launchIntro !== intro || intro.done) {
+            return;
+          }
+          finishLaunchIntro(intro, true);
+        });
+        animation.addEventListener("data_failed", function lottieDataFailed() {
+          if (launchIntro !== intro || intro.done) {
+            return;
+          }
+          finishLaunchIntro(intro, false);
+        });
+      })
+      .catch(function lottieLaunchFailed() {
+        if (launchIntro === intro && !intro.done) {
+          finishLaunchIntro(intro, false);
+        }
+      });
   }
 
   function startLaunchIntro() {
@@ -241,146 +338,15 @@
     splash.className = "is-launch-intro is-launch-intro-" + launchMode;
     splash.insertAdjacentHTML(
       "beforeend",
-      '<img class="nuvio-launch-icon" src="' + LAUNCH_ICON + '" alt="">'
+      '<img class="nuvio-launch-icon" src="' + LAUNCH_SYMBOL + '" alt="">'
     );
     if (launchMode !== "animate") {
       return;
     }
-    var useVideo = shouldUseVideoLaunch();
-    if (!useVideo && !window.Image) {
-      return;
-    }
-
-    var intro = { timer: null, media: null };
+    var intro = { timer: null, lottie: null, controller: null, done: false };
     launchIntro = intro;
-    if (useVideo) {
-      var video = document.createElement("video");
-      intro.media = video;
-      video.className = "nuvio-launch-animation";
-      video.autoplay = true;
-      video.muted = true;
-      video.defaultMuted = true;
-      video.playsInline = true;
-      video.setAttribute("autoplay", "");
-      video.setAttribute("muted", "");
-      video.setAttribute("playsinline", "");
-      video.setAttribute("webkit-playsinline", "");
-      video.setAttribute("preload", "auto");
-      video.setAttribute("poster", LAUNCH_ICON);
-      video.setAttribute("aria-hidden", "true");
-      var fallbackLaunchVideo = function fallbackLaunchVideo() {
-        if (launchIntro !== intro || intro.media !== video) {
-          return;
-        }
-        window.clearTimeout(intro.timer);
-        try {
-          video.pause();
-        } catch (_error) {
-          // A video that has not loaded yet may reject pause().
-        }
-        if (video.parentNode) {
-          video.parentNode.removeChild(video);
-        }
-        if (!window.Image) {
-          finishLaunchIntro(intro, false);
-          return;
-        }
-        // Low Power Mode refuses play() even for a muted inline video. The GIF
-        // reveal has no autoplay policy to fight, so it still plays there.
-        var image = new window.Image();
-        intro.media = image;
-        image.className = "nuvio-launch-animation";
-        image.alt = "";
-        image.onerror = function failFallbackLaunch() {
-          finishLaunchIntro(intro, false);
-        };
-        image.onload = function playFallbackLaunch() {
-          if (launchIntro !== intro) {
-            return;
-          }
-          window.clearTimeout(intro.timer);
-          splash.className = "is-launch-intro is-launch-intro-playing";
-          intro.timer = window.setTimeout(function completeFallbackLaunch() {
-            finishLaunchIntro(intro, true);
-          }, LAUNCH_FALLBACK_DURATION_MS);
-        };
-        splash.className = "is-launch-intro is-launch-intro-animate";
-        intro.timer = window.setTimeout(function failFallbackLaunchLoad() {
-          finishLaunchIntro(intro, false);
-        }, LAUNCH_LOAD_TIMEOUT_MS);
-        splash.appendChild(image);
-        image.src = LAUNCH_FALLBACK_ANIMATION;
-      };
-      video.onplaying = function videoLaunchStarted() {
-        if (launchIntro !== intro || intro.media !== video) {
-          return;
-        }
-        splash.className = "is-launch-intro is-launch-intro-playing";
-        window.clearTimeout(intro.timer);
-        intro.timer = window.setTimeout(function fallbackStalledLaunchVideo() {
-          fallbackLaunchVideo();
-        }, LAUNCH_VIDEO_END_TIMEOUT_MS);
-      };
-      video.onended = function videoLaunchEnded() {
-        if (intro.media !== video) {
-          return;
-        }
-        finishLaunchIntro(intro, true);
-      };
-      video.onerror = function failLaunchVideo() {
-        fallbackLaunchVideo();
-      };
-      intro.timer = window.setTimeout(function loadLaunchVideo() {
-        intro.timer = window.setTimeout(function failLaunchVideoLoad() {
-          fallbackLaunchVideo();
-        }, LAUNCH_LOAD_TIMEOUT_MS);
-        splash.appendChild(video);
-        video.src = LAUNCH_VIDEO;
-        // Keep the static launch frame over the video while it loads, then
-        // hide it once playback really starts. The video must stay displayed
-        // here; WebKit does not reliably autoplay a hidden media element.
-        splash.className = "is-launch-intro is-launch-intro-video-loading";
-        try {
-          var playback = video.play();
-          if (playback && typeof playback.catch === "function") {
-            playback.catch(function playLaunchVideoFailed() {
-              fallbackLaunchVideo();
-            });
-          }
-        } catch (_error) {
-          fallbackLaunchVideo();
-        }
-      }, LAUNCH_HOLD_MS);
-      window.addEventListener("keydown", blockKeysDuringLaunchIntro, true);
-      return;
-    }
-
-    var image = new window.Image();
-    intro.media = image;
-    image.className = "nuvio-launch-animation";
-    image.alt = "";
-    image.onerror = function failLaunchIntro() {
-      finishLaunchIntro(intro, false);
-    };
-    image.onload = function playLaunchIntro() {
-      if (launchIntro !== intro) {
-        return;
-      }
-      window.clearTimeout(intro.timer);
-      splash.className = "is-launch-intro is-launch-intro-playing";
-      intro.timer = window.setTimeout(function completeLaunchIntro() {
-        finishLaunchIntro(intro, true);
-      }, LAUNCH_DURATION_MS);
-    };
-
-    // Match Android TV: play while the app loads so a ready Home is never
-    // covered by a completed animation and the remote is blocked for it.
-    intro.timer = window.setTimeout(function loadLaunchAnimation() {
-      intro.timer = window.setTimeout(image.onerror, LAUNCH_LOAD_TIMEOUT_MS);
-      splash.appendChild(image);
-      image.src = LAUNCH_ANIMATION;
-    }, LAUNCH_HOLD_MS);
     window.addEventListener("keydown", blockKeysDuringLaunchIntro, true);
+    startLottieLaunchIntro(intro);
   }
 
   function ready(waitForHome) {
@@ -397,7 +363,7 @@
       armHomeWaitFallback();
       return;
     }
-    if (launchIntro) {
+    if (launchIntro && !launchIntro.done) {
       pendingSplashHide = true;
     } else {
       hideSplash();

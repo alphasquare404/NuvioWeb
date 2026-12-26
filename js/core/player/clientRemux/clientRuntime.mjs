@@ -46,6 +46,7 @@ export function createClientRemux({
   adaptiveKind = null,
   requestHeaders = {},
   expectedAudio = null,
+  sourceFile = null,
   canResolveSource = () => false,
   resolveSource = async () => null,
   resolveMediaHead,
@@ -1057,6 +1058,7 @@ export function createClientRemux({
       expectedAudio,
       transcode,
       adaptiveKind,
+      sourceFile: sourceFile || null,
       hostResolveAvailable: canResolveSource(owner.sourceUrl),
       hostMediaHeadAvailable: typeof resolveMediaHead === "function",
       version,
@@ -1194,7 +1196,9 @@ export function createClientRemux({
         typeof Worker !== "function"
       )
         throw Error("required-browser-api-unavailable");
-      if (!["http:", "https:"].includes(new URL(sourceUrl).protocol))
+      const sourceProtocol = new URL(sourceUrl).protocol;
+      const localSource = Boolean(sourceFile) || sourceProtocol === "blob:";
+      if (!["http:", "https:"].includes(sourceProtocol) && !localSource)
         throw Error("http-source-required");
       await runStartupStep("release-playback", releasePlayback);
       if (!film || film.sourceUrl !== sourceUrl || newFilm) {
@@ -1208,7 +1212,7 @@ export function createClientRemux({
             : new OpfsCache()
         );
         const sourceCache =
-          useMemoryStaging || adaptiveKind
+          localSource || useMemoryStaging || adaptiveKind
             ? null
             : await runStartupStep("cache-open", () =>
                 openRemuxSourceCache(
@@ -1230,7 +1234,7 @@ export function createClientRemux({
           replayBytes: 0,
           transitions: 0
         };
-        if (!adaptiveKind) {
+        if (!adaptiveKind && !localSource) {
           if (!old || old.sourceUrl !== sourceUrl)
             subtitles.setSource(sourceUrl, { sourceCacheId: sourceCache?.id });
           else if (old.sourceCache?.id !== sourceCache?.id)

@@ -279,7 +279,8 @@ async function transcodeToContainer({
   beforeEncode = async () => {},
   audioOnly = false,
   onAudioEncoding = () => {},
-  outputContainer
+  outputContainer,
+  allowDurationScan = false
 }) {
   stats.pipelinePhase = "transcode-track-discovery";
   const video = await input.getPrimaryVideoTrack();
@@ -294,7 +295,8 @@ async function transcodeToContainer({
   if (!video || (audioTracks.length && !audio) || (audioOnly && !audio))
     throw Error("transcode-track-unavailable");
   stats.startSeconds = start;
-  const duration = await input.getDurationFromMetadata();
+  let duration = await input.getDurationFromMetadata();
+  if (!Number.isFinite(duration) && allowDurationScan) duration = await input.computeDuration();
   if (Number.isFinite(duration)) stats.sourceDurationS = duration;
   if (!Number.isFinite(duration)) throw Error("duration-unavailable");
   if (duration <= start) throw Error("seek-outside-duration");

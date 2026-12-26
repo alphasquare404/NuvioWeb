@@ -166,6 +166,7 @@ async function openStaging(data) {
 async function start(data) {
   options = data;
   stats = { opfsBytes: 0, peakOpfsBytes: 0, chunks: 0, pipelinePhase: "worker-storage" };
+  const localSource = Boolean(data.sourceFile) || /^blob:/i.test(String(data.url || ""));
   const ticker = setInterval(() => {
       sourceReader?.measure();
       send("stats");
@@ -213,19 +214,21 @@ async function start(data) {
         : undefined,
       (event) => postMessage({ type: "source-http", jobId, event })
     );
-    sourceReader = data.sourceCacheId
-      ? await openSourcePageReader(
-          root,
-          data.sourceCacheId,
-          data.sourceCacheLimit,
-          data.expectedSourceSize,
-          stats,
-          data.sourcePrefetchPages,
-          data.transcode ? SHARED_SOURCE_READ_AHEAD_BYTES : undefined
-        )
-      : undefined;
+    sourceReader =
+      localSource || !data.sourceCacheId
+        ? undefined
+        : await openSourcePageReader(
+            root,
+            data.sourceCacheId,
+            data.sourceCacheLimit,
+            data.expectedSourceSize,
+            stats,
+            data.sourcePrefetchPages,
+            data.transcode ? SHARED_SOURCE_READ_AHEAD_BYTES : undefined
+          );
     if (sourceReader && data.expectedSourceSize) stats.size = data.expectedSourceSize;
     if (
+      !localSource &&
       !data.adaptiveKind &&
       !sourceReader &&
       (data.transcode || data.memoryStaging || data.sourcePrefetchPages === "adaptive")
@@ -234,6 +237,7 @@ async function start(data) {
     let timestampOffset = 0;
     await remux({
       url: data.url,
+      sourceFile: data.sourceFile || null,
       start: data.start,
       audioIndex: data.audioIndex,
       expectedAudio: data.expectedAudio,

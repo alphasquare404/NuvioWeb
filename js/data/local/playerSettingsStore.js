@@ -128,6 +128,9 @@ const DEFAULTS = {
   // A downloaded file can be played in Nuvio or handed to another app, and the
   // handoff costs a second copy of the file, so the choice is never assumed.
   offlinePlaybackTarget: OFFLINE_PLAYBACK_TARGETS.ASK,
+  // Convert each finished download into a file this device's player supports.
+  // Off until the person asks for it: it costs time and temporary storage.
+  convertOfflineDownloads: false,
   // Carrying viewing recorded with no network up to the cloud and the tracking
   // providers once the network returns. Off until asked for: a reconnect is the
   // one moment when two devices can both hold viewing neither has seen, and
@@ -472,6 +475,7 @@ export function normalizePlayerSettings(settings = {}) {
     offlinePlaybackTarget: normalizeOfflinePlaybackTarget(
       persistentSettings.offlinePlaybackTarget ?? DEFAULTS.offlinePlaybackTarget
     ),
+    convertOfflineDownloads: persistentSettings.convertOfflineDownloads === true,
     syncOfflineProgress: persistentSettings.syncOfflineProgress === true,
     downloadAutoSourcePolicy: getDownloadAutoSourcePolicy(persistentSettings),
     downloadAutoSourcePriority: normalizeDownloadAutoSourcePriority(

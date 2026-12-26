@@ -73,6 +73,10 @@ import {
   renderTitleWatchedBadge
 } from "../../components/watchedTitleBadge.js";
 import {
+  mediaServerCollectionRoute,
+  mediaServerCollectionRouteFromNode
+} from "../../components/mediaServerCollectionRoute.js";
+import {
   buildModernRowKey,
   MODERN_HOME_CONSTANTS,
   renderModernHeroMetaLine,
@@ -6004,22 +6008,25 @@ export const HomeScreen = {
           this.rememberReturnFocusForNode(target);
         }
       }
+      const serverCollection = mediaServerCollectionRoute(item);
       this.posterHoldMenu = null;
       this.holdMenuScrollState = null;
       this.unlockHomeHoldFocus();
       this.destroyHomeHoldDialog({
         afterExit: () =>
-          Router.navigate("detail", {
-            itemId: item.id,
-            itemType: item.type || "movie",
-            fallbackTitle: item.name || item.id || "Untitled",
-            fallbackPoster: item.poster || "",
-            fallbackBackground: item.background || item.backdrop || "",
-            addonBaseUrl: item.addonBaseUrl || "",
-            addonId: item.addonId || "",
-            addonName: item.addonName || "",
-            catalogType: item.catalogType || item.type || "movie"
-          })
+          serverCollection
+            ? Router.navigate("folderDetail", serverCollection)
+            : Router.navigate("detail", {
+                itemId: item.id,
+                itemType: item.type || "movie",
+                fallbackTitle: item.name || item.id || "Untitled",
+                fallbackPoster: item.poster || "",
+                fallbackBackground: item.background || item.backdrop || "",
+                addonBaseUrl: item.addonBaseUrl || "",
+                addonId: item.addonId || "",
+                addonName: item.addonName || "",
+                catalogType: item.catalogType || item.type || "movie"
+              })
       });
       return true;
     }
@@ -12587,6 +12594,12 @@ export const HomeScreen = {
   openDetailFromNode(node) {
     if (this.resolveCollectionFolderTargetFromNode(node)) {
       this.openCollectionFolderFromNode(node);
+      return;
+    }
+    const serverCollection = mediaServerCollectionRouteFromNode(node);
+    if (serverCollection) {
+      this.rememberReturnFocusForNode(node);
+      Router.navigate("folderDetail", serverCollection);
       return;
     }
     const itemId = node.dataset.itemId;

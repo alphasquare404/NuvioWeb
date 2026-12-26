@@ -117,8 +117,8 @@ body {
   top: 50%;
 }
 
-/* The video reveal keeps the static launch frame above it until playback
-   begins, so a slow media load never flashes an empty splash. */
+/* The static symbol sits above the Lottie canvas until the SVG animation is
+   ready, so a slow runtime never flashes an empty splash. */
 #nuvio-startup-splash .nuvio-launch-icon {
   z-index: 2;
 }
@@ -127,14 +127,14 @@ body {
   z-index: 1;
 }
 
-/* Both images use the first frame's 512 x 352 canvas. */
+/* The launch symbol and the Lottie canvas share one 220 x 220 box, matching
+   the upstream launch artwork. */
 #nuvio-startup-splash.is-launch-intro .nuvio-launch-icon,
-#nuvio-startup-splash.is-launch-intro-video-loading .nuvio-launch-animation,
 #nuvio-startup-splash.is-launch-intro-playing .nuvio-launch-animation,
 #nuvio-startup-splash.is-launch-intro-done .nuvio-launch-animation {
   display: block;
-  width: 26.666667vw;
-  height: auto;
+  width: min(220px, 68vw);
+  height: min(220px, 68vw);
   margin: 0;
   transform: translate3d(-50%, -50%, 0);
 }

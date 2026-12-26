@@ -33,6 +33,10 @@ import {
   resolveDesktopMediaPreviewMetadata,
   resolveDesktopMediaTrailerSource
 } from "../../components/desktopMediaPreviewData.js";
+import {
+  mediaServerCollectionRoute,
+  mediaServerCollectionRouteFromNode
+} from "../../components/mediaServerCollectionRoute.js";
 
 const POSTER_HOLD_DELAY_MS = 650;
 
@@ -561,6 +565,11 @@ export const CatalogSeeAllScreen = {
     if (!this.posterOptionsController) {
       this.posterOptionsController = new PosterOptionsDialogController({
         onDetails: (target) => {
+          const serverCollection = mediaServerCollectionRoute(target);
+          if (serverCollection) {
+            Router.navigate("folderDetail", serverCollection);
+            return;
+          }
           Router.navigate("detail", {
             itemId: target.id,
             itemType: target.type || "movie",
@@ -614,6 +623,12 @@ export const CatalogSeeAllScreen = {
   openDetailFromNode(node) {
     if (!node) {
       return false;
+    }
+    const serverCollection = mediaServerCollectionRouteFromNode(node);
+    if (serverCollection) {
+      this.captureViewState();
+      Router.navigate("folderDetail", serverCollection);
+      return true;
     }
     Router.navigate("detail", {
       itemId: node.dataset.itemId,

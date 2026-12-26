@@ -2,18 +2,7 @@
 // needs. The moment it leaves for another app it becomes something a person
 // reads in a file list, so it is named from the metadata already on the record.
 
-const EXTENSION_BY_MIME = {
-  "video/mp4": "mp4",
-  "video/x-m4v": "m4v",
-  "video/x-matroska": "mkv",
-  "video/webm": "webm",
-  "video/quicktime": "mov",
-  "video/x-msvideo": "avi",
-  "video/mp2t": "ts",
-  "video/mpeg": "mpg",
-  "video/ogg": "ogv",
-  "video/3gpp": "3gp"
-};
+import { mediaExtensionForMimeType, resolveMediaMimeType } from "./offlineMediaType.js";
 
 const DEFAULT_CONTAINER = { extension: "mp4", mimeType: "video/mp4" };
 
@@ -61,8 +50,12 @@ function pad(value) {
 // "... - The Detail.mkv.mp4". The recorded type is the authority, because it is
 // also what the built-in player is handed; the name simply follows it.
 export function resolveOfflineHandoffContainer(download = {}) {
-  const mimeType = text(download.mimeType).toLowerCase();
-  const extension = EXTENSION_BY_MIME[mimeType];
+  const mimeType = resolveMediaMimeType({
+    mimeType: download.mimeType,
+    filename: download.filename,
+    url: download.sourceUrl || download.url || ""
+  });
+  const extension = mediaExtensionForMimeType(mimeType);
   return extension ? { extension, mimeType } : DEFAULT_CONTAINER;
 }
 

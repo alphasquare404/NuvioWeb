@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { createOfflineStreamCardSnapshot } from "../../../core/offline/offlineStreamCard.js";
 
 const streamScreenUrl = new URL("./streamScreen.js", import.meta.url);
 
@@ -566,13 +567,15 @@ test("Source picker exposes the plugin repository before and after an empty sear
   }
 });
 
-test("the stream page marks the saved last stream with a Last used label", async () => {
+test("the stream page moves the saved last stream into a top Last Used section", async () => {
   const { StreamScreen } = await loadStreamScreen();
+  const source = await readFile(streamScreenUrl, "utf8");
   StreamScreen.params = { itemId: "tt-last-used", itemType: "movie" };
   StreamScreen.addonFilter = "all";
   StreamScreen.addonLogoLookup = {};
-  StreamScreen.focusState = { zone: "card", index: 0, action: "play" };
+  StreamScreen.focusState = { zone: "card", row: 0, action: "play" };
   StreamScreen.sourcesFocus = { zone: "list", index: 0 };
+  StreamScreen.offlineLocalCopies = [];
   globalThis.__NUVIO_TEST_STREAM_ENTRY__ = { streamId: "remembered" };
   try {
     const streams = [
@@ -591,29 +594,53 @@ test("the stream page marks the saved last stream with a Last used label", async
         url: "https://example.com/remembered"
       }
     ];
-    const html = StreamScreen.renderStreamListCards(streams, false, { showAddonLogo: false });
-    assert.equal((html.match(/stream-route-last-used/g) || []).length, 1);
-    assert.match(html, /Last used/);
-    assert.match(html, /data-stream-id="remembered"[\s\S]*stream-route-last-used/);
+    const top = StreamScreen.renderStreamTopSections(streams, {
+      streamBadgesEnabled: false,
+      badgeSettings: { showAddonLogo: false }
+    });
+    assert.equal(top.rowCount, 1);
+    assert.equal(top.lastUsedStream, streams[1]);
+    assert.match(top.html, /Last Used/);
+    assert.equal((top.html.match(/stream-route-last-used/g) || []).length, 1);
+    assert.match(top.html, /data-stream-id="remembered"/);
+    assert.match(top.html, /data-stream-row="0"/);
+
+    // It is no longer marked in the ordinary source list; that list starts
+    // below the top section's row.
+    const normalHtml = StreamScreen.renderStreamListCards(
+      [streams[0]],
+      false,
+      { showAddonLogo: false },
+      top.rowCount
+    );
+    assert.doesNotMatch(normalHtml, /stream-route-last-used/);
+    assert.match(normalHtml, /data-stream-row="1"/);
+    assert.match(
+      source,
+      /const normalStreams = filtered\.filter\(\(stream\) => stream !== topSections\.lastUsedStream\);/
+    );
+    assert.match(
+      source,
+      /renderStreamListCards\(\s*normalStreams,\s*streamBadgesEnabled,\s*badgeSettings,\s*topSections\.rowCount\s*\)/
+    );
 
     globalThis.__NUVIO_TEST_STREAM_ENTRY__ = { streamId: "server-1:item-2" };
-    const serverHtml = StreamScreen.renderStreamListCards(
-      [
-        {
-          id: "server-1:item-2",
-          title: "Server movie",
-          description: "",
-          addonName: "Jellyfin",
-          url: "https://jellyfin.example/Items/item-2",
-          behaviorHints: {},
-          streamOrigin: { kind: "mediaServer", addonName: "Jellyfin" },
-          clientResolve: { mediaServer: { connectionId: "server-1", itemId: "item-2" } }
-        }
-      ],
-      false,
-      { showAddonLogo: false }
-    );
-    assert.match(serverHtml, /stream-route-last-used/);
+    const server = {
+      id: "server-1:item-2",
+      title: "Server movie",
+      description: "",
+      addonName: "Jellyfin",
+      url: "https://jellyfin.example/Items/item-2",
+      behaviorHints: {},
+      streamOrigin: { kind: "mediaServer", addonName: "Jellyfin" },
+      clientResolve: { mediaServer: { connectionId: "server-1", itemId: "item-2" } }
+    };
+    const serverTop = StreamScreen.renderStreamTopSections([server], {
+      streamBadgesEnabled: false,
+      badgeSettings: { showAddonLogo: false }
+    });
+    assert.match(serverTop.html, /stream-route-last-used/);
+    assert.equal(serverTop.lastUsedStream, server);
 
     globalThis.__NUVIO_TEST_STREAM_ENTRY__ = { streamId: "old-url-id", bingeGroup: "plugin-group" };
     assert.equal(
@@ -627,4 +654,212 @@ test("the stream page marks the saved last stream with a Last used label", async
   } finally {
     delete globalThis.__NUVIO_TEST_STREAM_ENTRY__;
   }
+});
+
+test("downloaded copies get full top cards from their saved source snapshot", async () => {
+  const { StreamScreen } = await loadStreamScreen();
+  const [source, css] = await Promise.all([
+    readFile(streamScreenUrl, "utf8"),
+    readFile(new URL("../../../../css/components.css", import.meta.url), "utf8")
+  ]);
+  StreamScreen.params = { itemId: "tt-downloaded", itemType: "movie" };
+  StreamScreen.addonFilter = "all";
+  StreamScreen.addonLogoLookup = {};
+  StreamScreen.focusState = { zone: "card", row: 0, action: "play" };
+  StreamScreen.sourcesFocus = { zone: "list", index: 0 };
+  StreamScreen.offlineDownloadsSupported = false;
+  StreamScreen.offlineDownloadMetadata = new Map();
+  StreamScreen.offlineSubtitleByDownload = new Map();
+  globalThis.__NUVIO_TEST_STREAM_ENTRY__ = { streamId: "remembered" };
+  try {
+    const streams = [
+      {
+        id: "other",
+        title: "Other",
+        description: "",
+        addonName: "Addon",
+        url: "https://example.com/other"
+      },
+      {
+        id: "remembered",
+        title: "Remembered",
+        description: "",
+        addonName: "Addon",
+        url: "https://example.com/remembered"
+      }
+    ];
+    StreamScreen.streams = streams;
+    StreamScreen.offlineLocalCopies = [
+      {
+        downloadId: "download-older",
+        status: "completed",
+        completedAt: 10,
+        sourceName: "Old Addon",
+        streamCard: {
+          id: "saved-older",
+          name: "Saved 2160p Source",
+          description: "2160p HDR",
+          addonName: "Saved Addon",
+          quality: "2160p",
+          behaviorHints: { filename: "Movie.2160p.mkv" }
+        }
+      },
+      {
+        downloadId: "download-newer",
+        status: "completed",
+        completedAt: 20,
+        sourceName: "New Addon",
+        streamCard: {
+          id: "saved-newer",
+          name: "Newest Saved Source",
+          description: "1080p",
+          addonName: "New Addon",
+          quality: "1080p",
+          behaviorHints: { filename: "Movie.1080p.mkv" }
+        }
+      }
+    ];
+
+    const top = StreamScreen.renderStreamTopSections(streams, {
+      streamBadgesEnabled: false,
+      badgeSettings: { showAddonLogo: false }
+    });
+    assert.equal(top.rowCount, 3);
+    assert.equal(top.lastUsedStream, streams[1]);
+    assert.ok(top.html.indexOf("Downloaded") < top.html.indexOf("Last Used"));
+    assert.ok(top.html.indexOf("Newest Saved Source") < top.html.indexOf("Saved 2160p Source"));
+    assert.match(top.html, /Saved 2160p Source/);
+    assert.match(top.html, /stream-route-offline-label[^>]*>Offline/);
+    assert.equal((top.html.match(/stream-route-offline-label/g) || []).length, 2);
+    assert.match(top.html, /data-action="playOfflineCopy"/);
+    assert.match(top.html, /data-download-id="download-newer"/);
+    assert.match(top.html, /data-card-action="play"/);
+    assert.match(top.html, /data-offline-action="playOfflineCopy"/);
+    assert.match(top.html, /data-offline-action="deleteOfflineCopy"/);
+    assert.match(top.html, /data-stream-id="remembered"/);
+    assert.match(top.html, /data-stream-row="2"/);
+    assert.match(top.html, /stream-route-last-used/);
+
+    const normalHtml = StreamScreen.renderStreamListCards(
+      [streams[0]],
+      false,
+      { showAddonLogo: false },
+      top.rowCount
+    );
+    assert.doesNotMatch(normalHtml, /stream-route-last-used/);
+    assert.match(normalHtml, /data-stream-row="3"/);
+    assert.match(
+      source,
+      /getDownloadedStreamCards\(\)[\s\S]*resolveDownloadedCardStream\(download\)/
+    );
+    assert.match(source, /offline: true,\s*offlineLabel:/);
+    assert.match(css, /\.stream-route-last-used,\s*\.stream-route-offline-label\s*\{/);
+  } finally {
+    delete globalThis.__NUVIO_TEST_STREAM_ENTRY__;
+  }
+});
+
+test("a downloaded card keeps the online card's source content", async () => {
+  const { StreamScreen } = await loadStreamScreen();
+  StreamScreen.params = { itemId: "tt-card-parity", itemType: "movie" };
+  StreamScreen.addonFilter = "all";
+  StreamScreen.addonLogoLookup = {};
+  StreamScreen.focusState = { zone: "filter", index: 0 };
+  StreamScreen.offlineDownloadsSupported = false;
+  StreamScreen.offlineDownloadMetadata = new Map();
+  StreamScreen.offlineSubtitleByDownload = new Map();
+  StreamScreen.offlineLocalCopies = [];
+  const onlineStream = {
+    id: "online-source",
+    name: "Movie.2024.2160p.HDR.mkv",
+    title: "Movie 2024",
+    description: "2160p HDR\nDolby Vision",
+    quality: "2160p",
+    addonId: "addon-1",
+    addonName: "Example Addon",
+    addonLogo: "",
+    sourceType: "debrid",
+    filename: "Movie.2024.2160p.HDR.mkv",
+    url: "https://cdn.example/Movie.2024.2160p.HDR.mkv?token=secret",
+    behaviorHints: {
+      filename: "Movie.2024.2160p.HDR.mkv",
+      videoSize: 21474836480,
+      bingeGroup: "group-a"
+    },
+    streamPresentation: {
+      resolution: "2160p",
+      visualTags: ["HDR10"],
+      audioTags: ["DTS"],
+      languages: ["en"]
+    },
+    clientResolve: {
+      filename: "Movie.2024.2160p.HDR.mkv",
+      torrentName: "Movie.2024"
+    }
+  };
+  const badgeSettings = { showAddonLogo: false };
+  StreamScreen.streams = [];
+  StreamScreen.offlineLocalCopies = [
+    {
+      downloadId: "download-parity",
+      status: "completed",
+      completedAt: 1,
+      sourceName: "Example Addon",
+      streamCard: createOfflineStreamCardSnapshot(onlineStream)
+    }
+  ];
+  const onlineHtml = StreamScreen.renderStreamCard(onlineStream, 0, false, badgeSettings, false);
+  const top = StreamScreen.renderStreamTopSections([], {
+    streamBadgesEnabled: false,
+    badgeSettings
+  });
+  const onlineContent = onlineHtml.match(/<article[^>]*>([\s\S]*?)<\/article>/)?.[1] || "";
+  const downloadedPrefix = top.html.split('<div class="stream-route-offline-actions">')[0];
+  const downloadedContent = downloadedPrefix.match(/<article[^>]*>([\s\S]*)$/)?.[1] || "";
+  assert.ok(onlineContent);
+  assert.equal(downloadedContent, onlineContent);
+  assert.match(top.html, /stream-route-offline-label[^>]*>Offline/);
+  assert.equal(top.rowCount, 1);
+  assert.equal(top.lastUsedStream, null);
+});
+
+test("legacy downloads without a saved card still render in the Downloaded section", async () => {
+  const { StreamScreen } = await loadStreamScreen();
+  StreamScreen.params = { itemId: "tt-legacy-card", itemType: "movie" };
+  StreamScreen.addonFilter = "all";
+  StreamScreen.addonLogoLookup = {};
+  StreamScreen.focusState = { zone: "filter", index: 0 };
+  StreamScreen.offlineDownloadsSupported = false;
+  StreamScreen.offlineDownloadMetadata = new Map();
+  StreamScreen.offlineSubtitleByDownload = new Map();
+  StreamScreen.streams = [];
+  StreamScreen.offlineLocalCopies = [
+    {
+      downloadId: "legacy-download",
+      status: "completed",
+      completedAt: 1,
+      sourceName: "Old Addon",
+      filename: "Legacy.Movie.1080p.mkv",
+      quality: "1080p",
+      title: "Legacy Movie",
+      totalBytes: 1024,
+      queueRequest: {
+        stream: {
+          addonName: "Old Addon",
+          quality: "1080p",
+          behaviorHints: { filename: "Legacy.Movie.1080p.mkv", videoSize: 1024 }
+        }
+      }
+    }
+  ];
+  delete globalThis.__NUVIO_TEST_STREAM_ENTRY__;
+  const top = StreamScreen.renderStreamTopSections([], {
+    streamBadgesEnabled: false,
+    badgeSettings: { showAddonLogo: false }
+  });
+  assert.equal(top.rowCount, 1);
+  assert.equal(top.lastUsedStream, null);
+  assert.match(top.html, /Legacy\.Movie\.1080p\.mkv/);
+  assert.match(top.html, /stream-route-offline-label[^>]*>Offline/);
+  assert.match(top.html, /data-action="playOfflineCopy"[^>]*data-download-id="legacy-download"/);
 });

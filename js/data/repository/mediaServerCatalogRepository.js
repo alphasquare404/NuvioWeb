@@ -225,6 +225,63 @@ export async function loadMediaCatalog({
   };
 }
 
+// A BoxSet card is a collection, not a title. Folder Detail reads its children
+// through the same server API; page numbering is 1-based like the other folder
+// sources.
+export async function loadMediaServerCollectionPage({
+  serverId,
+  boxSetId,
+  page = 1,
+  pageSize = 100,
+  signal
+} = {}) {
+  const server = MediaConnectionsStore.get().servers.find(({ id }) => id === serverId);
+  if (!server) throw new Error("Media server disconnected.");
+  const id = String(boxSetId || "").trim();
+  if (!id) throw new Error("Collection unavailable.");
+  const currentPage = Math.max(1, Number(page) || 1);
+  const skip = (currentPage - 1) * pageSize;
+  const result = await mediaServerItems(
+    server,
+    {
+      ParentId: id,
+      IncludeItemTypes: "Movie,Series",
+      SortBy: "SortName",
+      StartIndex: String(skip),
+      Limit: String(pageSize),
+      Fields: "ProviderIds,Container,UserData,RunTimeTicks",
+      EnableTotalRecordCount: "true"
+    },
+    signal
+  );
+  const records = (Array.isArray(result?.Items) ? result.Items : []).filter(
+    (item) => item?.Id && item?.Name && ["Movie", "Series"].includes(item.Type)
+  );
+  for (const record of records) {
+    if (record.Type === "Movie") {
+      projectServerWatchState({ server, meta: mapTitle(server, record), items: [record] });
+    }
+  }
+  const addonBaseUrl = basePrefix + encodeURIComponent(server.id);
+  const items = records.map((item) => {
+    const meta = mapTitle(server, item);
+    return {
+      ...meta,
+      addonBaseUrl,
+      addonId: server.id,
+      addonName: server.name,
+      catalogType: meta.type
+    };
+  });
+  const total = Number(result?.TotalRecordCount);
+  return {
+    items,
+    hasMore: Number.isFinite(total) ? skip + records.length < total : records.length === pageSize,
+    page: currentPage,
+    pageSize
+  };
+}
+
 export async function loadMediaTitle(id) {
   const ref = mediaTitleRef(id);
   const server =

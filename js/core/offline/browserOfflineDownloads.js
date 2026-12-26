@@ -18,12 +18,18 @@ import {
 } from "./offlineSubtitleIdentity.js";
 import { summarizeBrowserOfflineStorage } from "./browserOfflineStorageState.js";
 import { createOfflineDisplaySnapshot, mergeOfflineDisplaySnapshot } from "./offlineDisplaySnapshot.js";
+import { createOfflineStreamCardSnapshot } from "./offlineStreamCard.js";
 import {
   createBrowserOfflineDownloadRequestInit,
   getBrowserOfflineResumePlan,
   writeBrowserOfflineDownloadResponse
 } from "./browserOfflineDownloadResume.js";
 import { fetchOfflineMedia } from "./offlineDownloadRelay.js";
+import {
+  detectMediaMimeTypeFromBytes,
+  resolveMediaMimeType,
+  SNIFF_BYTES
+} from "./offlineMediaType.js";
 
 export {
   createOfflineMediaId,
@@ -253,6 +259,33 @@ function artworkFileName(downloadId, kind) {
   return `${safeIdentityPart(downloadId) || "download"}-${kind}.image`;
 }
 
+function offlineArtworkTargets(download = {}) {
+  const snapshot = download.displaySnapshot || {};
+  const episode = download.contentType === "episode";
+  return {
+    poster: episode ? snapshot.episode?.still || download.poster : snapshot.poster || download.poster,
+    backdrop: snapshot.backdrop || download.backdrop,
+    seriesPoster: episode ? snapshot.poster : "",
+    logo: snapshot.logo
+  };
+}
+
+function artworkUrl(value) {
+  const url = safePublicUrl(value);
+  return url && isHttpUrl(url) ? url : "";
+}
+
+export function offlineArtworkNeedsCapture(download = {}) {
+  if (download?.status !== "completed") return false;
+  const targets = offlineArtworkTargets(download);
+  return Boolean(
+    (!download.localPosterFile && artworkUrl(targets.poster)) ||
+      (!download.localBackdropFile && artworkUrl(targets.backdrop)) ||
+      (!download.localSeriesPosterFile && artworkUrl(targets.seriesPoster)) ||
+      (!download.localLogoFile && artworkUrl(targets.logo))
+  );
+}
+
 async function cacheArtwork(download, kind, sourceUrl) {
   const url = safePublicUrl(sourceUrl);
   if (!url || !isHttpUrl(url)) return "";
@@ -260,7 +293,10 @@ async function cacheArtwork(download, kind, sourceUrl) {
   const timeout = setTimeout(() => controller.abort(), 8000);
   let image;
   try {
-    const response = await fetch(url, { signal: controller.signal });
+    // An image the page already drew is in the HTTP cache without CORS approval.
+    // A normal cross-origin fetch can then be rejected even though the server
+    // sends Access-Control-Allow-Origin. Bypass that cached copy.
+    const response = await fetch(url, { signal: controller.signal, cache: "reload" });
     if (!response.ok) return "";
     image = await response.blob();
   } finally { clearTimeout(timeout); }
@@ -286,13 +322,12 @@ function captureOfflineArtwork(download) {
 }
 async function captureOfflineArtworkFiles(download) {
   try {
+    const targets = offlineArtworkTargets(download);
     const results = await Promise.allSettled([
-      cacheArtwork(download, "poster", download.poster),
-      cacheArtwork(download, "backdrop", download.backdrop),
-      download.contentType === "episode"
-        ? cacheArtwork(download, "series-poster", download.displaySnapshot?.poster)
-        : Promise.resolve(""),
-      cacheArtwork(download, "logo", download.displaySnapshot?.logo)
+      cacheArtwork(download, "poster", targets.poster),
+      cacheArtwork(download, "backdrop", targets.backdrop),
+      cacheArtwork(download, "series-poster", targets.seriesPoster),
+      cacheArtwork(download, "logo", targets.logo)
     ]);
     const keys = ["localPosterFile", "localBackdropFile", "localSeriesPosterFile", "localLogoFile"];
     const patch = Object.fromEntries(results.flatMap((result, index) => result.status === "fulfilled" && result.value ? [[keys[index], result.value]] : []));
@@ -362,6 +397,20 @@ async function getOpfsFileSize(fileName) {
   }
 }
 
+async function detectOpfsMediaType(download) {
+  if (!download?.fileName) return "";
+  try {
+    const directory = await getDownloadsDirectory(false);
+    const file = await (await directory.getFileHandle(download.fileName)).getFile();
+    const bytes = new Uint8Array(
+      await file.slice(0, Math.min(Number(file.size) || 0, SNIFF_BYTES)).arrayBuffer()
+    );
+    return detectMediaMimeTypeFromBytes(bytes);
+  } catch {
+    return "";
+  }
+}
+
 async function getOfflineSubtitleFileSize(fileName) {
   if (!fileName) return 0;
   try {
@@ -428,11 +477,21 @@ function buildMetadata(input, downloadId, fileName) {
     episodeNumber: contentType === "episode" && Number.isFinite(episodeNumber) ? episodeNumber : null,
     episodeId: contentType === "episode" ? text(input.episodeId || input.videoId) : "",
     sourceName: text(input.sourceName || input.addonName),
+    // The Downloaded section on StreamScreen renders the same card as the
+    // source list. Save its display data with the copy instead of hoping the
+    // source is still returned online after a restart.
+    streamCard: createOfflineStreamCardSnapshot(input.stream),
     sourceAddonId: text(input.stream?.addonId || input.stream?.streamOrigin?.addonId),
     quality: text(input.stream?.quality || input.stream?.qualityValue),
     videoSize: Number(input.stream?.behaviorHints?.videoSize || input.stream?.videoSize || 0) || null,
     filename: text(input.filename),
-    mimeType: text(input.mimeType) || "video/mp4",
+    mimeType: resolveMediaMimeType({
+      declared: input.mimeType,
+      filename: input.filename,
+      url: input.stream?.url || input.stream?.externalUrl || input.stream?.raw?.url || ""
+    }),
+    convertToSupportedFormat: input.convertToSupportedFormat === true,
+    offlineConversionStatus: input.convertToSupportedFormat === true ? "pending" : "",
     downloadedBytes: 0,
     // Stream metadata is the durable total when a cross-origin response hides
     // Content-Length. It lets a later 206 range response pass the exact
@@ -564,6 +623,7 @@ function queuedRequestForInput(input = {}) {
     sourceName: text(input.sourceName),
     filename: text(input.filename),
     mimeType: text(input.mimeType),
+    convertToSupportedFormat: input.convertToSupportedFormat === true,
     offlineSubtitle: subtitleSelection.descriptors[0] || null,
     offlineSubtitleMode: subtitleSelection.mode,
     offlineSubtitleLanguage: text(input.offlineSubtitleLanguage),
@@ -655,6 +715,29 @@ export async function initializeBrowserOfflineDownloads() {
           });
         })
       );
+      // Older completed downloads were stored with the old "video/mp4" fallback.
+      // Read a few bytes once so MKV files are named and routed as MKV, without
+      // forcing the user to download them again.
+      const unverified = (await listAllDownloads()).filter(
+        (download) => download?.status === "completed" && download.fileName && !download.mediaTypeVerified
+      );
+      for (const download of unverified) {
+        const detected = await detectOpfsMediaType(download);
+        if (detected) {
+          await writeDownload({ ...download, mimeType: detected, mediaTypeVerified: true });
+        }
+      }
+      // Artwork is captured after the download and after metadata enrichment.
+      // If the app closed between those steps, or an image request failed, the
+      // missing pictures are tried again on the next online start.
+      if (globalThis.navigator?.onLine !== false) {
+        const missingArtwork = (await listAllDownloads()).filter((download) =>
+          offlineArtworkNeedsCapture(download)
+        );
+        for (const download of missingArtwork) {
+          void captureOfflineArtwork(download);
+        }
+      }
       return {
         supported: true,
         persistent,
@@ -1220,6 +1303,10 @@ export async function startBrowserOfflineDownload(input = {}) {
       } else if (metadata.totalBytes && finalFileSize !== metadata.totalBytes) {
         throw new Error("Offline download size did not match the verified source total.");
       }
+      const detectedMediaType = await detectOpfsMediaType(metadata);
+      if (detectedMediaType) {
+        metadata = { ...metadata, mimeType: detectedMediaType, mediaTypeVerified: true };
+      }
       completed = true;
       metadata = { ...metadata, status: "completed", completedAt: now(), queueSequence: null, queuedAt: null };
       await writeDownload(metadata);
@@ -1315,11 +1402,24 @@ export async function deleteBrowserOfflineDownload(downloadId) {
 }
 
 export async function getBrowserOfflineFile(downloadId) {
-  const download = await getOfflineDownload(downloadId);
+  let download = await getOfflineDownload(downloadId);
   if (download?.status !== "completed" || !download.fileName) return null;
   try {
     const directory = await getDownloadsDirectory(false);
     const file = await (await directory.getFileHandle(download.fileName)).getFile();
+    if (!download.mediaTypeVerified) {
+      const bytes = new Uint8Array(
+        await file.slice(0, Math.min(Number(file.size) || 0, SNIFF_BYTES)).arrayBuffer()
+      );
+      const detected = detectMediaMimeTypeFromBytes(bytes);
+      if (detected) {
+        download = await writeDownload({
+          ...download,
+          mimeType: detected,
+          mediaTypeVerified: true
+        });
+      }
+    }
     return { download, file };
   } catch (_) {
     await writeDownload({
@@ -1330,4 +1430,84 @@ export async function getBrowserOfflineFile(downloadId) {
     }).catch(() => {});
     return null;
   }
+}
+
+// A conversion is only committed after its producer finished and the output
+// exists. The original file stays in place on failure, and is removed only after
+// the metadata points at the verified replacement.
+export async function completeBrowserOfflineDownloadConversion(
+  downloadId,
+  {
+    sourceFileName = "",
+    outputFileName = "",
+    skipped = false,
+    method = "",
+    route = "",
+    error = ""
+  } = {}
+) {
+  const current = await readDownload(downloadId);
+  const stale = Boolean(
+    !current ||
+      current.status !== "completed" ||
+      (sourceFileName && current.fileName !== sourceFileName)
+  );
+  if (stale) {
+    if (outputFileName) await removeOpfsFile(outputFileName).catch(() => {});
+    return null;
+  }
+  if (error) {
+    if (outputFileName) await removeOpfsFile(outputFileName).catch(() => {});
+    return writeDownload({
+      ...current,
+      offlineConversionStatus: "failed",
+      offlineConversionError: String(error).slice(0, 600),
+      offlineConversionMethod: method || current.offlineConversionMethod || "",
+      offlineConversionRoute: route || current.offlineConversionRoute || "",
+      offlineConversionFinishedAt: now()
+    });
+  }
+  if (skipped) {
+    return writeDownload({
+      ...current,
+      offlineConversionStatus: "skipped",
+      offlineConversionError: "",
+      offlineConversionMethod: "direct",
+      offlineConversionRoute: "none",
+      offlineConversionFinishedAt: now()
+    });
+  }
+  const outputSize = await getOpfsFileSize(outputFileName).catch(() => 0);
+  if (!(outputSize > 0)) {
+    if (outputFileName) await removeOpfsFile(outputFileName).catch(() => {});
+    return writeDownload({
+      ...current,
+      offlineConversionStatus: "failed",
+      offlineConversionError: "Converted file is empty",
+      offlineConversionMethod: method || current.offlineConversionMethod || "",
+      offlineConversionRoute: route || current.offlineConversionRoute || "",
+      offlineConversionFinishedAt: now()
+    });
+  }
+  const previousFileName = current.fileName;
+  const updated = await writeDownload({
+    ...current,
+    fileName: outputFileName,
+    opfsPath: `${OPFS_DIRECTORY_NAME}/${outputFileName}`,
+    downloadedBytes: outputSize,
+    totalBytes: outputSize,
+    mimeType: "video/mp4",
+    mediaTypeVerified: true,
+    offlineConversionStatus: "completed",
+    offlineConversionError: "",
+    offlineConversionMethod: method || "transcode",
+    offlineConversionRoute: route || "",
+    offlineConversionSourceFileName: previousFileName || "",
+    offlineConversionSourceMimeType: current.mimeType || "",
+    offlineConversionFinishedAt: now()
+  });
+  if (previousFileName && previousFileName !== outputFileName) {
+    await removeOpfsFile(previousFileName).catch(() => {});
+  }
+  return updated;
 }

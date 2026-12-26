@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import {
   createOfflineMediaId,
   createOfflineDownloadId,
@@ -323,4 +324,10 @@ test("offline subtitle fingerprints retain distinct releases from one provider a
   assert.notEqual(releaseA, releaseB);
   assert.equal(releaseA.includes("token="), false);
   assert.equal(releaseB.includes("token="), false);
+});
+
+test("download metadata saves the source card snapshot for the Downloaded section", async () => {
+  const source = await readFile(new URL("./browserOfflineDownloads.js", import.meta.url), "utf8");
+  assert.match(source, /streamCard:\s*createOfflineStreamCardSnapshot\(input\.stream\)/);
+  assert.match(source, /import \{ createOfflineStreamCardSnapshot \} from "\.\/offlineStreamCard\.js"/);
 });

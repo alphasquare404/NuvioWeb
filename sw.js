@@ -1,4 +1,5 @@
 const CACHE_NAME = "nuvio-app-shell-__NUVIO_APP_VERSION__";
+const OFFLINE_RUNTIME_CACHE_PREFIX = "nuvio-offline-runtime-";
 const LOCALE_ASSETS = __NUVIO_LOCALE_ASSETS__;
 const APP_SHELL = [
   "./",
@@ -17,10 +18,9 @@ const APP_SHELL = [
   "./manifest.webmanifest",
   "./assets/brand/nuvio-favicon.png",
   "./assets/brand/app_logo_wordmark.png",
-  "./assets/brand/ic_splash_logo.webp",
-  "./assets/brand/splash.webp",
-  "./assets/brand/splash.mp4",
-  "./assets/brand/splash.gif",
+  "./assets/brand/launch_symbol.png",
+  "./assets/brand/splash.json",
+  "./assets/libs/lottie_light.min.js",
   "./assets/brand/pwa-apple-touch-icon-180.png",
   "./assets/brand/pwa-icon-192.png",
   "./assets/brand/pwa-icon-512.png",
@@ -236,6 +236,23 @@ self.addEventListener("fetch", (event) => {
         .catch(() =>
           caches.match(request, { ignoreSearch: true }).then((cached) => cached || Response.error())
         )
+    );
+    return;
+  }
+  // The lazy remux/decode runtime is not in APP_SHELL. When an offline download
+  // exists, the page caches its versioned files in this separate cache; serve
+  // them offline and keep any online misses for the next run.
+  const runtimeMatch = /^\/assets\/libs\/remux\/([a-z0-9-]+)\//.exec(url.pathname);
+  if (runtimeMatch) {
+    const runtimeCache = `${OFFLINE_RUNTIME_CACHE_PREFIX}${runtimeMatch[1]}`;
+    event.respondWith(
+      caches.open(runtimeCache).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response.ok) await cache.put(request, response.clone());
+        return response;
+      })
     );
     return;
   }

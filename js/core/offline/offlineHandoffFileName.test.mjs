@@ -131,6 +131,16 @@ test("an unknown mime type falls back to a matching pair, not a mismatched one",
   assert.deepEqual(resolveOfflineHandoffContainer({}), { extension: "mp4", mimeType: "video/mp4" });
 });
 
+test("a missing mime type can recover the container from the source filename", () => {
+  assert.deepEqual(
+    resolveOfflineHandoffContainer({
+      filename: "Inception.2010.1080p.mkv",
+      mimeType: "application/octet-stream"
+    }),
+    { extension: "mkv", mimeType: "video/x-matroska" }
+  );
+});
+
 // A player pairs a sidecar with a video by filename, so the two have to match
 // exactly apart from the language tag and the extension.
 test("a subtitle is named after its video so a player pairs them itself", () => {

@@ -21,6 +21,11 @@ import {
   updateBrowserOfflineDownload
 } from "./browserOfflineDownloads.js";
 import { subtitleRepository } from "../../data/repository/subtitleRepository.js";
+import { PlayerSettingsStore } from "../../data/local/playerSettingsStore.js";
+import {
+  rememberOfflineConversionSourceRequest,
+  scheduleOfflineDownloadConversions
+} from "./offlineDownloadConversion.js";
 import {
   orderQueuedBrowserOfflineDownloads,
   reorderQueuedBrowserOfflineDownloads
@@ -172,6 +177,10 @@ async function runActiveDownload(download) {
     const result = await startBrowserOfflineDownload(request);
     if (result?.status === "completed") {
       void enrichOfflineDownloadMetadata(result.download);
+      if (result.download.convertToSupportedFormat === true) {
+        rememberOfflineConversionSourceRequest(result.download.downloadId, request);
+      }
+      void scheduleOfflineDownloadConversions();
       await downloadSelectedSubtitleAfterVideo(result.download);
     }
   } catch (_) {
@@ -235,6 +244,7 @@ export async function initializeBrowserOfflineDownloadQueue() {
         void enrichOfflineDownloadMetadata(download);
     }
     void scheduleBrowserOfflineDownloads();
+    void scheduleOfflineDownloadConversions();
     return capabilities;
   })().finally(() => {
     initializing = null;
@@ -244,16 +254,25 @@ export async function initializeBrowserOfflineDownloadQueue() {
 
 export async function enqueueBrowserOfflineDownload(input = {}) {
   await initializeBrowserOfflineDownloadQueue();
-  const downloadId = createOfflineDownloadId(input);
+  const prepared = {
+    ...input,
+    convertToSupportedFormat:
+      input.convertToSupportedFormat === true ||
+      PlayerSettingsStore.get().convertOfflineDownloads === true
+  };
+  const downloadId = createOfflineDownloadId(prepared);
   if (!downloadId) throw new Error("This media does not have a stable offline download identity.");
   const existing = await getOfflineDownload(downloadId);
   if (["completed", "downloading", "queued"].includes(String(existing?.status || ""))) {
-    if (existing?.status === "queued") runtimeQueuedRequests.set(downloadId, input);
-    if (existing?.status === "completed") void enrichOfflineDownloadMetadata(existing);
+    if (existing?.status === "queued") runtimeQueuedRequests.set(downloadId, prepared);
+    if (existing?.status === "completed") {
+      void enrichOfflineDownloadMetadata(existing);
+      void scheduleOfflineDownloadConversions();
+    }
     return { status: "existing", download: existing };
   }
-  const result = await createQueuedBrowserOfflineDownload(input, await nextQueueSequence());
-  runtimeQueuedRequests.set(downloadId, input);
+  const result = await createQueuedBrowserOfflineDownload(prepared, await nextQueueSequence());
+  runtimeQueuedRequests.set(downloadId, prepared);
   void scheduleBrowserOfflineDownloads();
   return result;
 }

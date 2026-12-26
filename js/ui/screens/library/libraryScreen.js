@@ -39,6 +39,7 @@ import {
   posterItemFromNode
 } from "../../components/posterOptionsMenu.js";
 import { isTitleItemWatched, renderTitleWatchedBadge } from "../../components/watchedTitleBadge.js";
+import { mediaServerCollectionRoute } from "../../components/mediaServerCollectionRoute.js";
 import {
   activateLegacySidebarAction,
   bindRootSidebarEvents,
@@ -97,6 +98,7 @@ import {
   listManageableBrowserOfflineDownloads,
   orderQueuedBrowserOfflineDownloads
 } from "../../../core/offline/browserOfflineDownloadQueueState.js";
+import { retryOfflineDownloadConversion } from "../../../core/offline/offlineDownloadConversion.js";
 
 const POSTER_HOLD_DELAY_MS = 650;
 const PICKER_MENU_EXIT_MS = 160;
@@ -696,7 +698,12 @@ export const LibraryScreen = {
     if (!Platform.isBrowser() || !this.container) return;
     const jobs = await listOfflineDownloads().catch(() => []);
     if (!this.container || Router.getCurrent() !== "library") return;
-    this.downloadManagerJobs = listManageableBrowserOfflineDownloads(jobs);
+    const conversionJobs = jobs.filter(
+      (job) =>
+        job.status === "completed" &&
+        ["pending", "processing", "failed"].includes(String(job.offlineConversionStatus || ""))
+    );
+    this.downloadManagerJobs = [...listManageableBrowserOfflineDownloads(jobs), ...conversionJobs];
     void this.refreshDownloadedLibrary();
   },
 
@@ -1392,6 +1399,21 @@ export const LibraryScreen = {
       ["Downloading", jobs.filter((job) => job.status === "downloading")],
       ["Queued", queued],
       [
+        "Converting",
+        jobs.filter(
+          (job) =>
+            job.status === "completed" &&
+            ["pending", "processing"].includes(String(job.offlineConversionStatus || ""))
+        )
+      ],
+      [
+        "Conversion failed",
+        jobs.filter(
+          (job) =>
+            job.status === "completed" && String(job.offlineConversionStatus || "") === "failed"
+        )
+      ],
+      [
         "Paused / Interrupted",
         jobs.filter((job) => ["paused", "interrupted"].includes(job.status))
       ],
@@ -1421,6 +1443,10 @@ export const LibraryScreen = {
     const action = (name, icon, label) =>
       `<button class="library-download-manager-action focusable" data-action="${name}" data-download-id="${escapeHtml(download.downloadId)}" aria-label="${label}" title="${label}"><span class="material-icons" aria-hidden="true">${icon}</span></button>`;
     const status = String(download.status || "");
+    const conversionStatus = String(download.offlineConversionStatus || "");
+    const converting =
+      status === "completed" && ["pending", "processing"].includes(conversionStatus);
+    const conversionFailed = status === "completed" && conversionStatus === "failed";
     let actions = "";
     if (status === "downloading")
       actions =
@@ -1440,9 +1466,10 @@ export const LibraryScreen = {
           status === "failed" ? "refresh" : "play_arrow",
           status === "failed" ? "Retry" : "Resume"
         ) + action("cancelOfflineDownload", "delete", "Delete partial download");
+    if (conversionFailed) actions = action("retryOfflineConversion", "refresh", "Retry conversion");
     return `<article class="library-download-manager-card">
       ${download.poster ? `<img class="library-download-manager-poster" src="${escapeHtml(download.poster)}" alt="" />` : `<div class="library-download-manager-poster library-download-manager-poster-placeholder" aria-hidden="true"><span class="material-icons">download</span></div>`}
-      <div class="library-download-manager-copy"><strong>${escapeHtml(title)}</strong>${episode ? `<span>${escapeHtml(episode)}</span>` : ""}${source ? `<span>${escapeHtml(source)}</span>` : ""}${status === "queued" ? `<span>Queued #${queuePosition}</span>` : `<span>${escapeHtml(status)}${total ? ` · ${formatOfflineBytes(current)} / ${formatOfflineBytes(total)} (${progress}%)` : ""}</span>`}${status === "downloading" ? `<div class="library-download-manager-progress" aria-label="${progress}% downloaded"><i style="width:${progress}%"></i></div>` : ""}${download.error ? `<small>${escapeHtml(download.error)}</small>` : ""}</div>
+      <div class="library-download-manager-copy"><strong>${escapeHtml(title)}</strong>${episode ? `<span>${escapeHtml(episode)}</span>` : ""}${source ? `<span>${escapeHtml(source)}</span>` : ""}${status === "queued" ? `<span>Queued #${queuePosition}</span>` : `<span>${escapeHtml(converting ? "Converting for this device" : conversionFailed ? "Conversion failed · original kept" : status)}${!converting && !conversionFailed && total ? ` · ${formatOfflineBytes(current)} / ${formatOfflineBytes(total)} (${progress}%)` : ""}</span>`}${status === "downloading" ? `<div class="library-download-manager-progress" aria-label="${progress}% downloaded"><i style="width:${progress}%"></i></div>` : ""}${conversionFailed && download.offlineConversionError ? `<small>${escapeHtml(download.offlineConversionError)}</small>` : download.error ? `<small>${escapeHtml(download.error)}</small>` : ""}</div>
       <div class="library-download-manager-actions">${actions}</div>
     </article>`;
   },
@@ -2233,6 +2260,11 @@ export const LibraryScreen = {
     if (!this.posterOptionsController) {
       this.posterOptionsController = new PosterOptionsDialogController({
         onDetails: (target) => {
+          const serverCollection = mediaServerCollectionRoute(target);
+          if (serverCollection) {
+            Router.navigate("folderDetail", serverCollection);
+            return;
+          }
           Router.navigate("detail", {
             itemId: target.id,
             itemType: target.type || "movie",
@@ -3234,7 +3266,12 @@ export const LibraryScreen = {
     }
     if (
       action.startsWith("moveOfflineDownload") ||
-      ["pauseOfflineDownload", "resumeOfflineDownload", "cancelOfflineDownload"].includes(action)
+      [
+        "pauseOfflineDownload",
+        "resumeOfflineDownload",
+        "cancelOfflineDownload",
+        "retryOfflineConversion"
+      ].includes(action)
     ) {
       const downloadId = String(node.dataset.downloadId || "");
       if (!downloadId) return;
@@ -3245,7 +3282,8 @@ export const LibraryScreen = {
         moveOfflineDownloadBottom: moveBrowserOfflineDownloadToBottom,
         pauseOfflineDownload: pauseQueuedBrowserOfflineDownload,
         resumeOfflineDownload: resumeQueuedBrowserOfflineDownload,
-        cancelOfflineDownload: cancelQueuedBrowserOfflineDownload
+        cancelOfflineDownload: cancelQueuedBrowserOfflineDownload,
+        retryOfflineConversion: retryOfflineDownloadConversion
       };
       await operations[action]?.(downloadId);
       await this.refreshOfflineLibraryViews();

@@ -551,17 +551,24 @@ export const BrowserPlayerPresentationScreen = {
     const title = this.playbackInterrupted
       ? t("player_playback_interrupted", "Playback interrupted")
       : offline
-        ? t("player_file_cannot_play", "File cannot be played yet")
+        ? t("player_file_cannot_play", "File cannot be played in the built-in player")
         : t("player_video_cannot_play", "Video cannot be played yet");
     const help = this.playbackInterrupted
       ? t("player_playback_interrupted_help", "Try again to resume from your last position.")
       : offline
-        ? t("player_file_error_help", "This downloaded file is unavailable or incomplete.")
+        ? t(
+            "player_file_error_help",
+            "The built-in player couldn't open this file. If it plays in another app, use that player."
+          )
         : t(
             "player_stream_error_help",
             "The stream did not respond. Try again or choose another stream."
           );
-    overlay.innerHTML = `<div class="nv-error-copy">${playerDesignIcon("circle-alert")}<h3>${playerText(title)}</h3><p>${playerText(help)}</p><div class="nv-error-actions"><button type="button" class="nv-retry" data-player-error-action="retry-current">${playerText(t("action_retry", "Try again"))}</button><button type="button" data-player-error-action="choose-source">${playerText(offline ? t("player_saved_episodes", "Saved episodes") : t("player_choose_stream", "Choose stream"))}</button></div><details class="player-startup-error-diagnostics"><summary>${playerText(t("player_problem_details", "Problem details"))}</summary><div class="player-startup-error-details">${details.map((line) => `<div>${playerText(line)}</div>`).join("")}</div><button type="button" class="nv-icon" data-player-error-action="copy-details">${playerText(t("player_copy_log", "Copy log"))}</button></details></div>`;
+    const openExternally =
+      offline && this.canOpenOfflineExternally?.()
+        ? `<button type="button" data-player-error-action="open-external">${playerText(t("player_more_open_external", "Open in External Player"))}</button>`
+        : "";
+    overlay.innerHTML = `<div class="nv-error-copy">${playerDesignIcon("circle-alert")}<h3>${playerText(title)}</h3><p>${playerText(help)}</p><div class="nv-error-actions"><button type="button" class="nv-retry" data-player-error-action="retry-current">${playerText(t("action_retry", "Try again"))}</button><button type="button" data-player-error-action="choose-source">${playerText(offline ? t("player_saved_episodes", "Saved episodes") : t("player_choose_stream", "Choose stream"))}</button>${openExternally}</div><details class="player-startup-error-diagnostics"><summary>${playerText(t("player_problem_details", "Problem details"))}</summary><div class="player-startup-error-details">${details.map((line) => `<div>${playerText(line)}</div>`).join("")}</div><button type="button" class="nv-icon" data-player-error-action="copy-details">${playerText(t("player_copy_log", "Copy log"))}</button></details></div>`;
     this.uiRefs.startupErrorButton = overlay.querySelector(
       '[data-player-error-action="retry-current"]'
     );

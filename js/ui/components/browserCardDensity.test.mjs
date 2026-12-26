@@ -67,6 +67,16 @@ test("grid surfaces consume the basis instead of repeating a literal", () => {
   );
 });
 
+test("Downloaded cards use the same responsive grid as Saved", () => {
+  // Downloaded used its own fixed card widths: two 168px columns on a phone
+  // while Saved packed three compact columns. At tablet/desktop it also capped
+  // tracks at 180px instead of sharing the library grid. The class remains a
+  // semantic hook, but it must not own a different geometry.
+  assert.doesNotMatch(desktopCss, /library-downloaded-grid/);
+  assert.doesNotMatch(componentsCss, /library-downloaded-grid/);
+  assert.match(libraryScreen, /return this\.renderGrid\(items, "library-downloaded-grid"\);/);
+});
+
 test("rails take the standard width and grids take the minimum", () => {
   // A grid stretches its columns past the minimum; a rail sits exactly on the
   // value it is given. Feeding both the same number is what made Home and

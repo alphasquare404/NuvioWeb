@@ -152,6 +152,7 @@ import {
   createBrowserOfflinePlayback,
   releaseBrowserOfflinePlayback
 } from "../../../core/offline/browserOfflinePlayback.js";
+import { resolveMediaMimeType } from "../../../core/offline/offlineMediaType.js";
 import {
   canOfferOfflineSubtitleHandoff,
   sendOfflineSubtitleFor,
@@ -4149,7 +4150,10 @@ export const MetaDetailsScreen = {
       url: playback.objectUrl,
       title: playback.download.filename || playback.download.title || "Offline",
       addonName: playback.download.sourceName || "Offline",
-      mimeType: playback.download.mimeType || "video/mp4"
+      mimeType: resolveMediaMimeType({
+        mimeType: playback.download.mimeType,
+        filename: playback.download.filename
+      })
     };
     try {
       this.stopTrailerPlaybackForNavigation();
@@ -6012,7 +6016,21 @@ export const MetaDetailsScreen = {
       sourceName: stream.addonName || "",
       filename:
         stream.behaviorHints?.filename || stream.raw?.behaviorHints?.filename || stream.title || "",
-      mimeType: stream.mimeType || stream.raw?.mimeType || "",
+      mimeType: resolveMediaMimeType({
+        declared: [
+          stream.mimeType,
+          stream.raw?.mimeType,
+          stream.sourceType,
+          stream.raw?.sourceType,
+          stream.raw?.type
+        ],
+        filename:
+          stream.behaviorHints?.filename ||
+          stream.raw?.behaviorHints?.filename ||
+          stream.filename ||
+          "",
+        url: stream.url || stream.externalUrl || stream.raw?.url || stream.raw?.externalUrl || ""
+      }),
       stream
     });
     const onChoose = (source) => {
@@ -6469,7 +6487,21 @@ export const MetaDetailsScreen = {
       sourceName: stream.addonName || "",
       filename:
         stream.behaviorHints?.filename || stream.raw?.behaviorHints?.filename || stream.title || "",
-      mimeType: stream.mimeType || stream.raw?.mimeType || "",
+      mimeType: resolveMediaMimeType({
+        declared: [
+          stream.mimeType,
+          stream.raw?.mimeType,
+          stream.sourceType,
+          stream.raw?.sourceType,
+          stream.raw?.type
+        ],
+        filename:
+          stream.behaviorHints?.filename ||
+          stream.raw?.behaviorHints?.filename ||
+          stream.filename ||
+          "",
+        url: stream.url || stream.externalUrl || stream.raw?.url || stream.raw?.externalUrl || ""
+      }),
       stream
     };
   },

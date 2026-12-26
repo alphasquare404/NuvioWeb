@@ -1857,6 +1857,7 @@ export const PlayerController = {
       forceEngine = null,
       streamIdentity = null,
       offlinePlayback = false,
+      offlineFile = null,
       playbackPlan = null,
       decodePlayback = null,
       cloudSessionToken = null,
@@ -1983,6 +1984,7 @@ export const PlayerController = {
         adaptiveKind: playbackPlan.adaptiveKind,
         transcode:
           playbackPlan.method === "audio-transcode" ? "audio" : playbackPlan.method === "transcode",
+        sourceFile: offlineFile,
         canResolveSource: (sourceUrl) =>
           Boolean(
             clientMediaUrlResolver.cached(sourceUrl) || clientMediaUrlResolver.canUseHost(sourceUrl)

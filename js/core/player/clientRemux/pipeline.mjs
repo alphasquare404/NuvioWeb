@@ -1,6 +1,7 @@
 import {
   Input,
   ALL_FORMATS,
+  BlobSource,
   CustomSource,
   Output,
   Mp4OutputFormat,
@@ -58,6 +59,7 @@ export function mediaPayloadBytes(bytes) {
 
 export async function remux({
   url,
+  sourceFile = null,
   start = 0,
   audioIndex = 0,
   expectedAudio = null,
@@ -74,7 +76,8 @@ export async function remux({
   adaptiveKind,
   requestHeaders,
   onAdaptiveRequest,
-  cacheRead
+  cacheRead,
+  allowDurationScan = false
 }) {
   const started = performance.now(),
     stamp = (name) => {
@@ -83,26 +86,38 @@ export async function remux({
   stats.packetBudgetBytes = MAX_PENDING_PACKET_BYTES;
   stats.outputWriteBudgetBytes = MAX_MEDIA_FRAGMENT_BYTES;
   stats.pipelinePhase = "source-open";
-  if (!adaptiveKind && !stats.size) await readRange(url, 0, 1, signal, stats, fetcher);
-  const input = adaptiveKind
-    ? await openAdaptiveInput({
-        url,
-        kind: adaptiveKind,
-        headers: requestHeaders,
-        signal,
-        stats,
-        fetcher,
-        onHttpEvent: onAdaptiveRequest
+  const localSource = Boolean(sourceFile) || /^blob:/i.test(String(url || ""));
+  if (!adaptiveKind && !localSource && !stats.size)
+    await readRange(url, 0, 1, signal, stats, fetcher);
+  let input;
+  if (adaptiveKind) {
+    input = await openAdaptiveInput({
+      url,
+      kind: adaptiveKind,
+      headers: requestHeaders,
+      signal,
+      stats,
+      fetcher,
+      onHttpEvent: onAdaptiveRequest
+    });
+  } else if (localSource) {
+    // An offline copy is already local. A BlobSource reads it by range without
+    // asking a worker fetch to honor an HTTP Range header, which Safari ignores
+    // for blob: URLs, and without copying the whole file into memory.
+    const blob = sourceFile || (await (await fetch(url, { signal })).blob());
+    stats.size = blob.size;
+    input = new Input({ formats: ALL_FORMATS, source: new BlobSource(blob) });
+  } else {
+    input = new Input({
+      formats: ALL_FORMATS,
+      source: new CustomSource({
+        getSize: () => stats.size,
+        read: createSourceReader({ url, signal, stats, fetcher, cacheRead }),
+        maxCacheSize: LIBRARY_CACHE_BYTES,
+        prefetchProfile: "none"
       })
-    : new Input({
-        formats: ALL_FORMATS,
-        source: new CustomSource({
-          getSize: () => stats.size,
-          read: createSourceReader({ url, signal, stats, fetcher, cacheRead }),
-          maxCacheSize: LIBRARY_CACHE_BYTES,
-          prefetchProfile: "none"
-        })
-      });
+    });
+  }
   let output;
   try {
     if (adaptiveKind && (await (await input.getPrimaryVideoTrack())?.isLive()))
@@ -119,7 +134,8 @@ export async function remux({
         writeOutput,
         supportsOutput,
         beforeEncode,
-        audioOnly: transcode === "audio"
+        audioOnly: transcode === "audio",
+        allowDurationScan
       });
     stats.pipelinePhase = "track-discovery";
     const video = await input.getPrimaryVideoTrack();
@@ -224,7 +240,8 @@ export async function remux({
     }
     if (!mime) throw Error("output-codecs-unsupported");
     const webm = mime.startsWith("video/webm;");
-    const duration = await input.getDurationFromMetadata();
+    let duration = await input.getDurationFromMetadata();
+    if (!(duration > 0) && allowDurationScan) duration = await input.computeDuration();
     if (!(duration > 0) || !Number.isFinite(duration)) throw Error("duration-unavailable");
     if (start >= duration) throw Error("seek-outside-duration");
     stamp("tracksReadyMs");

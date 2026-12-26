@@ -29,12 +29,14 @@ import { installPartyEffects } from "./ui/components/partyEffects.js";
 import { resolveExperienceRoute } from "./core/profile/experienceModeRouting.js";
 import { runQuickSetupMigrations } from "./core/profile/quickSetupMigration.js";
 import { initializeBrowserOfflineDownloadQueue } from "./core/offline/browserOfflineDownloadQueue.js";
+import { startOfflinePlaybackRuntimeWarmup } from "./core/offline/offlineRuntimeCache.js";
 import { installExternalPlaybackReturnCoordinator } from "./ui/components/browserExternalPlaybackHandoff.js";
 import { markContinueWatchingStale } from "./ui/screens/home/continueWatchingStaleSignal.js";
 import { watchBrowserInstallAvailability } from "./ui/components/browserInstallPrompt.js";
 import { installBrowserFocusModality } from "./ui/navigation/browserFocusModality.js";
 import { applyDeviceLayout, installDeviceLayoutWatcher } from "./ui/navigation/deviceLayout.js";
 import { installWatchProgressReconnectSync } from "./core/profile/watchProgressReconnect.js";
+import { isLowEndDevice } from "./core/app/devicePerformance.js";
 import { dispatchOutplayerExplicitFinish } from "./ui/components/browserOutplayerFinishDispatch.js";
 import { PlayerScreen } from "./ui/screens/player/playerScreen.js";
 
@@ -140,14 +142,6 @@ function renderFatalError(error) {
       </div>
     </div>
   `;
-}
-
-function isLowEndDevice() {
-  const hardware = Number(globalThis.navigator?.hardwareConcurrency || 0);
-  const memory = Number(globalThis.navigator?.deviceMemory || 0);
-  const lowCpu = Number.isFinite(hardware) && hardware > 0 && hardware <= 4;
-  const lowMem = Number.isFinite(memory) && memory > 0 && memory <= 2;
-  return lowCpu || lowMem;
 }
 
 function applyPerformanceMode() {
@@ -357,6 +351,7 @@ async function bootstrapApp() {
   }, 0);
   if (isDesktopBrowser) {
     void initializeBrowserOfflineDownloadQueue().catch(() => {});
+    startOfflinePlaybackRuntimeWarmup();
   }
 
   FocusEngine.init();

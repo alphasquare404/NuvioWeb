@@ -3,7 +3,8 @@ import test from "node:test";
 import {
   MediaConnectionsStore,
   connectMediaServer,
-  findMediaServerStreams
+  findMediaServerStreams,
+  mediaTitleId
 } from "../../core/media/mediaConnections.js";
 
 test("two Jellyfin connections with the same remote user and library IDs load separately", async (t) => {
@@ -60,8 +61,65 @@ test("two Jellyfin connections with the same remote user and library IDs load se
 import {
   mediaCatalogAddons,
   loadMediaCatalog,
+  loadMediaServerCollectionPage,
   loadMediaTitle
 } from "./mediaServerCatalogRepository.js";
+
+test("a server BoxSet opens as a paginated folder of titles, not as a title itself", async (t) => {
+  const server = {
+    id: "media:jellyfin:https://fixture.test:person",
+    url: "https://fixture.test",
+    name: "Fixture",
+    userId: "person",
+    token: "dummy"
+  };
+  t.mock.method(MediaConnectionsStore, "get", () => ({ servers: [server] }));
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const { pathname, searchParams } = new URL(url);
+    assert.ok(pathname.endsWith("/Users/person/Items"));
+    assert.equal(searchParams.get("ParentId"), "box-set-1");
+    assert.equal(searchParams.get("IncludeItemTypes"), "Movie,Series");
+    assert.equal(searchParams.get("StartIndex"), "0");
+    return Response.json({
+      TotalRecordCount: 2,
+      Items: [
+        {
+          Id: "movie-1",
+          Name: "A Movie",
+          Type: "Movie",
+          ImageTags: { Primary: "poster-tag" },
+          BackdropImageTags: ["backdrop-tag"],
+          ProviderIds: { Imdb: "tt100" }
+        },
+        { Id: "series-1", Name: "A Show", Type: "Series" },
+        { Id: "nested-box", Name: "Nested", Type: "BoxSet" }
+      ]
+    });
+  });
+  const page = await loadMediaServerCollectionPage({
+    serverId: server.id,
+    boxSetId: "box-set-1",
+    page: 1
+  });
+  assert.deepEqual(
+    page.items.map((item) => [item.name, item.type, item.id]),
+    [
+      ["A Movie", "movie", mediaTitleId(server, "movie-1")],
+      ["A Show", "series", mediaTitleId(server, "series-1")]
+    ]
+  );
+  assert.equal(
+    page.items[0].poster,
+    "https://fixture.test/Items/movie-1/Images/Primary?tag=poster-tag"
+  );
+  assert.equal(
+    page.items[0].background,
+    "https://fixture.test/Items/movie-1/Images/Backdrop?tag=backdrop-tag"
+  );
+  assert.equal(page.items[0].addonBaseUrl, `nuvio-server://${encodeURIComponent(server.id)}`);
+  assert.equal(page.hasMore, false);
+  assert.equal(page.page, 1);
+});
 
 test("selected server libraries feed Home and Search, with server-native Detail and playback IDs", async (t) => {
   const server = {

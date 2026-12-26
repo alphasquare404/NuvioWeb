@@ -583,6 +583,7 @@ async function buildRemuxRuntime(outputDir) {
     ["clientRuntime.mjs", "client-runtime.js", "esm"],
     ["cacheWorker.mjs", "cache-worker.js", "esm"],
     ["decodeRuntime.mjs", "decode-runtime.js", "esm"],
+    ["convertWorker.mjs", "convert-worker.js", "esm"],
     ["subtitleWorker.mjs", "subtitle-worker.js", "iife"],
     ["subtitleAutoSyncWorker.mjs", "subtitle-autosync-worker.js", "iife"]
   ]) {
@@ -593,7 +594,7 @@ async function buildRemuxRuntime(outputDir) {
       bundle: true,
       minify: true,
       format,
-      splitting: entry === "cacheWorker.mjs" || entry === "decodeRuntime.mjs",
+      splitting: ["cacheWorker.mjs", "decodeRuntime.mjs", "convertWorker.mjs"].includes(entry),
       target: ["safari15", "chrome80"],
       define: { __NUVIO_REMUX_ASSET_ID__: JSON.stringify(remuxAssetId) },
       plugins: [
@@ -659,6 +660,13 @@ async function buildRemuxRuntime(outputDir) {
       path.join(remuxDir, "aac-decoder.README.md")
     )
   ]);
+  // The lazy runtime is not app-shell precache: it is large and most sessions
+  // never use it. Offline playback warms these files on demand and the service
+  // worker serves them from that separate cache.
+  const offlineFiles = (await readdir(remuxDir))
+    .filter((name) => !name.endsWith(".source.js") && /\.(?:js|wasm)$/i.test(name))
+    .sort();
+  await writeFile(path.join(remuxDir, "manifest.json"), JSON.stringify(offlineFiles, null, 2));
   return remuxAssetId;
 }
 
@@ -779,6 +787,14 @@ async function runBuild() {
       cp(
         path.join(rootDir, "node_modules", "dashjs", "LICENSE.md"),
         path.join(distDir, "assets", "libs", "dashjs.LICENSE.md")
+      ),
+      cp(
+        path.join(rootDir, "node_modules", "lottie-web", "build", "player", "lottie_light.min.js"),
+        path.join(distDir, "assets", "libs", "lottie_light.min.js")
+      ),
+      cp(
+        path.join(rootDir, "node_modules", "lottie-web", "LICENSE.md"),
+        path.join(distDir, "assets", "libs", "lottie-web.LICENSE.md")
       )
     ]);
     await cp(

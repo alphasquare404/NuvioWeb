@@ -18,7 +18,9 @@ test("remux assets are local, lazy and bind workers to the same immutable protoc
     "client-runtime.js",
     "decode-runtime.js",
     "cache-worker.js",
+    "convert-worker.js",
     "subtitle-worker.js",
+    "manifest.json",
     "subtitle-autosync-worker.js",
     "mediabunny.LICENSE",
     "libav-audio-factory.js",
@@ -54,8 +56,17 @@ test("remux assets are local, lazy and bind workers to the same immutable protoc
     );
   assert.ok(entry.includes("import("));
   assert.ok(!entry.includes("AC-3 codec worker"));
+  const manifest = JSON.parse(await readFile(new URL(id + "/manifest.json", base), "utf8"));
+  assert.ok(manifest.includes("client-runtime.js"));
+  assert.ok(manifest.includes("decode-runtime.js"));
+  assert.ok(manifest.includes("cache-worker.js"));
+  assert.ok(manifest.includes("convert-worker.js"));
+  assert.ok(manifest.includes("libav-audio.wasm"));
+  assert.ok(!manifest.some((name) => name.endsWith(".source.js")));
   const sw = await readFile(new URL("../dist/sw.js", import.meta.url), "utf8");
-  assert.equal(sw.includes("assets/libs/remux"), false);
+  const appShell = sw.match(/const APP_SHELL = \[([\s\S]*?)\];/)?.[1] || "";
+  assert.equal(appShell.includes("assets/libs/remux"), false);
+  assert.match(sw, /nuvio-offline-runtime-/);
   for (const name of ["cache-worker.js", "subtitle-worker.js"]) {
     const url = new URL(id + "/" + name, base);
     const source =

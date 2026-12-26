@@ -178,6 +178,26 @@ function sendToAnotherApp(details, options, runtime) {
   return delivered;
 }
 
+// The player error surface needs one explicit action after internal playback
+// fails. Go straight to the system handoff instead of reopening the ask dialog
+// (which could choose the built-in player again).
+export async function openOfflinePlaybackInAnotherApp({
+  downloadId,
+  progressContext = null,
+  profileId = null,
+  resumePositionMs = 0,
+  knownDurationMs = 0,
+  runtime = globalThis
+} = {}) {
+  const details = await getOfflineHandoffDetails(downloadId, runtime);
+  if (!details) return false;
+  return sendToAnotherApp(
+    details,
+    { progressContext, profileId, resumePositionMs, knownDurationMs },
+    runtime
+  );
+}
+
 export async function startOfflinePlayback({
   downloadId,
   playInternally = async () => false,

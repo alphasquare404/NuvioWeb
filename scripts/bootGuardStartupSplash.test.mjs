@@ -45,15 +45,6 @@ class FakeElement {
     this.innerHTML += html;
   }
 
-  play() {
-    this.played = true;
-    return Promise.resolve();
-  }
-
-  pause() {
-    this.paused = true;
-  }
-
   querySelector() {
     return null;
   }
@@ -64,19 +55,52 @@ class FakeElement {
   }
 }
 
-function createHarness({ launchIntro = true, storage = {}, extraWindow = {} } = {}) {
+function makeLottieStub(animations) {
+  return {
+    loadAnimation(options) {
+      const listeners = new Map();
+      const animation = {
+        options,
+        isLoaded: false,
+        destroyed: false,
+        addEventListener(type, listener) {
+          const entries = listeners.get(type) || [];
+          entries.push(listener);
+          listeners.set(type, entries);
+        },
+        emit(type) {
+          for (const listener of listeners.get(type) || []) listener({});
+        },
+        destroy() {
+          this.destroyed = true;
+        }
+      };
+      animations.push(animation);
+      return animation;
+    }
+  };
+}
+
+function createHarness({
+  storage = {},
+  reducedMotion = false,
+  lottie = "stub",
+  fetchImpl = null,
+  extraWindow = {}
+} = {}) {
   const timers = [];
   let nextTimerId = 1;
   const keyListeners = [];
+  const animations = [];
+  const fetches = [];
   const requests = [];
   const document = {
     body: null,
     documentElement: null,
+    head: null,
     createElement(tagName) {
       const element = new FakeElement(tagName, document);
-      if (String(tagName).toLowerCase() === "video") {
-        requests.push(element);
-      }
+      requests.push(element);
       return element;
     },
     getElementById(id) {
@@ -89,6 +113,7 @@ function createHarness({ launchIntro = true, storage = {}, extraWindow = {} } = 
   };
   document.body = new FakeElement("body", document);
   document.documentElement = new FakeElement("html", document);
+  document.head = new FakeElement("head", document);
 
   const window = {
     addEventListener(type, listener) {
@@ -117,126 +142,118 @@ function createHarness({ launchIntro = true, storage = {}, extraWindow = {} } = 
       }
     },
     location: { reload() {} },
-    navigator: { language: "en", languages: ["en"], userAgent: "Mozilla/5.0" }
+    navigator: { language: "en", languages: ["en"], userAgent: "Mozilla/5.0" },
+    matchMedia(query) {
+      return { matches: reducedMotion && query === "(prefers-reduced-motion: reduce)" };
+    },
+    fetch(url, options) {
+      fetches.push({ url, options });
+      if (fetchImpl) return fetchImpl(url, options);
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ layers: [{ ty: 4 }] })
+      });
+    }
   };
-
-  if (launchIntro) {
-    window.Image = function FakeImage() {
-      const image = new FakeElement("img", document);
-      requests.push(image);
-      return image;
-    };
-  }
+  if (lottie === "stub") window.lottie = makeLottieStub(animations);
+  else if (lottie) window.lottie = lottie;
   Object.assign(window, extraWindow);
 
   const context = vm.createContext({ console, document, window });
   vm.runInContext(source, context, { filename: "boot-guard.js" });
-  return { document, guard: window.NuvioBootGuard, timers, requests, keyListeners };
+  return {
+    document,
+    guard: window.NuvioBootGuard,
+    window,
+    timers,
+    requests,
+    animations,
+    fetches,
+    keyListeners
+  };
 }
 
 function activeTimer(timers, delay) {
   return timers.find((timer) => timer.delay === delay && !timer.cleared);
 }
 
-test("the boot splash plays the launch animation while the app loads", () => {
-  const { document, guard, timers, requests, keyListeners } = createHarness();
+function flush() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+test("the boot splash loads the Lottie runtime and plays its SVG animation", async () => {
+  const { document, guard, window, requests, animations, fetches, timers } = createHarness({
+    lottie: false
+  });
   const splash = document.getElementById("nuvio-startup-splash");
   assert.ok(splash);
   assert.equal(splash.attributes["aria-hidden"], "true");
   assert.equal(splash.className, "is-launch-intro is-launch-intro-animate");
-  assert.match(splash.innerHTML, /ic_splash_logo\.webp/);
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0].src, undefined);
-  assert.equal(keyListeners.length, 1);
+  assert.match(splash.innerHTML, /launch_symbol\.png/);
 
-  activeTimer(timers, 350).callback();
-  assert.equal(requests[0].src, "assets/brand/splash.webp");
-  assert.equal(requests[0].parentNode, splash);
-  requests[0].onload();
+  const script = requests.find((request) => request.tagName === "SCRIPT");
+  assert.equal(script.src, "assets/libs/lottie_light.min.js");
+  window.lottie = makeLottieStub(animations);
+  script.onload();
+  await flush();
+
+  assert.equal(fetches[0].url, "assets/brand/splash.json");
+  assert.equal(animations.length, 1);
+  const animation = animations[0];
+  assert.equal(animation.options.renderer, "svg");
+  assert.equal(animation.options.loop, false);
+  assert.equal(animation.options.autoplay, true);
+  assert.match(animation.options.container.className, /nuvio-launch-lottie/);
+  assert.deepEqual(animation.options.animationData.layers, [{ ty: 4 }]);
+
+  animation.isLoaded = true;
+  animation.emit("DOMLoaded");
   assert.equal(splash.className, "is-launch-intro is-launch-intro-playing");
-  activeTimer(timers, 1350).callback();
+  assert.equal(activeTimer(timers, 4200).cleared, false);
+
+  animation.emit("complete");
   assert.equal(splash.className, "is-launch-intro is-launch-intro-done");
-  assert.equal(keyListeners.length, 0);
+  assert.equal(animation.destroyed, false);
 
   guard.ready();
   assert.equal(guard.isSplashVisible(), false);
   assert.equal(splash.style.opacity, "0");
   activeTimer(timers, 400).callback();
   assert.equal(document.getElementById("nuvio-startup-splash"), null);
+  assert.equal(animation.destroyed, true);
 });
 
-test("Apple WebKit plays the launch reveal through the video fallback", () => {
-  const { document, guard, timers, requests } = createHarness({
-    extraWindow: {
-      navigator: {
-        language: "en",
-        languages: ["en"],
-        platform: "MacIntel",
-        userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+test("a failed Lottie intro keeps the static launch symbol and releases the app", async () => {
+  const { document, guard, timers } = createHarness({
+    lottie: {
+      loadAnimation() {
+        throw new Error("lottie-unavailable");
       }
     }
   });
+  await flush();
   const splash = document.getElementById("nuvio-startup-splash");
-  assert.equal(splash.className, "is-launch-intro is-launch-intro-animate");
-  assert.equal(requests.length, 1);
-  const video = requests[0];
-  assert.equal(video.tagName, "VIDEO");
-  assert.equal(video.autoplay, true);
-  assert.equal(video.muted, true);
-  assert.equal(video.playsInline, true);
-  assert.equal(video.attributes.autoplay, "");
-  assert.equal(video.attributes.poster, "assets/brand/ic_splash_logo.webp");
+  assert.equal(splash.className, "is-launch-intro is-launch-intro-static");
+  assert.match(splash.innerHTML, /launch_symbol\.png/);
+  assert.equal(timers.find((timer) => timer.delay === 4200)?.cleared, true);
 
-  activeTimer(timers, 350).callback();
-  assert.equal(video.src, "assets/brand/splash.mp4");
-  assert.equal(video.parentNode, splash);
-  assert.equal(video.played, true);
-  assert.equal(splash.className, "is-launch-intro is-launch-intro-video-loading");
-
-  video.onplaying();
-  assert.equal(splash.className, "is-launch-intro is-launch-intro-playing");
-  video.onended();
-  assert.equal(splash.className, "is-launch-intro is-launch-intro-done");
-  assert.equal(video.paused, true);
   guard.ready();
   assert.equal(guard.isSplashVisible(), false);
 });
 
-test("Apple WebKit falls back to the GIF reveal when the launch video cannot autoplay", async () => {
-  const { document, timers, requests } = createHarness({
-    extraWindow: {
-      navigator: {
-        language: "en",
-        languages: ["en"],
-        platform: "MacIntel",
-        userAgent:
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
-      }
-    }
+test("a splash with an unreadable animation data keeps the static symbol", async () => {
+  const { document, guard } = createHarness({
+    fetchImpl: () => Promise.resolve({ ok: false, json: async () => null })
   });
+  await flush();
   const splash = document.getElementById("nuvio-startup-splash");
-  const video = requests[0];
-  video.play = () => Promise.reject(new Error("NotAllowedError"));
-
-  activeTimer(timers, 350).callback();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(video.parentNode, null);
-  assert.equal(requests.length, 2);
-  const image = requests[1];
-  assert.equal(image.tagName, "IMG");
-  assert.equal(image.src, "assets/brand/splash.gif");
-  assert.equal(image.parentNode, splash);
-  assert.equal(splash.className, "is-launch-intro is-launch-intro-animate");
-
-  image.onload();
-  assert.equal(splash.className, "is-launch-intro is-launch-intro-playing");
-  activeTimer(timers, 2000).callback();
-  assert.equal(splash.className, "is-launch-intro is-launch-intro-done");
+  assert.equal(splash.className, "is-launch-intro is-launch-intro-static");
+  guard.ready();
+  assert.equal(guard.isSplashVisible(), false);
 });
 
 test("a direct Home keeps the splash until Home reveals its cards", () => {
-  const { document, guard, timers } = createHarness({ launchIntro: false });
+  const { document, guard, timers } = createHarness({ reducedMotion: true });
   guard.ready(true);
   const splash = document.getElementById("nuvio-startup-splash");
   assert.equal(guard.isActive(), false);
@@ -250,26 +267,27 @@ test("a direct Home keeps the splash until Home reveals its cards", () => {
 });
 
 test("a slow Home is revealed after the wait ceiling instead of holding the splash", () => {
-  const { guard, timers } = createHarness({ launchIntro: false });
+  const { guard, timers } = createHarness({ reducedMotion: true });
   guard.ready(true);
   activeTimer(timers, 5000).callback();
   assert.equal(guard.isSplashVisible(), false);
 });
 
 test("a non-Home first route releases the splash after its mount", () => {
-  const { guard, timers } = createHarness({ launchIntro: false });
+  const { guard, timers } = createHarness({ reducedMotion: true });
   guard.ready(false);
   assert.equal(guard.isSplashVisible(), false);
   assert.ok(activeTimer(timers, 400));
 });
 
 test("the Startup Splash setting disables the intro and the Home wait", () => {
-  const { document, guard, timers, requests } = createHarness({
+  const { document, guard, timers, requests, fetches } = createHarness({
     storage: { startupSplashEnabled: "false" }
   });
   const splash = document.getElementById("nuvio-startup-splash");
   assert.equal(splash.className, "is-launch-intro is-launch-intro-off");
-  assert.equal(requests.length, 0);
+  assert.equal(requests.filter((request) => request.tagName === "SCRIPT").length, 0);
+  assert.equal(fetches.length, 0);
   assert.equal(guard.isStartupSplashEnabled(), false);
 
   guard.ready(true);
@@ -279,15 +297,15 @@ test("the Startup Splash setting disables the intro and the Home wait", () => {
 });
 
 test("reduced motion keeps the plain splash without loading the animation", () => {
-  const { document, guard, requests } = createHarness({
-    extraWindow: {
-      matchMedia: (query) => ({ matches: query === "(prefers-reduced-motion: reduce)" })
-    }
+  const { document, guard, timers, requests, fetches } = createHarness({
+    reducedMotion: true
   });
   const splash = document.getElementById("nuvio-startup-splash");
   assert.doesNotMatch(splash.className, /is-launch-intro/);
-  assert.equal(requests.length, 0);
+  assert.equal(requests.filter((request) => request.tagName === "SCRIPT").length, 0);
+  assert.equal(fetches.length, 0);
   assert.equal(guard.isStartupSplashEnabled(), true);
+  assert.equal(activeTimer(timers, 4200), undefined);
   guard.ready(true);
   assert.equal(guard.isSplashVisible(), true);
 });

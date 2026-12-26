@@ -23,6 +23,8 @@ import { watchProgressRepository } from "../../../data/repository/watchProgressR
 import { prepareDecodeAudioFromGesture } from "../../../core/player/decodeAudioContext.js";
 import { normalizeTrackLanguageCode } from "../../../core/player/trackLanguage.js";
 import { BrowserOfflineDownloadOptions } from "../../components/browserOfflineDownloadOptions.js";
+import { openOfflinePlaybackInAnotherApp } from "../../components/browserOfflinePlaybackChoice.js";
+import { isOfflineMediaHandoffSupported } from "../../components/browserOfflineMediaHandoff.js";
 import { filterFilenameStreams } from "../../../core/streams/filenameStreamPolicy.js";
 import { groupStreamsBySource } from "../../../core/streams/streamSourceGroups.js";
 import { TmdbService } from "../../../core/tmdb/tmdbService.js";
@@ -46,7 +48,11 @@ import {
   prepareUnverifiedAudioTranscode,
   prepareUnverifiedRemux
 } from "../../../core/player/unverifiedPlayback.js";
-import { clientRemuxPlan, clientRemuxAssets } from "../../../core/player/remuxClient.js";
+import {
+  clientRemuxAvailable,
+  clientRemuxPlan,
+  clientRemuxAssets
+} from "../../../core/player/remuxClient.js";
 import { createSeekThumbnails } from "../../../core/player/seekThumbnails.js";
 import {
   relayTrackContext,
@@ -235,6 +241,7 @@ import {
   decodeOfflineSubtitleBytes,
   detectOfflineSubtitleFormat,
   getBrowserOfflineSubtitleFile,
+  getBrowserOfflineFile,
   getBrowserOfflineArtwork,
   getOfflineDownload,
   isOfflineSubtitleTextLoadable,
@@ -2237,9 +2244,40 @@ export const PlayerScreen = {
     this.subtitleKeyboardNavigation = false;
     this.offlineObjectUrl = Environment.isBrowser() ? String(params.offlineObjectUrl || "") : "";
     this.offlineDownloadId = Environment.isBrowser() ? String(params.offlineDownloadId || "") : "";
+    this.offlineSourceFile = null;
+    this.offlineLocalPlan = null;
+    this.offlineLocalRecoveryInFlight = false;
+    this._forceOfflineDecode = false;
     this.offlinePlayerDownloads = [];
     this.offlinePlayerArtworkUrls = new Set();
     this.offlinePlayerLibraryLoaded = false;
+    if (this.offlineObjectUrl && this.offlineDownloadId) {
+      const offlineSettings = PlayerSettingsStore.get();
+      const processMode =
+        offlineSettings.mediabunnyEnabled !== false && offlineSettings.mediabunnyMode !== "decode";
+      if (processMode && clientRemuxAvailable()) {
+        const offline = await getBrowserOfflineFile(this.offlineDownloadId).catch(() => null);
+        if (!this.isActiveMountToken(mountToken)) return;
+        if (offline?.file) {
+          this.offlineSourceFile = offline.file;
+          this.params.playbackPlan = {
+            sourceUrl: this.offlineObjectUrl,
+            route: "client",
+            method: "remux",
+            delivery: "mse",
+            audioIndex: 0
+          };
+          this.offlineLocalPlan = this.params.playbackPlan;
+        }
+      } else if (processMode && canUseDecodePlayback()) {
+        // A browser that cannot run the local remux worker still has the
+        // decode fallback; do not hand an MKV straight to the native element.
+        this._forceOfflineDecode = true;
+      }
+      if (!this.offlineLocalPlan && this.params.playbackPlan?.sourceUrl === this.offlineObjectUrl) {
+        this.params.playbackPlan = null;
+      }
+    }
     this.trackPreferenceContentId = this.getTrackPreferenceContentId();
     this.rememberedAudioTrackPreference = TrackPreferencesStore.getAudio(
       this.trackPreferenceContentId
@@ -2771,7 +2809,8 @@ export const PlayerScreen = {
         this.params?.playbackPlan?.sourceUrl === (streamCandidate?.url || this.activePlaybackUrl)
           ? this.params.playbackPlan
           : null,
-      offlinePlayback: Boolean(this.offlineDownloadId)
+      offlinePlayback: Boolean(this.offlineDownloadId),
+      offlineFile: this.offlineSourceFile || null
     };
   },
 
@@ -7611,7 +7650,66 @@ export const PlayerScreen = {
     return false;
   },
 
+  canOpenOfflineExternally() {
+    return Boolean(this.offlineDownloadId) && isOfflineMediaHandoffSupported();
+  },
+
+  async retryOfflineLocalPlayback({ reason = "" } = {}) {
+    if (
+      !this.offlineObjectUrl ||
+      !this.offlineLocalPlan ||
+      this.offlineLocalRecoveryInFlight ||
+      this.hasPresentedPlaybackFrame ||
+      this.playerBackNavigationInProgress
+    )
+      return false;
+    const method = String(
+      this.params?.playbackPlan?.method || this.offlineLocalPlan.method || "remux"
+    );
+    const next =
+      method === "remux"
+        ? "transcode"
+        : method === "transcode" && canUseDecodePlayback()
+          ? "decode"
+          : "";
+    if (!next) return false;
+    this.offlineLocalRecoveryInFlight = true;
+    this.lastPlaybackErrorAt = 0;
+    this.traceSourceStartup?.("fallback", { from: method, to: next, reason });
+    try {
+      if (next === "transcode") {
+        this.params.playbackPlan = {
+          sourceUrl: this.offlineObjectUrl,
+          route: "client",
+          method: "transcode",
+          delivery: "mse",
+          audioIndex: 0
+        };
+        this.offlineLocalPlan = this.params.playbackPlan;
+        this._forceOfflineDecode = false;
+      } else {
+        // The last built-in try is the local decoder; it reads the blob
+        // directly and never needs a remux source URL.
+        this.params.playbackPlan = null;
+        this.offlineLocalPlan = null;
+        this._forceOfflineDecode = true;
+      }
+      this.clearStartupError?.();
+      await this.playStreamByUrl(this.activePlaybackUrl, {
+        preservePanel: true,
+        preservePendingRestore: true,
+        resetSilentAudioState: false
+      });
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      this.offlineLocalRecoveryInFlight = false;
+    }
+  },
+
   wantsDecodePlayback(url) {
+    if (this._forceOfflineDecode && this.offlineObjectUrl && canUseDecodePlayback()) return true;
     const attempt = this.params?.unverifiedPlayback;
     return (
       Environment.isBrowser() &&
@@ -7857,6 +7955,12 @@ export const PlayerScreen = {
         sourceCandidate ||
         this.getStreamCandidateByUrl(playbackUrl) ||
         this.getCurrentStreamCandidate();
+      if (
+        !this.hasPresentedPlaybackFrame &&
+        this.offlineLocalPlan &&
+        (await this.retryOfflineLocalPlayback({ reason: "client-remux-start" }))
+      )
+        return;
       if (decode && (await this.fallbackFromDecodePlayback(candidate, mountToken, { detail })))
         return;
       if (
@@ -8041,7 +8145,7 @@ export const PlayerScreen = {
         `
             : ""
         }
-        <div class="player-error-recovery-actions"><button type="button" class="player-startup-error-button" data-player-error-action="retry-current">${escapeHtml(t("action_retry", {}, "Try again"))}</button><button type="button" class="player-startup-error-button" data-player-error-action="choose-source">${escapeHtml(this.offlineDownloadId ? t("episodes_panel_title", {}, "Episodes") : t("stream_panel_title", {}, "Streams"))}</button></div>
+        <div class="player-error-recovery-actions"><button type="button" class="player-startup-error-button" data-player-error-action="retry-current">${escapeHtml(t("action_retry", {}, "Try again"))}</button><button type="button" class="player-startup-error-button" data-player-error-action="choose-source">${escapeHtml(this.offlineDownloadId ? t("episodes_panel_title", {}, "Episodes") : t("stream_panel_title", {}, "Streams"))}</button>${this.canOpenOfflineExternally?.() ? `<button type="button" class="player-startup-error-button" data-player-error-action="open-external">${escapeHtml(t("player_more_open_external", {}, "Open in External Player"))}</button>` : ""}</div>
         ${this.canManuallyStartClientRemux() ? `<button class="player-startup-error-button focusable" type="button" tabindex="0" data-player-error-action="play">${escapeHtml(t("detail_btn_play", {}, "Play"))}</button>` : ""}
         <button class="player-startup-error-button focusable focused" type="button" tabindex="-1" data-player-error-action="back">
           ${escapeHtml(t("player_go_back", {}, "Go Back"))}
@@ -11049,6 +11153,13 @@ export const PlayerScreen = {
         detailErrorCode || Number(video?.error?.code || 0) || controllerErrorCode;
       const eventDetail = event?.detail && typeof event.detail === "object" ? event.detail : {};
       const playbackErrorDetail = this.getPlaybackEventErrorDetail(eventDetail);
+      if (
+        !this.hasPresentedPlaybackFrame &&
+        this.offlineLocalPlan &&
+        this.params?.playbackPlan?.route === "client" &&
+        (await this.retryOfflineLocalPlayback({ reason: eventDetail.reason }))
+      )
+        return;
       this.traceSourceStartup?.("media-error", {
         engine: PlayerController.playbackEngine,
         mediaCode: mediaErrorCode,
@@ -22597,6 +22708,17 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
         this.clearStartupError();
         if (this.offlineDownloadId && this.episodes.length) this.toggleEpisodePanel();
         else this.navigateBackToStreamScreen({ chooseStream: true });
+        return true;
+      }
+      if (action === "open-external") {
+        const sent = await openOfflinePlaybackInAnotherApp({
+          downloadId: this.offlineDownloadId
+        }).catch(() => false);
+        if (!sent) {
+          this.showAspectToast(
+            t("player_offline_file_unavailable", {}, "Downloaded file is unavailable")
+          );
+        }
         return true;
       }
       if (action === "copy-details") {

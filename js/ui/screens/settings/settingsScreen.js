@@ -11604,6 +11604,11 @@ export const SettingsScreen = {
         syncOfflineProgress: !PlayerSettingsStore.get().syncOfflineProgress
       });
     });
+    this.actionMap.set("downloads:convertFormat", () => {
+      PlayerSettingsStore.set({
+        convertOfflineDownloads: !PlayerSettingsStore.get().convertOfflineDownloads
+      });
+    });
     this.actionMap.set("downloads:requestPersistent", async () => {
       await requestBrowserOfflinePersistentStorage();
     });
@@ -11735,6 +11740,13 @@ export const SettingsScreen = {
           title: "Sync offline progress (experimental)",
           subtitle: t("settings_offline_progress_description"),
           checked: Boolean(model.player?.syncOfflineProgress)
+        })}
+        ${this.renderToggleRow({
+          focusKey: "downloads:convertFormat",
+          title: "Convert downloads for this device",
+          subtitle:
+            "After a download finishes, use the configured client or server remux/transcode route to make the file playable here. The original file is kept if conversion fails; temporary extra storage is needed while converting.",
+          checked: Boolean(model.player?.convertOfflineDownloads)
         })}
       </div></div>
       <div class="settings-group-heading"><div class="settings-group-title">Storage</div></div>

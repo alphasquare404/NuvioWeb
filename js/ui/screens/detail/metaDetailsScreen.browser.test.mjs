@@ -34,6 +34,8 @@ test("movie download opens a source and subtitle dialog from Detail", async () =
     listOfflineDownloads: async () => [],
     createOfflineMediaId: () => "movie",
     createOfflineDownloadId: ({ stream }) => stream.id,
+    resolveMediaMimeType: ({ filename, mimeType }) =>
+      mimeType || (/\.mkv$/i.test(filename || "") ? "video/x-matroska" : ""),
     streamRepository: {
       async getStreamsFromAllAddons(type, id, options) {
         assert.equal(type, "movie");

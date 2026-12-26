@@ -8598,13 +8598,6 @@ html.is-hero-stream-hold * {
   overflow: visible;
 }
 
-/* Offline downloads have a small, uneven item count. Keep their card tracks
-   intentionally sized so a single completed download never becomes a full-width poster. */
-.desktop-browser .library-shell.desktop-navigation-enabled .library-grid.library-downloaded-grid {
-  grid-template-columns: repeat(auto-fill, minmax(150px, 180px));
-  justify-content: start;
-}
-
 .desktop-browser .library-shell.desktop-navigation-enabled .library-grid-card {
   position: relative;
   z-index: 0;
@@ -12801,11 +12794,6 @@ body.desktop-browser {
     gap: var(--browser-card-row-gap) var(--browser-card-gap);
   }
 
-  .desktop-browser .library-shell.desktop-navigation-enabled .library-grid.library-downloaded-grid {
-    grid-template-columns: repeat(2, minmax(0, 168px));
-    justify-content: start;
-  }
-
   .desktop-browser .library-shell.desktop-navigation-enabled .library-grouped-content {
     gap: 30px;
   }
@@ -12984,11 +12972,6 @@ body.desktop-browser {
   .desktop-browser .library-shell.desktop-navigation-enabled .library-grid {
     grid-template-columns: repeat(auto-fit, minmax(var(--browser-card-min, 172px), 1fr));
     gap: var(--browser-card-row-gap, 28px) var(--browser-card-gap, 16px);
-  }
-
-  .desktop-browser .library-shell.desktop-navigation-enabled .library-grid.library-downloaded-grid {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 180px));
-    justify-content: start;
   }
 
   .desktop-browser .settings-shell .settings-workspace {

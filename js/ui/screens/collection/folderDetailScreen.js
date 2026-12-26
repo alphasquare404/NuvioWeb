@@ -5,6 +5,7 @@ import { Platform } from "../../../platform/index.js";
 import { renderBackButtonIcon } from "../../components/backButtonIcon.js";
 import { addonRepository } from "../../../data/repository/addonRepository.js";
 import { catalogRepository } from "../../../data/repository/catalogRepository.js";
+import { loadMediaServerCollectionPage } from "../../../data/repository/mediaServerCatalogRepository.js";
 import { watchedItemsRepository } from "../../../data/repository/watchedItemsRepository.js";
 import { CollectionsStore } from "../../../data/local/collectionsStore.js";
 import { LayoutPreferences } from "../../../data/local/layoutPreferences.js";
@@ -43,6 +44,7 @@ import {
 } from "../../components/posterOptionsMenu.js";
 import { bindBrowserHorizontalTabScroll } from "../../components/browserHorizontalTabScroll.js";
 import { bindHorizontalRailDragScroll } from "../../components/horizontalRailDragScroll.js";
+import { mediaServerCollectionContext } from "../../components/mediaServerCollectionRoute.js";
 
 const TMDB_API_URL = "https://api.themoviedb.org/3";
 const TMDB_POSTER_IMAGE_BASE_URL = "https://image.tmdb.org/t/p/w342";
@@ -815,8 +817,20 @@ async function fetchTraktSourceItems(source = {}, page = 1) {
   };
 }
 
+async function fetchServerSourceItems(source = {}, page = 1) {
+  const result = await loadMediaServerCollectionPage({
+    serverId: source.serverId,
+    boxSetId: source.boxSetId,
+    page
+  });
+  return { items: result.items, hasMore: result.hasMore, page: result.page };
+}
+
 async function fetchSourceItems(source = {}, page = 1) {
   const provider = String(source.provider || "addon").toLowerCase();
+  if (provider === "server") {
+    return fetchServerSourceItems(source, page);
+  }
   if (provider === "tmdb") {
     return fetchTmdbSourceItems(source, page);
   }
@@ -956,14 +970,19 @@ export const FolderDetailScreen = {
     ScreenUtils.show(this.container);
     this.params = params || {};
     this.layoutPrefs = LayoutPreferences.get();
+    const serverCollection = mediaServerCollectionContext(this.params);
     this.collection =
+      serverCollection?.collection ||
       CollectionsStore.get().find(
         (entry) => String(entry?.id || "") === String(this.params.collectionId || "")
-      ) || null;
+      ) ||
+      null;
     this.folder =
+      serverCollection?.folder ||
       this.collection?.folders?.find(
         (entry) => String(entry?.id || "") === String(this.params.folderId || "")
-      ) || null;
+      ) ||
+      null;
     this.selectedTabIndex = 0;
     this.lastFocusedKey = "tab:0";
     this.savedScrollTop = 0;
