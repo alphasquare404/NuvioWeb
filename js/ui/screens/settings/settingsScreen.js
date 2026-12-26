@@ -1,6 +1,5 @@
 import { renderAutoplaySources, bindAutoplaySources } from "./autoplaySourcesDialog.js";
 import { listAutoplayStreamAddons } from "./autoplayAddonSelection.js";
-import { bindMediaConnections, renderSeerrConnections } from "./mediaConnectionsPanel.js";
 import { MediaConnectionsStore } from "../../../core/media/mediaConnections.js";
 import { WatchProgressStore } from "../../../data/local/watchProgressStore.js";
 import { normalizeAccentColor, accentTextColor } from "../../../core/theme/accentColor.js";
@@ -6039,7 +6038,7 @@ export const SettingsScreen = {
         this.actionMap.set(key, () => this.selectContentDiscoveryTopic(id));
         const body =
           id === "mediaConnections"
-            ? `<div class="media-servers-tab">${this.desktopMediaServersManager.render()}${renderSeerrConnections(t)}</div>`
+            ? this.desktopMediaServersManager.render()
             : this.contentDiscoveryManager(id)?.render() || "";
         return `<section class="settings-discovery-topic${active === id ? " is-open" : ""}" data-discovery-topic="${id}">
         <button type="button" class="settings-discovery-heading settings-content-focusable focusable" id="${prefix}-heading-${id}" aria-controls="${prefix}-body-${id}" aria-expanded="${active === id}" data-zone="content" data-role="section-toggle" ${this.registerAction(key, this.actionMap.get(key))}>
@@ -11942,9 +11941,6 @@ export const SettingsScreen = {
       this.desktopHomeCatalogManager.bind(contentSlot);
     }
 
-    if (section.id === "contentDiscovery") {
-      bindMediaConnections(contentSlot, () => this.render({ refreshModel: false }), t);
-    }
     const dialogHtml = this.optionDialog ? this.renderOptionDialog() : this.renderTextDialog();
     if (dialogSlot && dialogSlot._settingsDialogMarkup !== dialogHtml) {
       dialogSlot.innerHTML = dialogHtml;

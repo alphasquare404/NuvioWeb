@@ -1008,7 +1008,12 @@
     <string name="media_connection_unreachable">Could not reach this server from the browser.</string>
     <string name="servers_section_connected">Servers</string>
     <string name="servers_section_add">Add server</string>
+    <string name="servers_section_request">Request server</string>
     <string name="servers_empty">No servers connected yet.</string>
+    <string name="seerr_title">Seerr</string>
+    <string name="seerr_add_description">Request movies and shows through Seerr.</string>
+    <string name="seerr_connected_as">Connected as %1$s</string>
+    <string name="seerr_connect_subtitle">Sign in with your Seerr account or Jellyfin.</string>
     <string name="servers_add_description">Sign in with your server address and %1$s user.</string>
     <string name="servers_sign_in_title">Sign in to %1$s</string>
     <string name="servers_sign_in_subtitle">Enter your server address and the %1$s user to sign in with. Your password is only used to sign in.</string>

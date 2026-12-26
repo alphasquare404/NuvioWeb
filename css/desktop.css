@@ -27854,12 +27854,6 @@ html[data-calendar-hidden="true"] .library-calendar-button {
    Settings → Content & Discovery → Servers. The server rows and the Seerr
    connection share the existing Servers tab instead of opening a new page.
    --------------------------------------------------------------------------- */
-.desktop-browser .settings-shell .media-servers-tab {
-  display: flex;
-  flex-direction: column;
-  gap: 26px;
-}
-
 .desktop-browser .settings-shell .media-servers-page {
   display: flex;
   flex-direction: column;
@@ -28340,10 +28334,6 @@ html[data-calendar-hidden="true"] .library-calendar-button {
 }
 
 @media (max-width: 600px) {
-  .desktop-browser .settings-shell .media-servers-tab {
-    gap: 22px;
-  }
-
   .desktop-browser .settings-shell .media-servers-page {
     gap: 22px;
   }
@@ -28407,4 +28397,90 @@ html[data-calendar-hidden="true"] .library-calendar-button {
   .desktop-browser .media-servers-sheet-title {
     font-size: 22px;
   }
+}
+
+.desktop-browser .settings-shell .media-servers-logo-tile.is-seerr {
+  background: #1f1f24;
+}
+
+.desktop-browser .media-servers-requests-button {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.desktop-browser .media-servers-methods {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-color) 35%, transparent);
+}
+
+.desktop-browser .media-servers-method-option {
+  flex: 1 1 0;
+  min-height: 42px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser .media-servers-method-option:hover {
+    background: color-mix(in srgb, var(--secondary-color) 9%, transparent);
+    color: var(--text-color);
+  }
+}
+
+.desktop-browser .media-servers-method-option[aria-pressed="true"] {
+  background: var(--secondary-color);
+  color: var(--on-secondary, #0b0b0b);
+}
+
+.desktop-browser .media-servers-method-option:focus-visible {
+  outline: 2px solid var(--secondary-color);
+  outline-offset: 2px;
+}
+
+.desktop-browser .media-servers-method-option:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.desktop-browser .media-servers-request-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0 4px;
+  list-style: none;
+}
+
+.desktop-browser .media-servers-request-list:empty {
+  display: none;
+}
+
+.desktop-browser .media-servers-request-list li {
+  padding: 10px 0;
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--settings-list-edge, var(--border-color)) 80%, transparent);
+  color: var(--text-color);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.desktop-browser .media-servers-request-list li:last-child {
+  border-bottom: 0;
+}
+
+.desktop-browser .media-servers-manage-note:empty {
+  display: none;
 }

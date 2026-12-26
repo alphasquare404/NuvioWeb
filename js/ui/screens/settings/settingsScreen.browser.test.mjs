@@ -849,11 +849,11 @@ test("Media servers and Seerr share the existing Servers tab instead of a pushed
 
   assert.match(
     source,
-    /<div class="media-servers-tab">\$\{this\.desktopMediaServersManager\.render\(\)\}\$\{renderSeerrConnections\(t\)\}<\/div>/
+    /id === "mediaConnections"\s*\?\s*this\.desktopMediaServersManager\.render\(\)/
   );
   assert.doesNotMatch(
     source,
-    /renderBrowserMediaServersPage|mediaServers:back|desktopMediaServersOpen/
+    /renderSeerrConnections|bindMediaConnections\(|renderBrowserMediaServersPage|mediaServers:back|desktopMediaServersOpen/
   );
   assert.doesNotMatch(topics, /"seerr"/);
 });

@@ -10113,12 +10113,6 @@ button:focus-visible {
   }
 }
 
-/* Seerr lives on its own Content & Discovery tab now, so its card keeps the
-   old half-page width instead of stretching across the whole section. */
-.media-connections.is-seerr-only {
-  grid-template-columns: minmax(0, 640px);
-}
-
 .media-connections h3 {
   margin: 0 0 12px;
 }
