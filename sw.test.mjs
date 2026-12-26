@@ -82,6 +82,58 @@ async function runServiceWorkerInstall() {
   return cached;
 }
 
+test("a cached app shell media file answers Safari's byte-range request with a slice", async () => {
+  const source = (await readFile(new URL("./sw.js", import.meta.url), "utf8"))
+    .replace("__NUVIO_LOCALE_ASSETS__", JSON.stringify(["./res/values/strings.xml"]))
+    .replaceAll("__NUVIO_APP_VERSION__", "0.0.0-test");
+  const listeners = new Map();
+  const cachedResponse = new Response(new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]), {
+    status: 200,
+    headers: { "Content-Type": "video/mp4" }
+  });
+  const workerSelf = {
+    addEventListener: (type, handler) => listeners.set(type, handler),
+    skipWaiting: () => {},
+    clients: { claim: () => {} },
+    location: { origin: "https://example.test" },
+    registration: { scope: "https://example.test/" }
+  };
+  const cachesStub = {
+    match: async () => cachedResponse,
+    open: async () => ({ put: async () => {} })
+  };
+  const fetchStub = async () => {
+    throw new Error("a cached range must not reach the network");
+  };
+  new Function("self", "caches", "Request", "fetch", source)(
+    workerSelf,
+    cachesStub,
+    class RequestStub {},
+    fetchStub
+  );
+  const request = {
+    method: "GET",
+    url: "https://example.test/assets/brand/splash.mp4",
+    mode: "cors",
+    headers: {
+      get: (name) => (name.toLowerCase() === "range" ? "bytes=2-5" : null)
+    }
+  };
+  let pending = null;
+  listeners.get("fetch")({
+    request,
+    respondWith: (promise) => {
+      pending = promise;
+    }
+  });
+  const response = await pending;
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get("accept-ranges"), "bytes");
+  assert.equal(response.headers.get("content-type"), "video/mp4");
+  assert.equal(response.headers.get("content-range"), "bytes 2-5/8");
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [2, 3, 4, 5]);
+});
+
 test("every precached app shell entry bypasses the HTTP cache", async () => {
   const cached = await runServiceWorkerInstall();
 

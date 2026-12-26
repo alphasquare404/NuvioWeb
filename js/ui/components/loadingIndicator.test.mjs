@@ -24,6 +24,15 @@ test("the bar's fill loops in the theme accent color", async () => {
   assert.match(css, /@keyframes nuvioLoadingBarLoop/);
 });
 
+test("performance-constrained mode keeps the loading bar looping", async () => {
+  const css = await readFile(new URL("../../../css/components.css", import.meta.url), "utf8");
+
+  assert.match(
+    css,
+    /\.performance-constrained \.nuvio-loading-bar-fill\s*\{[^}]*animation-duration:\s*1100ms !important;[^}]*animation-iteration-count:\s*infinite !important;/
+  );
+});
+
 test("the profile activation bar carries the Nuvio logo gradient", async () => {
   const css = await readFile(new URL("../../../css/components.css", import.meta.url), "utf8");
   const track = css.match(

@@ -19,6 +19,8 @@ const APP_SHELL = [
   "./assets/brand/app_logo_wordmark.png",
   "./assets/brand/ic_splash_logo.webp",
   "./assets/brand/splash.webp",
+  "./assets/brand/splash.mp4",
+  "./assets/brand/splash.gif",
   "./assets/brand/pwa-apple-touch-icon-180.png",
   "./assets/brand/pwa-icon-192.png",
   "./assets/brand/pwa-icon-512.png",
@@ -150,6 +152,61 @@ self.addEventListener("notificationclick", (event) => {
   })());
 });
 
+// Safari only plays a media element it can seek with byte ranges, and a
+// cached response to a Range request has to be cut down to that range. The
+// install list already holds the complete file, so serve slices of it.
+function parseByteRange(rangeHeader, totalBytes) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader || "").trim());
+  if (!match || (!match[1] && !match[2])) return null;
+  let start;
+  let end;
+  if (!match[1]) {
+    const suffixLength = Number(match[2]);
+    if (!Number.isFinite(suffixLength) || suffixLength <= 0) return null;
+    start = Math.max(totalBytes - suffixLength, 0);
+    end = totalBytes - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] ? Number(match[2]) : totalBytes - 1;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return null;
+    end = Math.min(end, totalBytes - 1);
+  }
+  if (totalBytes <= 0 || start >= totalBytes) return { unsatisfiable: true };
+  return { start, end };
+}
+
+async function cachedRangeResponse(response, rangeHeader) {
+  const body = await response.arrayBuffer();
+  const range = parseByteRange(rangeHeader, body.byteLength);
+  if (!range) {
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers
+    });
+  }
+  if (range.unsatisfiable) {
+    return new Response(null, {
+      status: 416,
+      headers: {
+        "Accept-Ranges": "bytes",
+        "Content-Range": `bytes */${body.byteLength}`
+      }
+    });
+  }
+  const headers = new Headers();
+  const contentType = response.headers.get("Content-Type");
+  if (contentType) headers.set("Content-Type", contentType);
+  headers.set("Accept-Ranges", "bytes");
+  headers.set("Content-Range", `bytes ${range.start}-${range.end}/${body.byteLength}`);
+  headers.set("Content-Length", String(range.end - range.start + 1));
+  return new Response(body.slice(range.start, range.end + 1), {
+    status: 206,
+    statusText: "Partial Content",
+    headers
+  });
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -187,11 +244,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (!APP_SHELL.some((entry) => url.pathname.endsWith(entry.replace(/^\.\//, "")))) return;
+  const rangeHeader = request.headers.get("Range");
   event.respondWith(
     caches.match(request, { ignoreSearch: true }).then((cached) => {
-      if (cached) return cached;
+      if (cached) return rangeHeader ? cachedRangeResponse(cached, rangeHeader) : cached;
       return fetch(request).then((response) => {
-        if (response.ok) {
+        if (response.ok && !rangeHeader) {
           void caches.open(CACHE_NAME).then((cache) => cache.put(request, response.clone()));
         }
         return response;

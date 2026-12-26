@@ -117,8 +117,19 @@ body {
   top: 50%;
 }
 
+/* The video reveal keeps the static launch frame above it until playback
+   begins, so a slow media load never flashes an empty splash. */
+#nuvio-startup-splash .nuvio-launch-icon {
+  z-index: 2;
+}
+
+#nuvio-startup-splash .nuvio-launch-animation {
+  z-index: 1;
+}
+
 /* Both images use the first frame's 512 x 352 canvas. */
 #nuvio-startup-splash.is-launch-intro .nuvio-launch-icon,
+#nuvio-startup-splash.is-launch-intro-video-loading .nuvio-launch-animation,
 #nuvio-startup-splash.is-launch-intro-playing .nuvio-launch-animation,
 #nuvio-startup-splash.is-launch-intro-done .nuvio-launch-animation {
   display: block;

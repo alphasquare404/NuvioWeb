@@ -45,6 +45,15 @@ class FakeElement {
     this.innerHTML += html;
   }
 
+  play() {
+    this.played = true;
+    return Promise.resolve();
+  }
+
+  pause() {
+    this.paused = true;
+  }
+
   querySelector() {
     return null;
   }
@@ -64,7 +73,11 @@ function createHarness({ launchIntro = true, storage = {}, extraWindow = {} } = 
     body: null,
     documentElement: null,
     createElement(tagName) {
-      return new FakeElement(tagName, document);
+      const element = new FakeElement(tagName, document);
+      if (String(tagName).toLowerCase() === "video") {
+        requests.push(element);
+      }
+      return element;
     },
     getElementById(id) {
       let found = null;
@@ -150,6 +163,76 @@ test("the boot splash plays the launch animation while the app loads", () => {
   assert.equal(splash.style.opacity, "0");
   activeTimer(timers, 400).callback();
   assert.equal(document.getElementById("nuvio-startup-splash"), null);
+});
+
+test("Apple WebKit plays the launch reveal through the video fallback", () => {
+  const { document, guard, timers, requests } = createHarness({
+    extraWindow: {
+      navigator: {
+        language: "en",
+        languages: ["en"],
+        platform: "MacIntel",
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+      }
+    }
+  });
+  const splash = document.getElementById("nuvio-startup-splash");
+  assert.equal(splash.className, "is-launch-intro is-launch-intro-animate");
+  assert.equal(requests.length, 1);
+  const video = requests[0];
+  assert.equal(video.tagName, "VIDEO");
+  assert.equal(video.autoplay, true);
+  assert.equal(video.muted, true);
+  assert.equal(video.playsInline, true);
+  assert.equal(video.attributes.autoplay, "");
+  assert.equal(video.attributes.poster, "assets/brand/ic_splash_logo.webp");
+
+  activeTimer(timers, 350).callback();
+  assert.equal(video.src, "assets/brand/splash.mp4");
+  assert.equal(video.parentNode, splash);
+  assert.equal(video.played, true);
+  assert.equal(splash.className, "is-launch-intro is-launch-intro-video-loading");
+
+  video.onplaying();
+  assert.equal(splash.className, "is-launch-intro is-launch-intro-playing");
+  video.onended();
+  assert.equal(splash.className, "is-launch-intro is-launch-intro-done");
+  assert.equal(video.paused, true);
+  guard.ready();
+  assert.equal(guard.isSplashVisible(), false);
+});
+
+test("Apple WebKit falls back to the GIF reveal when the launch video cannot autoplay", async () => {
+  const { document, timers, requests } = createHarness({
+    extraWindow: {
+      navigator: {
+        language: "en",
+        languages: ["en"],
+        platform: "MacIntel",
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+      }
+    }
+  });
+  const splash = document.getElementById("nuvio-startup-splash");
+  const video = requests[0];
+  video.play = () => Promise.reject(new Error("NotAllowedError"));
+
+  activeTimer(timers, 350).callback();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(video.parentNode, null);
+  assert.equal(requests.length, 2);
+  const image = requests[1];
+  assert.equal(image.tagName, "IMG");
+  assert.equal(image.src, "assets/brand/splash.gif");
+  assert.equal(image.parentNode, splash);
+  assert.equal(splash.className, "is-launch-intro is-launch-intro-animate");
+
+  image.onload();
+  assert.equal(splash.className, "is-launch-intro is-launch-intro-playing");
+  activeTimer(timers, 2000).callback();
+  assert.equal(splash.className, "is-launch-intro is-launch-intro-done");
 });
 
 test("a direct Home keeps the splash until Home reveals its cards", () => {

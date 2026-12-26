@@ -18211,6 +18211,14 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   animation-iteration-count: infinite !important;
 }
 
+/* A bar that has already played its one 0.01ms frame is a static track. Keep
+   the loading sweep moving on low-core WebKit devices just like the spoke
+   indicator above; this is the same reset that froze the route handoff ring. */
+.performance-constrained .nuvio-loading-bar-fill {
+  animation-duration: 1100ms !important;
+  animation-iteration-count: infinite !important;
+}
+
 /* The route handoff is the only thing on screen while a stream resolves, so
    its spinner has to keep moving even when the device is put in the reduced
    animation mode. Without this the generic rule runs one 0.01ms frame and
