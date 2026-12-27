@@ -569,3 +569,89 @@
     transition: none;
   }
 }
+
+/* Hero copy sits directly on artwork. Secondary metadata was washed out by
+   the inherited gray; keep the hero at full white and leave the rest of the
+   Detail and Home pages on their existing palette. */
+.desktop-browser #detail .detail-hero-section,
+.desktop-browser #detail .detail-hero-meta-section {
+  color: #fff;
+  --detail-text-primary: #fff;
+  --detail-text-secondary: #fff;
+  --detail-text-tertiary: #fff;
+}
+.desktop-browser #detail .detail-hero-section .detail-description-toggle,
+.desktop-browser #detail .detail-hero-meta-section .detail-description-toggle,
+.desktop-browser #detail .detail-hero-section .detail-rating-item.detail-rating-rate,
+.desktop-browser #detail .detail-hero-meta-section .detail-rating-item.detail-rating-rate,
+.desktop-browser #detail .detail-hero-section .detail-resume-indicator,
+.desktop-browser #detail .detail-hero-meta-section .detail-resume-indicator,
+.desktop-browser #detail .detail-hero-section .detail-trailer-hint {
+  color: #fff;
+}
+
+.desktop-browser .home-screen-shell .home-hero {
+  color: #fff;
+}
+.desktop-browser .home-screen-shell .home-hero .home-hero-title-text,
+.desktop-browser .home-screen-shell .home-hero .home-modern-hero-meta-line,
+.desktop-browser .home-screen-shell .home-hero .home-modern-hero-secondary,
+.desktop-browser .home-screen-shell .home-hero .home-modern-hero-secondary-detail,
+.desktop-browser .home-screen-shell .home-hero .home-modern-hero-highlight,
+.desktop-browser .home-screen-shell .home-hero .home-modern-hero-badge,
+.desktop-browser .home-screen-shell .home-hero .home-hero-meta-primary,
+.desktop-browser .home-screen-shell .home-hero .home-hero-meta-secondary,
+.desktop-browser .home-screen-shell .home-hero .home-hero-imdb,
+.desktop-browser .home-screen-shell .home-hero .home-hero-dot,
+.desktop-browser .home-screen-shell .home-hero .home-hero-chip,
+.desktop-browser .home-screen-shell .home-hero .home-hero-description,
+.desktop-browser .home-screen-shell .home-hero .home-hero-description-toggle {
+  color: #fff;
+}
+
+/* Give the smaller hero copy a scaled-down version of the title's shadow:
+   same soft falloff, shorter travel and blur so it stays a shadow and does
+   not turn small metadata into a halo. The title logo/fallback keep their
+   own larger shadow above. */
+.desktop-browser #detail .detail-hero-section .detail-ratings-row,
+.desktop-browser #detail .detail-hero-meta-section .detail-ratings-row,
+.desktop-browser #detail .detail-hero-section .detail-meta-stack,
+.desktop-browser #detail .detail-hero-meta-section .detail-meta-stack,
+.desktop-browser #detail .detail-hero-section .series-detail-support,
+.desktop-browser #detail .detail-hero-meta-section .series-detail-support,
+.desktop-browser #detail .detail-hero-section .series-detail-description,
+.desktop-browser #detail .detail-hero-meta-section .series-detail-description,
+.desktop-browser #detail .detail-hero-section .detail-resume-indicator,
+.desktop-browser #detail .detail-hero-meta-section .detail-resume-indicator,
+.desktop-browser #detail .detail-hero-section .detail-trailer-hint,
+.desktop-browser .home-screen-shell .home-hero .home-modern-hero-meta-line,
+.desktop-browser .home-screen-shell .home-hero .home-modern-hero-secondary,
+.desktop-browser .home-screen-shell .home-hero .home-hero-meta-primary,
+.desktop-browser .home-screen-shell .home-hero .home-hero-meta-secondary,
+.desktop-browser .home-screen-shell .home-hero .home-hero-chip-row,
+.desktop-browser .home-screen-shell .home-hero .home-hero-description {
+  text-shadow: 0 1px 4px rgb(0 0 0 / 0.6);
+}
+
+/* Buttons reset inherited text-shadow in Chromium, so text controls that sit
+   directly on the artwork need the same shadow declared on the button. */
+.desktop-browser #detail .detail-hero-section .detail-description-toggle,
+.desktop-browser #detail .detail-hero-meta-section .detail-description-toggle,
+.desktop-browser #detail .detail-hero-section .detail-rating-item.detail-rating-rate,
+.desktop-browser #detail .detail-hero-meta-section .detail-rating-item.detail-rating-rate,
+.desktop-browser .home-screen-shell .home-hero .home-hero-description-toggle {
+  text-shadow: 0 1px 4px rgb(0 0 0 / 0.6);
+}
+
+/* Keep the modern logo on a fixed, bottom-anchored slot while the outgoing
+   logo ghosts out. Otherwise a shorter incoming logo sits at the top of the
+   old, taller row and drops when the ghost is removed. */
+.desktop-browser .home-screen-shell.home-layout-modern .home-hero-brand {
+  min-height: var(--browser-hero-logo-height);
+  align-content: end;
+  align-items: end;
+}
+.desktop-browser .home-screen-shell.home-layout-modern .home-hero-logo,
+.desktop-browser .home-screen-shell.home-layout-modern .home-hero-title-text {
+  align-self: end;
+}

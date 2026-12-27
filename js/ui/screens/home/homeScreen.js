@@ -7247,9 +7247,11 @@ export const HomeScreen = {
       description.append(toggle);
     }
     const setLabel = (expanded) => {
-      toggle.textContent = expanded
+      const label = expanded
         ? t("detail_description_less", {}, "less")
         : t("detail_description_more", {}, "more");
+      toggle.textContent = label;
+      toggle.setAttribute("title", label);
     };
     const syncToggle = () => {
       if (Platform.isBrowser()) {
@@ -12638,6 +12640,7 @@ export const HomeScreen = {
       button.textContent = t("home_view_details", {}, "View Details");
       heroCopy.append(button);
     }
+    button.setAttribute("title", t("home_view_details", {}, "View Details"));
 
     button.onclick = (event) => {
       event.preventDefault();
@@ -12741,9 +12744,9 @@ export const HomeScreen = {
       carousel.className = "desktop-hero-carousel";
       carousel.setAttribute("aria-label", "Featured titles");
       carousel.innerHTML = `
-        <button class="desktop-hero-carousel-button" type="button" data-hero-direction="previous" aria-label="Previous featured title">‹</button>
+        <button class="desktop-hero-carousel-button" type="button" data-hero-direction="previous" aria-label="Previous featured title" title="Previous featured title">‹</button>
         <div class="desktop-hero-carousel-dots" aria-label="Featured title selection"></div>
-        <button class="desktop-hero-carousel-button" type="button" data-hero-direction="next" aria-label="Next featured title">›</button>
+        <button class="desktop-hero-carousel-button" type="button" data-hero-direction="next" aria-label="Next featured title" title="Next featured title">›</button>
       `;
       carousel.onclick = (event) => {
         const button = event.target?.closest?.("button");
@@ -12850,7 +12853,7 @@ export const HomeScreen = {
       dots.innerHTML = candidates
         .map(
           (item, index) => `
-            <button class="desktop-hero-carousel-dot${index === activeIndex ? " is-active" : ""}" type="button" data-hero-index="${index}" aria-label="Show ${escapeAttribute(item?.name || `featured title ${index + 1}`)}"${index === activeIndex ? ' aria-current="true"' : ""}></button>
+            <button class="desktop-hero-carousel-dot${index === activeIndex ? " is-active" : ""}" type="button" data-hero-index="${index}" aria-label="Show ${escapeAttribute(item?.name || `featured title ${index + 1}`)}" title="Show ${escapeAttribute(item?.name || `featured title ${index + 1}`)}"${index === activeIndex ? ' aria-current="true"' : ""}></button>
           `
         )
         .join("");

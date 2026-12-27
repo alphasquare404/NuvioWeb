@@ -4407,7 +4407,8 @@ export const MetaDetailsScreen = {
     }
     return `
       <button class="detail-desktop-back-button" type="button" data-detail-back
-              aria-label="${escapeAttribute(t("common.back", {}, "Back"))}">
+              aria-label="${escapeAttribute(t("common.back", {}, "Back"))}"
+              title="${escapeAttribute(t("common.back", {}, "Back"))}">
         ${renderBackButtonIcon()}
       </button>
     `;
@@ -4679,6 +4680,14 @@ export const MetaDetailsScreen = {
     showWatchedButton = false
   }) {
     const playableType = resolvePlayableDetailType(this.params?.itemType || meta?.type, meta);
+    const libraryLabel = this.isSavedInLibrary
+      ? t("detail.removeFromLibrary", {}, "Remove from Library")
+      : t("detail.addToLibrary", {}, "Add to Library");
+    const watchedLabel = this.isMarkedWatched
+      ? t("common.markUnwatched", {}, "Mark Unwatched")
+      : t("common.markWatched", {}, "Mark Watched");
+    const playFromBeginningLabel = t("detail.playFromBeginning", {}, "Play from Beginning");
+    const trailerLabel = t("detail.playTrailer", {}, "Play trailer");
     // The logo swapped too: the add-on's, then TMDB's a moment later.
     const logoOrTitle = this.holdDetailArtwork
       ? '<div class="series-detail-logo-skeleton" aria-hidden="true"></div>'
@@ -4697,7 +4706,7 @@ export const MetaDetailsScreen = {
     const trailerButton =
       trailerButtonEnabled && hasTrailerCandidate
         ? `
-          <button class="series-circle-btn focusable" data-action="toggleTrailer" aria-label="${escapeAttribute(t("detail.playTrailer", {}, "Play trailer"))}">
+          <button class="series-circle-btn focusable" data-action="toggleTrailer" aria-label="${escapeAttribute(trailerLabel)}" title="${escapeAttribute(trailerLabel)}">
             ${renderTrailerGlyph()}
           </button>
         `
@@ -4722,7 +4731,7 @@ export const MetaDetailsScreen = {
       ${
         heroDescriptionHasToggle
           ? `<div class="detail-description-shell"><p class="series-detail-description"><span class="detail-description-text" data-source-text="${escapeAttribute(heroDescription)}">${escapeHtml(heroDescription)}</span><button class="detail-description-toggle focusable" type="button"
-                       data-action="toggleHeroDescription" aria-expanded="false" hidden>${escapeHtml(
+                       data-action="toggleHeroDescription" aria-expanded="false" title="${escapeAttribute(t("detail_description_more", {}, "more"))}" hidden>${escapeHtml(
                          t("detail_description_more", {}, "more")
                        )}</button></p></div>`
           : `<p class="series-detail-description">${escapeHtml(heroDescription)}</p>`
@@ -4737,12 +4746,12 @@ export const MetaDetailsScreen = {
         </div>
         <div class="detail-hero-body">
           <div class="series-detail-actions">
-            <button class="series-primary-btn focusable" data-action="playDefault">
+            <button class="series-primary-btn focusable" data-action="playDefault" title="${escapeAttribute(playLabel)}">
               <span class="series-btn-icon">${renderPlayGlyph()}</span>
               <span>${escapeHtml(playLabel)}</span>
             </button>
-            ${!Platform.isBrowser() && this.getActiveResumeProgress() ? `<button class="series-secondary-btn focusable" data-action="playFromBeginning">${escapeHtml(t("detail.playFromBeginning", {}, "Play from Beginning"))}</button>` : ""}
-            <button class="series-circle-btn focusable${this.isSavedInLibrary ? " is-library-selected" : ""}" data-action="toggleLibrary">
+            ${!Platform.isBrowser() && this.getActiveResumeProgress() ? `<button class="series-secondary-btn focusable" data-action="playFromBeginning" title="${escapeAttribute(playFromBeginningLabel)}">${escapeHtml(playFromBeginningLabel)}</button>` : ""}
+            <button class="series-circle-btn focusable${this.isSavedInLibrary ? " is-library-selected" : ""}" data-action="toggleLibrary" aria-label="${escapeAttribute(libraryLabel)}" title="${escapeAttribute(libraryLabel)}">
               ${renderLibraryGlyph(this.isSavedInLibrary)}
             </button>
             ${
@@ -4752,7 +4761,7 @@ export const MetaDetailsScreen = {
             </button>`
                 : ""
             }
-            ${showWatchedButton ? `<button class="series-circle-btn focusable${this.isMarkedWatched ? " is-selected" : ""}" data-action="toggleWatched" aria-label="${escapeAttribute(this.isMarkedWatched ? t("common.markUnwatched", {}, "Mark Unwatched") : t("common.markWatched", {}, "Mark Watched"))}">${renderWatchedGlyph(this.isMarkedWatched)}</button>` : ""}
+            ${showWatchedButton ? `<button class="series-circle-btn focusable${this.isMarkedWatched ? " is-selected" : ""}" data-action="toggleWatched" aria-label="${escapeAttribute(watchedLabel)}" title="${escapeAttribute(watchedLabel)}">${renderWatchedGlyph(this.isMarkedWatched)}</button>` : ""}
             ${trailerButton}
             ${
               Platform.isBrowser() &&
@@ -7289,9 +7298,11 @@ export const MetaDetailsScreen = {
       const expanded = description.classList.toggle("is-expanded");
       description.parentElement?.classList.toggle("is-expanded", expanded);
       toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
-      toggle.textContent = expanded
+      const label = expanded
         ? t("detail_description_less", {}, "less")
         : t("detail_description_more", {}, "more");
+      toggle.textContent = label;
+      toggle.setAttribute("title", label);
       syncToggle();
     };
     syncToggle();
@@ -7487,7 +7498,12 @@ export const MetaDetailsScreen = {
       ".series-detail-actions [data-action='playDefault'] span:last-child"
     );
     if (labelNode instanceof HTMLElement) {
-      labelNode.textContent = this.getSeriesHeroPlayLabel();
+      const label = this.getSeriesHeroPlayLabel();
+      labelNode.textContent = label;
+      const button = labelNode.closest("[data-action='playDefault']");
+      if (button instanceof HTMLElement) {
+        button.setAttribute("title", label);
+      }
     }
   },
 
@@ -10654,12 +10670,11 @@ export const MetaDetailsScreen = {
       if (node.classList.contains("series-circle-btn")) {
         node.classList.toggle("is-library-selected", this.isSavedInLibrary);
         node.innerHTML = renderLibraryGlyph(this.isSavedInLibrary);
-        node.setAttribute(
-          "aria-label",
-          this.isSavedInLibrary
-            ? t("detail.removeFromLibrary", {}, "Remove from Library")
-            : t("detail.addToLibrary", {}, "Add to Library")
-        );
+        const label = this.isSavedInLibrary
+          ? t("detail.removeFromLibrary", {}, "Remove from Library")
+          : t("detail.addToLibrary", {}, "Add to Library");
+        node.setAttribute("aria-label", label);
+        node.setAttribute("title", label);
       } else {
         node.textContent = this.isSavedInLibrary
           ? t("detail.removeFromLibrary", {}, "Remove from Library")
@@ -10673,12 +10688,11 @@ export const MetaDetailsScreen = {
       if (node.classList.contains("series-circle-btn")) {
         node.classList.toggle("is-selected", this.isMarkedWatched);
         node.innerHTML = renderWatchedGlyph(this.isMarkedWatched);
-        node.setAttribute(
-          "aria-label",
-          this.isMarkedWatched
-            ? t("common.markUnwatched", {}, "Mark Unwatched")
-            : t("common.markWatched", {}, "Mark Watched")
-        );
+        const label = this.isMarkedWatched
+          ? t("common.markUnwatched", {}, "Mark Unwatched")
+          : t("common.markWatched", {}, "Mark Watched");
+        node.setAttribute("aria-label", label);
+        node.setAttribute("title", label);
       } else {
         node.textContent = this.isMarkedWatched
           ? t("common.markUnwatched", {}, "Mark Unwatched")
