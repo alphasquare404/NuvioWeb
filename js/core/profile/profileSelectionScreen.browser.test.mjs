@@ -34,7 +34,13 @@ async function loadProfileSelectionScreen() {
           buildApi.onLoad({ filter: /.*/, namespace: "test" }, (args) => {
             if (args.path === "profile-manager") {
               return {
-                contents: `export const MAX_PROFILES = 5; export const ProfileManager = { getProfiles: async () => [{ id: "1", name: "Primary" }], getActiveProfileId: () => "1" };`
+                contents: `export const MAX_PROFILES = 5; export const ProfileManager = {
+                  getProfiles: async () => [{ id: "1", name: "Primary" }],
+                  getActiveProfileId: () => "1",
+                  getNextProfileIndex: (profiles) => (Array.isArray(profiles) ? profiles.length + 1 : 2),
+                  updateProfile: async (profile) => { (globalThis.__profileUpdateCalls ||= []).push(profile); return true; },
+                  createProfile: async (profile) => { (globalThis.__profileCreateCalls ||= []).push(profile); return true; }
+                };`
               };
             }
             if (args.path === "router") {
@@ -359,6 +365,202 @@ test("Background avatar renders wait for the profile reveal to finish", async ()
     ProfileSelectionScreen.render = originalRender;
     ProfileSelectionScreen.profileEntryRenderHold = originalHold;
     ProfileSelectionScreen.profileEntryQueuedRender = originalQueued;
+  }
+});
+
+test("Profile editor supports a validated custom avatar URL, including GIF URLs", async () => {
+  const { ProfileSelectionScreen } = await loadProfileSelectionScreen();
+  const originalRender = ProfileSelectionScreen.render;
+  const originalCatalog = ProfileSelectionScreen.avatarCatalog;
+  const originalEditorState = ProfileSelectionScreen.editorState;
+  ProfileSelectionScreen.render = () => {};
+  ProfileSelectionScreen.avatarCatalog = [
+    {
+      id: "a1",
+      imageUrl: "https://cdn.example.com/catalog.png",
+      displayName: "Catalog avatar",
+      category: "all",
+      bgColor: "#1E88E5"
+    }
+  ];
+  ProfileSelectionScreen.editorState = {
+    mode: "create",
+    profileId: null,
+    name: "Main",
+    avatarUrl: "https://cdn.example.com/custom.gif",
+    selectedColorHex: "#1E88E5",
+    selectedAvatarId: "a1",
+    baseColorHex: "#1E88E5",
+    category: "all",
+    focusedAvatarName: null
+  };
+
+  try {
+    assert.equal(
+      ProfileSelectionScreen.getEditorCustomAvatarUrl(),
+      "https://cdn.example.com/custom.gif"
+    );
+    assert.equal(
+      ProfileSelectionScreen.getEditorPreviewAvatarUrl(),
+      "https://cdn.example.com/custom.gif"
+    );
+    assert.equal(ProfileSelectionScreen.isEditorAvatarUrlInvalid(), false);
+    assert.equal(ProfileSelectionScreen.isEditorSubmitDisabled(), false);
+
+    const validMarkup = ProfileSelectionScreen.renderEditorOverlay();
+    assert.match(validMarkup, /data-role="editor-avatar-url-input"/);
+    assert.match(validMarkup, /data-focus-key="editor:avatar-url"/);
+    assert.match(validMarkup, /maxlength="2048"/);
+    assert.match(
+      validMarkup,
+      /<img class="profile-editor-preview-image" src="https:\/\/cdn\.example\.com\/custom\.gif"/
+    );
+    assert.match(validMarkup, /data-role="editor-avatar-url-error"[^>]*\bhidden\b/);
+    assert.doesNotMatch(validMarkup, /profile-avatar-tile profile-overlay-focusable is-selected/);
+
+    ProfileSelectionScreen.editorState.avatarUrl = "  HTTP://cdn.example.com/a.gif  ";
+    assert.equal(ProfileSelectionScreen.getEditorCustomAvatarUrl(), "HTTP://cdn.example.com/a.gif");
+
+    ProfileSelectionScreen.editorState.avatarUrl = "https://cdn.example.com/has space.gif";
+    assert.equal(ProfileSelectionScreen.getEditorCustomAvatarUrl(), null);
+    assert.equal(ProfileSelectionScreen.isEditorAvatarUrlInvalid(), true);
+    assert.equal(ProfileSelectionScreen.isEditorSubmitDisabled(), true);
+    const invalidMarkup = ProfileSelectionScreen.renderEditorOverlay();
+    assert.match(invalidMarkup, /aria-invalid="true"/);
+    assert.doesNotMatch(invalidMarkup, /data-role="editor-avatar-url-error"[^>]*\bhidden\b/);
+
+    ProfileSelectionScreen.editorState.avatarUrl = `https://example.com/${"a".repeat(2048)}`;
+    assert.equal(ProfileSelectionScreen.getEditorCustomAvatarUrl(), null);
+    assert.equal(ProfileSelectionScreen.isEditorAvatarUrlInvalid(), true);
+
+    ProfileSelectionScreen.editorState.avatarUrl = "   ";
+    assert.equal(ProfileSelectionScreen.getEditorCustomAvatarUrl(), null);
+    assert.equal(ProfileSelectionScreen.isEditorAvatarUrlInvalid(), false);
+    assert.equal(ProfileSelectionScreen.isEditorSubmitDisabled(), false);
+  } finally {
+    ProfileSelectionScreen.render = originalRender;
+    ProfileSelectionScreen.avatarCatalog = originalCatalog;
+    ProfileSelectionScreen.editorState = originalEditorState;
+  }
+});
+
+test("Selecting a catalog avatar clears the custom avatar URL", async () => {
+  const { ProfileSelectionScreen } = await loadProfileSelectionScreen();
+  const originalRender = ProfileSelectionScreen.render;
+  const originalCatalog = ProfileSelectionScreen.avatarCatalog;
+  const originalEditorState = ProfileSelectionScreen.editorState;
+  ProfileSelectionScreen.render = () => {};
+  ProfileSelectionScreen.avatarCatalog = [
+    {
+      id: "a1",
+      imageUrl: "https://cdn.example.com/catalog.png",
+      displayName: "Catalog avatar",
+      category: "all",
+      bgColor: "#1E88E5"
+    }
+  ];
+  const makeState = () => ({
+    mode: "create",
+    profileId: null,
+    name: "Main",
+    avatarUrl: "https://cdn.example.com/custom.gif",
+    selectedColorHex: "#FFFFFF",
+    selectedAvatarId: null,
+    baseColorHex: "#FFFFFF",
+    category: "all",
+    focusedAvatarName: null
+  });
+
+  try {
+    ProfileSelectionScreen.editorState = makeState();
+    await ProfileSelectionScreen.activateFocusedNode({
+      dataset: { action: "select-avatar", avatarId: "a1" }
+    });
+    assert.equal(ProfileSelectionScreen.editorState.avatarUrl, "");
+    assert.equal(ProfileSelectionScreen.editorState.selectedAvatarId, "a1");
+    assert.equal(ProfileSelectionScreen.editorState.selectedColorHex, "#1E88E5");
+
+    // A synced profile can have both fields; the custom URL wins, so clicking the
+    // same catalog tile must select it rather than toggling it off.
+    ProfileSelectionScreen.editorState = {
+      ...makeState(),
+      selectedAvatarId: "a1"
+    };
+    await ProfileSelectionScreen.activateFocusedNode({
+      dataset: { action: "select-avatar", avatarId: "a1" }
+    });
+    assert.equal(ProfileSelectionScreen.editorState.avatarUrl, "");
+    assert.equal(ProfileSelectionScreen.editorState.selectedAvatarId, "a1");
+
+    ProfileSelectionScreen.editorState = {
+      ...makeState(),
+      avatarUrl: "",
+      selectedAvatarId: "a1"
+    };
+    await ProfileSelectionScreen.activateFocusedNode({
+      dataset: { action: "select-avatar", avatarId: "a1" }
+    });
+    assert.equal(ProfileSelectionScreen.editorState.selectedAvatarId, null);
+  } finally {
+    ProfileSelectionScreen.render = originalRender;
+    ProfileSelectionScreen.avatarCatalog = originalCatalog;
+    ProfileSelectionScreen.editorState = originalEditorState;
+  }
+});
+
+test("Saving a custom GIF avatar stores avatarUrl and clears avatarId", async () => {
+  const { ProfileSelectionScreen } = await loadProfileSelectionScreen();
+  const originalRender = ProfileSelectionScreen.render;
+  const originalProfiles = ProfileSelectionScreen.profiles;
+  const originalReloadProfiles = ProfileSelectionScreen.reloadProfiles;
+  const originalRefreshPinStates = ProfileSelectionScreen.refreshProfilePinStates;
+  const originalSyncService = globalThis.__profileSyncService;
+  const originalUpdateCalls = globalThis.__profileUpdateCalls;
+  const existing = {
+    id: "1",
+    name: "Main",
+    avatarColorHex: "#1E88E5",
+    avatarId: "a1",
+    avatarUrl: null,
+    isPrimary: true
+  };
+  const updateCalls = [];
+  const pushCalls = [];
+  ProfileSelectionScreen.render = () => {};
+  ProfileSelectionScreen.profiles = [existing];
+  ProfileSelectionScreen.reloadProfiles = async () => {};
+  ProfileSelectionScreen.refreshProfilePinStates = async () => {};
+  globalThis.__profileSyncService = {
+    push: async () => {
+      pushCalls.push(true);
+      return true;
+    }
+  };
+  globalThis.__profileUpdateCalls = updateCalls;
+
+  try {
+    ProfileSelectionScreen.openEditEditor(existing);
+    ProfileSelectionScreen.editorState.avatarUrl = "https://cdn.example.com/pixel.gif";
+    await ProfileSelectionScreen.submitEditor();
+    assert.equal(updateCalls.length, 1);
+    assert.equal(updateCalls[0].avatarUrl, "https://cdn.example.com/pixel.gif");
+    assert.equal(updateCalls[0].avatarId, null);
+    assert.equal(pushCalls.length, 1);
+  } finally {
+    ProfileSelectionScreen.render = originalRender;
+    ProfileSelectionScreen.profiles = originalProfiles;
+    ProfileSelectionScreen.reloadProfiles = originalReloadProfiles;
+    ProfileSelectionScreen.refreshProfilePinStates = originalRefreshPinStates;
+    if (originalSyncService === undefined) {
+      delete globalThis.__profileSyncService;
+    } else {
+      globalThis.__profileSyncService = originalSyncService;
+    }
+    if (originalUpdateCalls === undefined) {
+      delete globalThis.__profileUpdateCalls;
+    } else {
+      globalThis.__profileUpdateCalls = originalUpdateCalls;
+    }
   }
 });
 

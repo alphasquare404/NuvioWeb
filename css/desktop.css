@@ -6830,6 +6830,21 @@ html.is-hero-stream-hold * {
   text-align: left;
 }
 
+.desktop-browser .profile-editor-avatar-url {
+  gap: 6px;
+}
+
+.desktop-browser .profile-editor-avatar-url-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.desktop-browser .profile-editor-avatar-url-description,
+.desktop-browser .profile-editor-avatar-url-error {
+  font-size: 12px;
+}
+
 .desktop-browser .profile-editor-category-row {
   justify-content: flex-start;
   gap: 8px;

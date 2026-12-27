@@ -188,6 +188,14 @@ function hideProfileActivationTransitionOverlay(overlay) {
   }, PROFILE_ACTIVATION_OVERLAY_HIDE_MS);
 }
 
+function normalizeProfileAvatarUrl(value = "") {
+  const url = String(value || "").trim();
+  if (!url || url.length > 2048 || !/^https?:\/\/\S+$/i.test(url)) {
+    return null;
+  }
+  return url;
+}
+
 function resolveProfileAvatarUrl(profile, avatarUrlResolver) {
   const avatarUrl = String(profile?.avatarUrl || "").trim();
   if (avatarUrl) {
@@ -552,6 +560,20 @@ export const ProfileSelectionScreen = {
     );
   },
 
+  getEditorCustomAvatarUrl() {
+    return normalizeProfileAvatarUrl(this.editorState?.avatarUrl);
+  },
+
+  isEditorAvatarUrlInvalid() {
+    return (
+      Boolean(String(this.editorState?.avatarUrl || "").trim()) && !this.getEditorCustomAvatarUrl()
+    );
+  },
+
+  getEditorPreviewAvatarUrl() {
+    return this.getEditorCustomAvatarUrl() || this.getEditorSelectedAvatar()?.imageUrl || null;
+  },
+
   getFilteredEditorAvatars() {
     const category = String(this.editorState?.category || "all");
     if (category === "all") {
@@ -907,16 +929,9 @@ export const ProfileSelectionScreen = {
     const previewName =
       String(this.editorState.name || "").trim() ||
       t("profile_name_placeholder", {}, "Profile name");
-    const selectedAvatar = this.getEditorSelectedAvatar();
-    const hasChangedAvatarSelection =
-      this.editorState.selectedAvatarId !== this.editorState.baseAvatarId;
-    const previewAvatarUrl =
-      selectedAvatar?.imageUrl ||
-      (!hasChangedAvatarSelection
-        ? String(this.editorState.originalAvatarUrl || "").trim() ||
-          this.getAvatarImageUrl(this.editorState.baseAvatarId) ||
-          null
-        : null);
+    const customAvatarUrl = this.getEditorCustomAvatarUrl();
+    const avatarUrlInvalid = this.isEditorAvatarUrlInvalid();
+    const previewAvatarUrl = this.getEditorPreviewAvatarUrl();
     const overlayHeading =
       this.editorState.mode === "edit"
         ? `
@@ -953,7 +968,7 @@ export const ProfileSelectionScreen = {
 
           <div class="profile-editor-body">
             <div class="profile-editor-preview">
-              <div class="profile-editor-preview-avatar" style="background:${escapeHtml(this.editorState.selectedColorHex || getDefaultProfileColor())}">
+              <div class="profile-editor-preview-avatar" data-role="editor-preview-avatar" style="background:${escapeHtml(this.editorState.selectedColorHex || getDefaultProfileColor())}">
                 ${
                   previewAvatarUrl
                     ? `<img class="profile-editor-preview-image" src="${escapeHtml(previewAvatarUrl)}" alt="${escapeHtml(previewName)}"/>`
@@ -981,6 +996,35 @@ export const ProfileSelectionScreen = {
             <div class="profile-editor-avatar-pane">
               <div class="profile-editor-avatar-title">${escapeHtml(t("profile_choose_avatar", {}, "Choose Avatar"))}</div>
 
+              <div class="profile-editor-avatar-url">
+                <label class="profile-editor-avatar-url-title" for="profile-editor-avatar-url-input">
+                  ${escapeHtml(t("profile_custom_avatar_url", {}, "Custom avatar URL"))}
+                </label>
+                <p class="profile-editor-avatar-url-description" id="profile-editor-avatar-url-description">
+                  ${escapeHtml(t("profile_custom_avatar_url_description", {}, "Paste an image link, or leave this empty to use the built-in avatar catalog. Animated GIF URLs are supported."))}
+                </p>
+                <div class="profile-editor-field-shell profile-editor-avatar-url-field">
+                  <input id="profile-editor-avatar-url-input"
+                         class="profile-editor-name-input profile-editor-avatar-url-input profile-overlay-focusable"
+                         type="url"
+                         inputmode="url"
+                         autocomplete="off"
+                         autocapitalize="off"
+                         spellcheck="false"
+                         maxlength="2048"
+                         value="${escapeHtml(this.editorState.avatarUrl || "")}"
+                         placeholder="${escapeHtml(t("profile_custom_avatar_url_placeholder", {}, "https://example.com/avatar.gif"))}"
+                         data-role="editor-avatar-url-input"
+                         data-focus-key="editor:avatar-url"
+                         aria-describedby="profile-editor-avatar-url-description profile-editor-avatar-url-error"
+                         aria-invalid="${avatarUrlInvalid ? "true" : "false"}"
+                         tabindex="0"/>
+                </div>
+                <p class="profile-editor-avatar-url-error" id="profile-editor-avatar-url-error" data-role="editor-avatar-url-error" role="alert"${avatarUrlInvalid ? "" : " hidden"}>
+                  ${escapeHtml(t("profile_avatar_url_invalid", {}, "Enter a valid http:// or https:// image URL."))}
+                </p>
+              </div>
+
               <div class="profile-editor-category-row">
                 ${categories
                   .map(
@@ -1005,7 +1049,7 @@ export const ProfileSelectionScreen = {
                   ${filteredAvatars
                     .map(
                       (avatar) => `
-                    <button class="profile-avatar-tile profile-overlay-focusable${this.editorState.selectedAvatarId === avatar.id ? " is-selected" : ""}"
+                    <button class="profile-avatar-tile profile-overlay-focusable${!customAvatarUrl && this.editorState.selectedAvatarId === avatar.id ? " is-selected" : ""}"
                             type="button"
                             data-action="select-avatar"
                             data-avatar-id="${escapeHtml(avatar.id)}"
@@ -1271,6 +1315,21 @@ export const ProfileSelectionScreen = {
       });
     }
 
+    const avatarUrlInput = this.container.querySelector("[data-role='editor-avatar-url-input']");
+    if (avatarUrlInput) {
+      avatarUrlInput.addEventListener("input", (event) => {
+        const nextValue = String(event.target?.value || "").slice(0, 2048);
+        this.editorState.avatarUrl = nextValue;
+        if (event.target.value !== nextValue) {
+          event.target.value = nextValue;
+        }
+        if (nextValue.trim()) {
+          this.editorState.selectedAvatarId = null;
+        }
+        this.syncEditorPreview();
+      });
+    }
+
     const editorBackdrop = this.container.querySelector(".profile-editor-backdrop");
     if (editorBackdrop) {
       editorBackdrop.addEventListener("click", (event) => {
@@ -1453,6 +1512,7 @@ export const ProfileSelectionScreen = {
       overlayRoot,
       submitButton: overlayRoot.querySelector("[data-focus-key='editor:submit']"),
       nameInput: overlayRoot.querySelector("[data-focus-key='editor:name']"),
+      avatarUrlInput: overlayRoot.querySelector("[data-focus-key='editor:avatar-url']"),
       cancelButton: overlayRoot.querySelector("[data-focus-key='editor:cancel']"),
       categoryButtons: Array.from(
         overlayRoot.querySelectorAll("[data-action='select-avatar-category']")
@@ -1555,6 +1615,14 @@ export const ProfileSelectionScreen = {
       } else if (direction === "down") {
         target = navigationState.cancelButton || preferredCategoryButton;
       } else if (direction === "right") {
+        target = navigationState.avatarUrlInput || preferredCategoryButton;
+      }
+    } else if (current === navigationState.avatarUrlInput) {
+      if (direction === "left") {
+        target = navigationState.nameInput;
+      } else if (direction === "up") {
+        target = navigationState.submitButton;
+      } else if (direction === "down" || direction === "right") {
         target = preferredCategoryButton;
       }
     } else if (current === navigationState.cancelButton) {
@@ -1784,6 +1852,33 @@ export const ProfileSelectionScreen = {
       );
     }
 
+    const previewAvatarNode = this.container.querySelector("[data-role='editor-preview-avatar']");
+    if (previewAvatarNode) {
+      const previewAvatarUrl = this.getEditorPreviewAvatarUrl();
+      previewAvatarNode.innerHTML = previewAvatarUrl
+        ? `<img class="profile-editor-preview-image" src="${escapeHtml(previewAvatarUrl)}" alt="${escapeHtml(previewName)}"/>`
+        : escapeHtml(getProfileInitial(String(this.editorState.name || "").trim()));
+    }
+
+    const avatarUrlInvalid = this.isEditorAvatarUrlInvalid();
+    const avatarUrlErrorNode = this.container.querySelector(
+      "[data-role='editor-avatar-url-error']"
+    );
+    if (avatarUrlErrorNode) {
+      avatarUrlErrorNode.hidden = !avatarUrlInvalid;
+    }
+    const avatarUrlInput = this.container.querySelector("[data-role='editor-avatar-url-input']");
+    if (avatarUrlInput) {
+      avatarUrlInput.setAttribute("aria-invalid", avatarUrlInvalid ? "true" : "false");
+    }
+    const customAvatarUrl = this.getEditorCustomAvatarUrl();
+    Array.from(this.container.querySelectorAll("[data-action='select-avatar']")).forEach((node) => {
+      node.classList.toggle(
+        "is-selected",
+        !customAvatarUrl && this.editorState.selectedAvatarId === node.dataset.avatarId
+      );
+    });
+
     const submitButton = this.container.querySelector("[data-action='submit-editor']");
     if (submitButton) {
       const disabled = this.isEditorSubmitDisabled();
@@ -1793,7 +1888,7 @@ export const ProfileSelectionScreen = {
   },
 
   isEditorSubmitDisabled() {
-    return !String(this.editorState?.name || "").trim();
+    return !String(this.editorState?.name || "").trim() || this.isEditorAvatarUrlInvalid();
   },
 
   openCreateEditor() {
@@ -1802,11 +1897,10 @@ export const ProfileSelectionScreen = {
       mode: "create",
       profileId: null,
       originalName: "",
-      originalAvatarUrl: null,
       name: "",
+      avatarUrl: "",
       selectedColorHex: "#1E88E5",
       selectedAvatarId: null,
-      baseAvatarId: null,
       baseColorHex: "#1E88E5",
       category: "all",
       focusedAvatarName: null
@@ -1824,11 +1918,10 @@ export const ProfileSelectionScreen = {
       mode: "edit",
       profileId: String(profile.id),
       originalName: String(profile.name || ""),
-      originalAvatarUrl: String(profile.avatarUrl || "").trim() || null,
       name: String(profile.name || ""),
+      avatarUrl: String(profile.avatarUrl || "").trim(),
       selectedColorHex: String(profile.avatarColorHex || getDefaultProfileColor()),
       selectedAvatarId: profile.avatarId || null,
-      baseAvatarId: profile.avatarId || null,
       baseColorHex: String(profile.avatarColorHex || getDefaultProfileColor()),
       category: "all",
       focusedAvatarName: null
@@ -2309,6 +2402,8 @@ export const ProfileSelectionScreen = {
 
     const editorState = { ...this.editorState };
     const trimmedName = String(editorState.name || "").trim();
+    const customAvatarUrl = normalizeProfileAvatarUrl(editorState.avatarUrl);
+    const avatarId = customAvatarUrl ? null : editorState.selectedAvatarId || null;
     const focusProfileId =
       editorState.mode === "edit"
         ? editorState.profileId
@@ -2329,18 +2424,15 @@ export const ProfileSelectionScreen = {
         ...existing,
         name: trimmedName,
         avatarColorHex: editorState.selectedColorHex || getDefaultProfileColor(),
-        avatarId: editorState.selectedAvatarId || null,
-        avatarUrl:
-          editorState.selectedAvatarId !== editorState.baseAvatarId
-            ? null
-            : String(existing.avatarUrl || "").trim() || null
+        avatarId,
+        avatarUrl: customAvatarUrl
       });
     } else {
       success = await ProfileManager.createProfile({
         name: trimmedName,
         avatarColorHex: editorState.selectedColorHex || getDefaultProfileColor(),
-        avatarId: editorState.selectedAvatarId || null,
-        avatarUrl: null
+        avatarId,
+        avatarUrl: customAvatarUrl
       });
     }
 
@@ -2422,7 +2514,9 @@ export const ProfileSelectionScreen = {
       if (!avatar) {
         return;
       }
-      if (this.editorState.selectedAvatarId === avatar.id) {
+      const hadCustomAvatar = Boolean(String(this.editorState.avatarUrl || "").trim());
+      this.editorState.avatarUrl = "";
+      if (!hadCustomAvatar && this.editorState.selectedAvatarId === avatar.id) {
         this.editorState.selectedAvatarId = null;
         this.editorState.selectedColorHex =
           this.editorState.mode === "edit"

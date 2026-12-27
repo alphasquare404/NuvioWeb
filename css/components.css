@@ -1576,6 +1576,42 @@ button:focus-visible {
   text-align: center;
 }
 
+.profile-editor-avatar-url {
+  display: flex;
+  flex-direction: column;
+  gap: min(0.5vw, 10px);
+}
+
+.profile-editor-avatar-url-title {
+  font-size: min(1.04vw, 20px);
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--text-color);
+}
+
+.profile-editor-avatar-url-description,
+.profile-editor-avatar-url-error {
+  margin: 0;
+  font-size: min(0.83vw, 16px);
+  line-height: 1.4;
+}
+
+.profile-editor-avatar-url-description {
+  color: var(--text-tertiary);
+}
+
+.profile-editor-avatar-url-error {
+  color: var(--error-color);
+}
+
+.profile-editor-avatar-url-field {
+  width: 100%;
+}
+
+.profile-editor-avatar-url-input {
+  min-width: 0;
+}
+
 /* Category tabs: 8dp gaps. */
 .profile-editor-category-row {
   display: flex;

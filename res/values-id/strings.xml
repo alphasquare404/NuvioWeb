@@ -1208,6 +1208,10 @@
     <string name="profile_plugins">plugin</string>
     <string name="profile_choose_avatar">Pilih Avatar</string>
     <string name="profile_custom_avatar_web_panel_note">URL avatar kustom dapat dikonfigurasi dari panel web Nuvio.</string>
+    <string name="profile_custom_avatar_url">URL avatar kustom</string>
+    <string name="profile_custom_avatar_url_description">Tempel tautan gambar, atau biarkan kosong untuk memakai katalog avatar bawaan. URL GIF animasi didukung.</string>
+    <string name="profile_custom_avatar_url_placeholder">https://example.com/avatar.gif</string>
+    <string name="profile_avatar_url_invalid">Masukkan URL gambar http:// atau https:// yang valid.</string>
     <string name="profile_avatar_none_selected">Tidak ada avatar dipilih</string>
     <string name="profile_avatar_focus_hint">Fokuskan avatar untuk melihat namanya</string>
     <string name="profile_avatar_category_all">Semua</string>
