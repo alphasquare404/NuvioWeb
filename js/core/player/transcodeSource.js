@@ -12,6 +12,7 @@
 
 import { PLAYBACK_METHODS } from "./playbackMethod.js";
 import { isPrivateMediaUrl } from "../streams/privateMediaSource.js";
+import { mediaServerPlaybackUrl, registeredMediaServer } from "../media/mediaConnections.js";
 
 export const TRANSCODE_ACCESS_MODES = Object.freeze({
   OPEN: "open",
@@ -40,8 +41,15 @@ export function isTranscodeEndpointConfigured(endpoint) {
 }
 
 /** Only a source the bridge itself can fetch is worth wrapping. */
-function isFetchableByServer(url) {
-  return /^https?:\/\//i.test(String(url || "").trim()) && !isPrivateMediaUrl(url);
+function isFetchableByServer(url, mediaServer, token) {
+  if (!/^https?:\/\//i.test(String(url || "").trim())) return false;
+  if (!isPrivateMediaUrl(url)) return true;
+  if (!mediaServer || !String(token || "").trim()) return false;
+  const server = registeredMediaServer(mediaServer);
+  return (
+    server?.useServerTranscoding === false &&
+    url === mediaServerPlaybackUrl(server, mediaServer.itemId, mediaServer.mediaSourceId)
+  );
 }
 
 /**
@@ -131,11 +139,14 @@ export function transcodePlanQuery(plan) {
  * single file whenever the bridge says it can do it, because the file has to be
  * finished first and a film is minutes, not seconds.
  */
-export function buildTranscodePlaylistUrl(url, { endpoint = "", token = "", plan = null } = {}) {
+export function buildTranscodePlaylistUrl(
+  url,
+  { endpoint = "", token = "", plan = null, mediaServer } = {}
+) {
   const base = String(endpoint || "").trim();
   // An endpoint that already carries a query cannot have a path appended without
   // guessing where it belongs; that deployment keeps the file delivery.
-  if (!base || base.includes("?") || !isFetchableByServer(url)) return "";
+  if (!base || base.includes("?") || !isFetchableByServer(url, mediaServer, token)) return "";
   const parts = [`u=${encodeURIComponent(String(url || ""))}`];
   const secret = String(token || "").trim();
   if (secret) parts.push(`token=${encodeURIComponent(secret)}`);
@@ -157,10 +168,10 @@ export function buildTranscodePlaylistUrl(url, { endpoint = "", token = "", plan
  */
 export function buildTranscodeUrl(
   url,
-  { endpoint = "", token = "", stream = false, plan = null } = {}
+  { endpoint = "", token = "", stream = false, plan = null, mediaServer } = {}
 ) {
   const base = String(endpoint || "").trim();
-  if (!base || !isFetchableByServer(url)) return "";
+  if (!base || !isFetchableByServer(url, mediaServer, token)) return "";
   const separator = base.includes("?") ? "&" : "?";
   const parts = [`u=${encodeURIComponent(String(url || ""))}`];
   const secret = String(token || "").trim();

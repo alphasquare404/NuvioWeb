@@ -50,6 +50,7 @@ export function decodeMediaServer(row, localServers = []) {
     ...server,
     id: local?.id || server.id,
     importWatchState: server.importWatchState ?? local?.importWatchState,
+    useServerTranscoding: (row.use_server_transcoding ?? local?.useServerTranscoding) !== false,
     libraryIds: server.libraries.length
       ? server.libraries.filter(({ selected }) => selected).map(({ id }) => id)
       : local?.libraryIds
@@ -76,6 +77,7 @@ export function encodeMediaServer(server) {
     })),
     enabled: server.enabled !== false,
     use_catalog_metadata: server.useCatalogMetadata === true,
+    use_server_transcoding: server.useServerTranscoding !== false,
     ...(typeof server.importWatchState === "boolean"
       ? { import_watch_state: server.importWatchState }
       : {})

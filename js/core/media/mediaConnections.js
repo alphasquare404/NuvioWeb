@@ -7,9 +7,12 @@ export const MediaConnectionsStore = createProfileScopedStore({
   seedFromPrimary: false,
   normalize: (value) => ({
     servers: Array.isArray(value.servers)
-      ? value.servers.filter(
-          (server) => server?.id && server?.url && server?.userId && server?.token
-        )
+      ? value.servers
+          .filter((server) => server?.id && server?.url && server?.userId && server?.token)
+          .map((server) => ({
+            ...server,
+            useServerTranscoding: server.useServerTranscoding !== false
+          }))
       : [],
     seerr: value.seerr?.url && value.seerr?.userId ? value.seerr : null
   })
@@ -68,6 +71,7 @@ async function request(
 }
 
 const client = 'Client="NuvioWeb", Device="Web", DeviceId="nuvioweb", Version="0.2.2"';
+const mediaServerAuthorization = (kind) => `${kind === "emby" ? "Emby" : "MediaBrowser"} ${client}`;
 const segment = encodeURIComponent;
 const STREAM_FIELDS = "ProviderIds,Container,Path,MediaSources,MediaStreams";
 
@@ -87,7 +91,7 @@ export async function connectMediaServer({ kind, name, url, username, password }
   const api = mediaServerApiUrl(kind, address);
   const data = await request(api, "/Users/AuthenticateByName", {
     body: { Username: username.trim(), Pw: password },
-    authorization: `${kind === "emby" ? "Emby" : "MediaBrowser"} ${client}`
+    authorization: mediaServerAuthorization(kind)
   });
   if (!data?.User?.Id || !data.AccessToken)
     throw new Error("The server did not return a user session.");
@@ -98,6 +102,7 @@ export async function connectMediaServer({ kind, name, url, username, password }
     url: api,
     userId: data.User.Id,
     token: data.AccessToken,
+    useServerTranscoding: true,
     remoteServerId: data.ServerId || data.User.ServerId || "",
     userName: data.User.Name || username.trim()
   };
@@ -191,6 +196,120 @@ export function mediaServerPlaybackUrl(server, itemId, mediaSourceId = "") {
   return `${server.url}/Videos/${segment(itemId)}/stream?${query}`;
 }
 
+const browserDeviceProfile = {
+  Name: "NuvioWeb",
+  MaxStreamingBitrate: 120000000,
+  DirectPlayProfiles: [
+    { Container: "mp4,mov", Type: "Video", VideoCodec: "h264", AudioCodec: "aac,mp3" }
+  ],
+  TranscodingProfiles: [
+    {
+      Container: "ts",
+      Type: "Video",
+      Protocol: "hls",
+      Context: "Streaming",
+      VideoCodec: "h264",
+      AudioCodec: "aac",
+      MaxAudioChannels: "2"
+    }
+  ]
+};
+
+export function registeredMediaServer({ connectionId, itemId } = {}) {
+  if (!connectionId || !itemId) return null;
+  return (
+    MediaConnectionsStore.get().servers.find(
+      (server) =>
+        server.id === connectionId &&
+        server.enabled !== false &&
+        (server.kind === "jellyfin" || server.kind === "emby")
+    ) || null
+  );
+}
+
+function serverDeliveryUrl(server, value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const base = new URL(`${server.url}/`);
+  let url;
+  try {
+    url = new URL(value, base);
+  } catch {
+    return null;
+  }
+  if (url.origin !== base.origin || url.username || url.password) return null;
+  if (value.startsWith("/") && !value.startsWith("//") && !url.pathname.startsWith(base.pathname)) {
+    const route = server.kind === "emby" ? url.pathname.replace(/^\/emby\//i, "/") : url.pathname;
+    url.pathname = base.pathname + route.slice(1);
+  }
+  if (!url.searchParams.has("api_key")) url.searchParams.set("api_key", server.token);
+  return url;
+}
+
+export async function resolveMediaServerPlayback(server, { itemId, mediaSourceId }, signal) {
+  const direct = {
+    url: mediaServerPlaybackUrl(server, itemId, mediaSourceId),
+    playMethod: "DirectPlay",
+    mediaSourceId,
+    processLocally: server.useServerTranscoding === false
+  };
+  if (direct.processLocally) return direct;
+  let result;
+  try {
+    result = await request(server.url, `/Items/${segment(itemId)}/PlaybackInfo`, {
+      token: server.token,
+      authorization: mediaServerAuthorization(server.kind),
+      signal,
+      body: {
+        UserId: server.userId,
+        ...(mediaSourceId ? { MediaSourceId: mediaSourceId } : {}),
+        IsPlayback: true,
+        EnableDirectPlay: true,
+        EnableDirectStream: true,
+        EnableTranscoding: true,
+        AllowVideoStreamCopy: true,
+        AllowAudioStreamCopy: true,
+        DeviceProfile: browserDeviceProfile
+      }
+    });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (!(error instanceof SyntaxError)) return direct;
+  }
+  const sources = Array.isArray(result?.MediaSources) ? result.MediaSources : [];
+  const source = mediaSourceId ? sources.find((entry) => entry?.Id === mediaSourceId) : sources[0];
+  const session = {
+    mediaSourceId: source?.Id || mediaSourceId,
+    playSessionId: result?.PlaySessionId
+  };
+  if (!result?.ErrorCode && source?.SupportsDirectPlay === true) {
+    return {
+      ...direct,
+      ...session,
+      url: mediaServerPlaybackUrl(server, itemId, session.mediaSourceId)
+    };
+  }
+  if (!result?.ErrorCode && source) {
+    const directStream =
+      source.SupportsDirectStream === true && serverDeliveryUrl(server, source.DirectStreamUrl);
+    const url = directStream || serverDeliveryUrl(server, source.TranscodingUrl);
+    if (url) {
+      const urlSessionId = [...url.searchParams].find(
+        ([key]) => key.toLowerCase() === "playsessionid"
+      )?.[1];
+      const playSessionId = session.playSessionId || urlSessionId;
+      if (playSessionId && !urlSessionId) url.searchParams.set("PlaySessionId", playSessionId);
+      return {
+        ...session,
+        playSessionId,
+        url: url.href,
+        playMethod: source.SupportsDirectStream === true ? "DirectStream" : "Transcode",
+        hls: !directStream || /\.m3u8$/i.test(url.pathname)
+      };
+    }
+  }
+  throw new Error("The media server did not provide a playable URL for this version.");
+}
+
 export function mediaItemFilename(item) {
   const title = String(
     item.SeriesName ? `${item.SeriesName} - ${item.Name}` : item.Name || item.Id
@@ -200,7 +319,7 @@ export function mediaItemFilename(item) {
 }
 
 // One media server item can hold several versions. Keep the server's own words
-// per version so the card can show them, while playback stays a direct stream.
+// per version so the card can show them without resolving playback yet.
 export function mediaServerStreamEntries(item = {}) {
   const fallback = mediaItemFilename(item);
   const sources = (Array.isArray(item.MediaSources) ? item.MediaSources : []).filter(
@@ -312,7 +431,15 @@ export function reportMediaServerProgress(connectionId, itemId, seconds, paused)
 // periodic progress call, with a session id the server can group them by.
 export function reportMediaServerSession(
   server,
-  { itemId, seconds = 0, paused = false, playSessionId = "", event = "progress" } = {}
+  {
+    itemId,
+    mediaSourceId,
+    seconds = 0,
+    paused = false,
+    playSessionId = "",
+    playMethod = "DirectPlay",
+    event = "progress"
+  } = {}
 ) {
   if (!server || !itemId) return Promise.resolve();
   const route =
@@ -323,12 +450,14 @@ export function reportMediaServerSession(
         : "/Sessions/Playing/Progress";
   return request(server.url, route, {
     token: server.token,
+    authorization: mediaServerAuthorization(server.kind),
     body: {
       ItemId: itemId,
       PositionTicks: Math.max(0, Math.round(Number(seconds || 0) * 10000000)),
       IsPaused: Boolean(paused),
-      PlayMethod: "DirectPlay",
+      PlayMethod: playMethod,
       CanSeek: true,
+      ...(mediaSourceId ? { MediaSourceId: mediaSourceId } : {}),
       ...(playSessionId ? { PlaySessionId: playSessionId } : {}),
       ...(event === "pause"
         ? { EventName: "Pause" }

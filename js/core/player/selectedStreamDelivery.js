@@ -31,6 +31,57 @@ export function isTranscodeEnabled() {
   );
 }
 
+export async function prepareMediaServerProcessing(
+  sourceUrl,
+  mediaServer,
+  {
+    mode = TRANSCODE_MODE,
+    endpoint = TRANSCODE_ENDPOINT,
+    access = transcodeAccess,
+    token = TranscodeSettingsStore.get().token,
+    scope = globalThis
+  } = {}
+) {
+  if (mode === "client") {
+    if (PlayerSettingsStore.get().mediabunnyEnabled === false || !clientRemuxAvailable(scope)) {
+      throw unavailable("NuvioWeb browser processing is disabled or unsupported on this device.");
+    }
+    const method = typeof scope.VideoEncoder === "function" ? "transcode" : "remux";
+    return {
+      url: sourceUrl,
+      plan: { sourceUrl, route: "client", method, delivery: "mse", audioIndex: 0 }
+    };
+  }
+  if (mode !== "server" || !endpoint) {
+    throw unavailable(
+      "Enable NuvioWeb browser or server processing to play this media server stream."
+    );
+  }
+  const service = await access.resolve();
+  if (!service?.reachable) throw unavailable("The NuvioWeb transcode relay is unreachable.");
+  if (service.mode !== "token" || !isTranscodeAccessGranted({ mode: service.mode, token })) {
+    throw unavailable(
+      "Media server playback through the NuvioWeb relay requires token access. Check the relay and Transcode token settings."
+    );
+  }
+  const fullVideo = service.hls && service.fullVideo;
+  const options = {
+    endpoint,
+    token,
+    mediaServer,
+    plan: {
+      video: fullVideo ? "h264" : "copy",
+      audio: "aac",
+      height: fullVideo ? 1080 : 0,
+      channels: 2
+    }
+  };
+  const playlist = service.hls && buildTranscodePlaylistUrl(sourceUrl, options);
+  const url = playlist || buildTranscodeUrl(sourceUrl, options);
+  if (!url) throw unavailable("The NuvioWeb relay could not process this media server source.");
+  return { url, plan: null, hls: Boolean(playlist), waitForPlaylist: Boolean(playlist) };
+}
+
 // Audio and full video conversion follow the same deployment mode.
 export async function prepareMeasuredTranscode({
   sourceUrl,
