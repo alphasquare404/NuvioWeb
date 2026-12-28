@@ -8,13 +8,14 @@ globalThis.localStorage = {
   removeItem: () => {}
 };
 
-const { libraryRepository, LibrarySourceMode } = await import(
-  "../../../data/repository/libraryRepository.js"
-);
-const { watchedItemsRepository } = await import("../../../data/repository/watchedItemsRepository.js");
-const { LibraryController, LIBRARY_PRESENTATION_MODE, LIBRARY_VIEW_MODE } = await import(
-  "./libraryController.js"
-);
+const { libraryRepository, LibrarySourceMode } =
+  await import("../../../data/repository/libraryRepository.js");
+const { watchedItemsRepository } =
+  await import("../../../data/repository/watchedItemsRepository.js");
+const { watchProgressRepository } =
+  await import("../../../data/repository/watchProgressRepository.js");
+const { LibraryController, LIBRARY_PRESENTATION_MODE, LIBRARY_VIEW_MODE } =
+  await import("./libraryController.js");
 
 async function withLibraryFixture(fixture, run) {
   const originals = {
@@ -22,13 +23,15 @@ async function withLibraryFixture(fixture, run) {
     getListTabs: libraryRepository.getListTabs,
     getItems: libraryRepository.getItems,
     hydrateItems: libraryRepository.hydrateItems,
-    getWatchedItems: watchedItemsRepository.getAll
+    getWatchedItems: watchedItemsRepository.getAll,
+    getWatchProgress: watchProgressRepository.getAll
   };
   libraryRepository.getSourceMode = async () => fixture.sourceMode;
   libraryRepository.getListTabs = async () => fixture.listTabs || [];
   libraryRepository.getItems = async () => fixture.items || [];
   libraryRepository.hydrateItems = fixture.hydrateItems || (async (items) => items);
-  watchedItemsRepository.getAll = async () => [];
+  watchedItemsRepository.getAll = async () => fixture.watchedItems || [];
+  watchProgressRepository.getAll = async () => fixture.watchProgress || [];
   try {
     await run();
   } finally {
@@ -37,6 +40,7 @@ async function withLibraryFixture(fixture, run) {
     libraryRepository.getItems = originals.getItems;
     libraryRepository.hydrateItems = originals.hydrateItems;
     watchedItemsRepository.getAll = originals.getWatchedItems;
+    watchProgressRepository.getAll = originals.getWatchProgress;
   }
 }
 
@@ -51,6 +55,7 @@ test("LibraryController captures and hydrates serializable route-level selection
       selectedTypeKey: "series",
       selectedGenre: "drama",
       selectedYear: "2024",
+      selectedWatchedFilter: "all",
       selectedSortKey: "title_asc",
       selectedCloudProviderId: "provider-a",
       selectedCloudType: "video",
@@ -65,6 +70,7 @@ test("LibraryController captures and hydrates serializable route-level selection
       selectedTypeKey: "series",
       selectedGenre: "drama",
       selectedYear: "2024",
+      selectedWatchedFilter: "all",
       selectedSortKey: "title_asc",
       selectedCloudProviderId: "provider-a",
       selectedCloudType: "video",
@@ -79,12 +85,15 @@ test("LibraryController safely normalizes malformed route state", () => {
   const controller = new LibraryController();
   try {
     assert.equal(controller.hydrateFromRouteState(null), false);
-    assert.equal(controller.hydrateFromRouteState({
-      viewMode: "unexpected",
-      presentationMode: "unexpected",
-      selectedTypeKey: "",
-      selectedSortKey: ""
-    }), true);
+    assert.equal(
+      controller.hydrateFromRouteState({
+        viewMode: "unexpected",
+        presentationMode: "unexpected",
+        selectedTypeKey: "",
+        selectedSortKey: ""
+      }),
+      true
+    );
     const state = controller.captureRouteState();
     assert.equal(state.viewMode, LIBRARY_VIEW_MODE.SAVED);
     assert.equal(state.presentationMode, LIBRARY_PRESENTATION_MODE.FLAT);
@@ -93,6 +102,127 @@ test("LibraryController safely normalizes malformed route state", () => {
   } finally {
     controller.dispose();
   }
+});
+
+test("LibraryController keeps the watched filter through route state", () => {
+  const controller = new LibraryController();
+  try {
+    controller.hydrateFromRouteState({ selectedWatchedFilter: "unwatched" });
+    assert.equal(controller.captureRouteState().selectedWatchedFilter, "unwatched");
+    controller.hydrateFromRouteState({ selectedWatchedFilter: "not-a-filter" });
+    assert.equal(controller.captureRouteState().selectedWatchedFilter, "all");
+  } finally {
+    controller.dispose();
+  }
+});
+
+test("LibraryController filters Nuvio local titles by status and watched state", async () => {
+  await withLibraryFixture(
+    {
+      sourceMode: LibrarySourceMode.LOCAL,
+      items: [
+        {
+          id: "movie-watched",
+          itemId: "movie-watched",
+          type: "movie",
+          title: "Watched Movie",
+          releaseInfo: "2024",
+          genres: ["Drama"],
+          listedAt: 30
+        },
+        {
+          id: "series-progress",
+          itemId: "series-progress",
+          type: "series",
+          title: "In Progress",
+          releaseInfo: "2024",
+          genres: ["Drama"],
+          listedAt: 20
+        },
+        {
+          id: "movie-plan",
+          itemId: "movie-plan",
+          type: "movie",
+          title: "Untouched",
+          releaseInfo: "2024",
+          genres: ["Drama"],
+          listedAt: 10
+        }
+      ],
+      watchedItems: [
+        { contentId: "movie-watched", contentType: "movie", title: "Watched Movie", watchedAt: 5 }
+      ],
+      watchProgress: [
+        {
+          contentId: "series-progress",
+          contentType: "series",
+          positionMs: 20000,
+          durationMs: 100000,
+          updatedAt: 10,
+          season: 1,
+          episode: 1
+        }
+      ]
+    },
+    async () => {
+      const controller = new LibraryController();
+      try {
+        await controller.init();
+        assert.deepEqual(
+          controller.state.listTabs.map((tab) => tab.key),
+          [
+            "local:all",
+            "local:status:watching",
+            "local:status:plantowatch",
+            "local:status:hold",
+            "local:status:completed",
+            "local:status:dropped"
+          ]
+        );
+        assert.equal(controller.state.selectedListKey, "local:all");
+        assert.equal(controller.state.selectedWatchedFilter, "all");
+        assert.deepEqual(
+          Object.fromEntries(controller.state.allItems.map((item) => [item.id, item.status])),
+          {
+            "movie-watched": "completed",
+            "series-progress": "watching",
+            "movie-plan": "plantowatch"
+          }
+        );
+
+        controller.selectWatchedFilter("watched");
+        assert.deepEqual(
+          controller.state.visibleItems.map((item) => item.id),
+          ["movie-watched"]
+        );
+
+        controller.selectWatchedFilter("all");
+        controller.selectList("local:status:watching");
+        assert.deepEqual(
+          controller.state.visibleItems.map((item) => item.id),
+          ["series-progress"]
+        );
+
+        controller.selectList("local:status:completed");
+        assert.deepEqual(
+          controller.state.visibleItems.map((item) => item.id),
+          ["movie-watched"]
+        );
+        assert.equal(controller.hasActiveFilters(), true);
+
+        assert.equal(controller.clearFilters(), true);
+        assert.equal(controller.state.selectedListKey, "local:all");
+        assert.equal(controller.state.selectedWatchedFilter, "all");
+        assert.deepEqual(controller.state.visibleItems.map((item) => item.id).sort(), [
+          "movie-plan",
+          "movie-watched",
+          "series-progress"
+        ]);
+      } finally {
+        controller.dispose();
+      }
+    }
+  );
 });
 
 test("LibraryController applies a restored logical state only after its first loaded options exist", async () => {
@@ -136,6 +266,7 @@ test("LibraryController applies a restored logical state only after its first lo
           selectedTypeKey: "movie",
           selectedGenre: "Drama",
           selectedYear: "2024",
+          selectedWatchedFilter: "all",
           selectedSortKey: "title_asc",
           selectedCloudProviderId: null,
           selectedCloudType: null,

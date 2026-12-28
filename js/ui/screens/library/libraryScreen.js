@@ -40,6 +40,7 @@ import {
 } from "../../components/posterOptionsMenu.js";
 import { isTitleItemWatched, renderTitleWatchedBadge } from "../../components/watchedTitleBadge.js";
 import { mediaServerCollectionRoute } from "../../components/mediaServerCollectionRoute.js";
+import { openLibraryFilterMenu } from "../../components/libraryFilterMenu.js";
 import {
   activateLegacySidebarAction,
   bindRootSidebarEvents,
@@ -216,6 +217,19 @@ function filterStructureSignature(state = {}) {
     state.selectedCloudProviderId || "cloud-provider-all",
     state.selectedCloudLibraryId || "cloud-library-none"
   ].join("|");
+}
+
+function hasActiveSavedFilters(state = {}) {
+  return (
+    Boolean(state.selectedTypeKey && state.selectedTypeKey !== "__all__") ||
+    Boolean(state.selectedGenre) ||
+    Boolean(state.selectedYear) ||
+    Boolean(state.selectedWatchedFilter && state.selectedWatchedFilter !== "all") ||
+    (state.sourceMode === "local" &&
+      state.selectedListKey &&
+      state.selectedListKey !== "local:all") ||
+    (state.sourceMode === "simkl" && Boolean(state.selectedListKey))
+  );
 }
 
 function libraryCardTypeLabel(value) {
@@ -432,6 +446,9 @@ export const LibraryScreen = {
       return;
     }
     const nextState = state || this.controller?.getState?.() || null;
+    if (this.libraryFilterMenuHandle && nextState?.viewMode !== LIBRARY_VIEW_MODE.SAVED) {
+      this.closeSavedFilterMenu({ restoreFocus: false });
+    }
     const canRefreshLibraryContent =
       nextState &&
       !nextState.isLoading &&
@@ -504,7 +521,8 @@ export const LibraryScreen = {
     this.lastActionsRowAction = "openManageLists";
     this.pendingActionRestore = null;
     this.pendingCloudSearchFocus = false;
-    this.librarySecondaryFiltersExpanded = false;
+    this.libraryFilterMenuOpen = false;
+    this.libraryFilterMenuHandle = null;
     this.librarySearchOpen = false;
     this.librarySearchQuery = "";
     this.pendingPickerRestore = null;
@@ -823,7 +841,7 @@ export const LibraryScreen = {
   },
 
   isModalFocusLocked() {
-    return Boolean(this.posterOptionsController?.dialog);
+    return Boolean(this.posterOptionsController?.dialog || this.libraryFilterMenuHandle);
   },
 
   renderLoading() {
@@ -1076,7 +1094,6 @@ export const LibraryScreen = {
     const primaryPickerMarkup = [listPickerMarkup, typePickerMarkup, sortPickerMarkup]
       .filter(Boolean)
       .join("");
-    const listAndSortMarkup = [listPickerMarkup, sortPickerMarkup].filter(Boolean).join("");
 
     const secondaryPickerMarkup = [
       state.availableGenres.length
@@ -1102,17 +1119,11 @@ export const LibraryScreen = {
       .join("");
 
     if (Platform.isBrowser()) {
-      const hasActiveFilters =
-        state.selectedTypeKey !== "__all__" ||
-        Boolean(state.selectedGenre) ||
-        Boolean(state.selectedYear);
-      // Four stacked pickers took a third of a phone screen before a single
-      // item appeared, and all four read "All" -- a third of the screen spent
-      // saying nothing is filtered. Type stays out, because it is the one most
-      // often changed; the rest fold behind a button. When they are folded and
-      // something is filtered, the button says so, so a narrowed library still
-      // explains itself.
-      const expanded = Boolean(this.librarySecondaryFiltersExpanded);
+      const hasActiveFilters = hasActiveSavedFilters(state);
+      // Type stays visible because it is the one filter chosen most often. The
+      // other five are one panel behind the button: opening it must not push
+      // the grid down or re-render five pickers in a second row.
+      const expanded = Boolean(this.libraryFilterMenuOpen);
       return `
         <section class="library-picker-groups library-saved-picker-groups" id="libraryPickerGroupsMount">
           ${this.renderPresentationToggle(state)}
@@ -1125,27 +1136,12 @@ export const LibraryScreen = {
                     type="button"
                     data-action="toggleLibraryFilters"
                     aria-expanded="${expanded}"
+                    aria-haspopup="dialog"
                     aria-label="${escapeHtml(t("library_filter_toggle", {}, "Filters"))}">
               ${iconSvg(LIBRARY_FILTER_ICON, "library-filter-toggle-icon")}
             </button>
             ${this.renderCalendarButton()}
           </div>
-          ${
-            expanded
-              ? `<div class="library-picker-row library-secondary-filter-row">
-                   ${secondaryPickerMarkup}
-                   ${listAndSortMarkup}
-                   ${
-                     hasActiveFilters
-                       ? `<button class="library-clear-filters focusable"
-                                  data-action="clearLibraryFilters">
-                            ${escapeHtml(t("library_clear_filters", {}, "Clear filters"))}
-                          </button>`
-                       : ""
-                   }
-                 </div>`
-              : ""
-          }
         </section>
       `;
     }
@@ -1158,6 +1154,148 @@ export const LibraryScreen = {
         ${secondaryPickerMarkup ? `<div class="library-picker-row">${secondaryPickerMarkup}</div>` : ""}
       </section>
     `;
+  },
+
+  getSavedFilterMenuState() {
+    const state = this.controller?.getState?.();
+    if (!state) {
+      return { sections: [], canClear: false };
+    }
+    const listOptions = this.controller.getPickerOptions("list");
+    const listSelected =
+      state.selectedListKey ||
+      listOptions.find((option) => option.value === "__all__")?.value ||
+      listOptions[0]?.value;
+    const sections = [];
+    if (listOptions.length) {
+      sections.push({
+        key: "list",
+        label: t("library_filter_list", {}, "List"),
+        selected: listSelected,
+        options: listOptions
+      });
+    }
+    sections.push({
+      key: "sort",
+      label: t("library_filter_sort", {}, "Sort"),
+      selected: state.selectedSortKey,
+      options: this.controller.getPickerOptions("sort")
+    });
+    if (state.availableGenres?.length) {
+      sections.push({
+        key: "genre",
+        label: t("library_filter_genre", {}, "Genre"),
+        selected: state.selectedGenre || "__all__",
+        options: this.controller.getPickerOptions("genre")
+      });
+    }
+    if (state.availableYears?.length) {
+      sections.push({
+        key: "year",
+        label: t("library_filter_year", {}, "Year"),
+        selected: state.selectedYear || "__all__",
+        options: this.controller.getPickerOptions("year")
+      });
+    }
+    sections.push({
+      key: "watched",
+      label: t("library_filter_watched", {}, "Watched"),
+      selected: state.selectedWatchedFilter || "all",
+      options: this.controller.getPickerOptions("watched")
+    });
+    return { sections, canClear: hasActiveSavedFilters(state) };
+  },
+
+  selectSavedFilterValue(sectionKey, value) {
+    if (sectionKey === "list") {
+      const sourceMode = this.controller.getState()?.sourceMode;
+      this.controller.selectList(sourceMode === "simkl" && value === "__all__" ? null : value);
+      return;
+    }
+    if (sectionKey === "sort") {
+      this.controller.selectSort(value);
+      return;
+    }
+    if (sectionKey === "genre") {
+      this.controller.selectGenre(value === "__all__" ? null : value);
+      return;
+    }
+    if (sectionKey === "year") {
+      this.controller.selectYear(value === "__all__" ? null : value);
+      return;
+    }
+    if (sectionKey === "watched") {
+      this.controller.selectWatchedFilter(value);
+    }
+  },
+
+  openSavedFilterMenu(anchor = null) {
+    if (
+      !Platform.isBrowser() ||
+      !this.controller ||
+      this.isCalendarView() ||
+      this.isDownloadedView() ||
+      this.isDownloadManagerView()
+    ) {
+      return;
+    }
+    const state = this.controller.getState?.();
+    if (!state || state.viewMode !== LIBRARY_VIEW_MODE.SAVED || this.libraryFilterMenuHandle) {
+      return;
+    }
+    if (state.expandedPicker) {
+      this.controller.closePicker?.();
+    }
+    const trigger = anchor || this.container?.querySelector('[data-action="toggleLibraryFilters"]');
+    this.libraryFilterMenuOpen = true;
+    trigger?.classList?.add("is-expanded");
+    trigger?.setAttribute?.("aria-expanded", "true");
+    const handle = openLibraryFilterMenu({
+      getAnchor: () => this.container?.querySelector('[data-action="toggleLibraryFilters"]'),
+      getState: () => this.getSavedFilterMenuState(),
+      onSelect: (sectionKey, value) => this.selectSavedFilterValue(sectionKey, value),
+      onClear: () => this.controller.clearFilters(),
+      onDismiss: () => this.handleSavedFilterMenuDismissed(),
+      title: t("library_filter_toggle", {}, "Filters"),
+      clearLabel: t("library_clear_filters", {}, "Clear filters")
+    });
+    if (!handle) {
+      this.libraryFilterMenuOpen = false;
+      trigger?.classList?.remove("is-expanded");
+      trigger?.setAttribute?.("aria-expanded", "false");
+      return;
+    }
+    this.libraryFilterMenuHandle = handle;
+  },
+
+  handleSavedFilterMenuDismissed() {
+    this.libraryFilterMenuHandle = null;
+    this.libraryFilterMenuOpen = false;
+    const trigger = this.container?.querySelector('[data-action="toggleLibraryFilters"]');
+    if (!trigger) {
+      return;
+    }
+    trigger.classList.remove("is-expanded");
+    trigger.setAttribute("aria-expanded", "false");
+    this.setFocusedNode?.(trigger, { ensureVisible: false });
+  },
+
+  closeSavedFilterMenu({ restoreFocus = true } = {}) {
+    const handle = this.libraryFilterMenuHandle;
+    this.libraryFilterMenuHandle = null;
+    this.libraryFilterMenuOpen = false;
+    if (handle?.destroy) {
+      handle.destroy({ restoreFocus: false });
+    }
+    const trigger = this.container?.querySelector('[data-action="toggleLibraryFilters"]');
+    if (!trigger) {
+      return;
+    }
+    trigger.classList.remove("is-expanded");
+    trigger.setAttribute("aria-expanded", "false");
+    if (restoreFocus) {
+      this.setFocusedNode?.(trigger, { ensureVisible: false });
+    }
   },
 
   renderCalendarViewSwitcher() {
@@ -3299,8 +3437,11 @@ export const LibraryScreen = {
       return;
     }
     if (action === "toggleLibraryFilters") {
-      this.librarySecondaryFiltersExpanded = !this.librarySecondaryFiltersExpanded;
-      this.render();
+      if (this.libraryFilterMenuHandle) {
+        this.closeSavedFilterMenu({ restoreFocus: true });
+      } else {
+        this.openSavedFilterMenu(node);
+      }
       return;
     }
     if (action === "clearLibraryFilters") {
@@ -3635,6 +3776,7 @@ export const LibraryScreen = {
   },
 
   cleanup() {
+    this.closeSavedFilterMenu({ restoreFocus: false });
     this.closeCalendarView();
     this.unsubscribeMediaServerChanges?.();
     this.unsubscribeMediaServerChanges = null;

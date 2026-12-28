@@ -14663,6 +14663,174 @@ html:not([data-nav-placement="top"])
   min-width: 0;
 }
 
+/* Saved's folded filters open as one context panel instead of revealing a
+   row of five more pickers. It grows from the filter button and borrows the
+   neutral, compact surface of the app's other context menus. */
+.desktop-browser .library-filter-scrim {
+  position: fixed;
+  z-index: 1299;
+  inset: 0;
+  background: transparent;
+}
+
+.desktop-browser .library-filter-menu {
+  position: fixed;
+  z-index: 1300;
+  display: flex;
+  flex-direction: column;
+  width: min(420px, calc(100vw - 16px));
+  max-height: min(72vh, 720px);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: #1b1b1f;
+  color: #fff;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  transform: scale(0.9);
+  transform-origin: top right;
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease;
+}
+
+.desktop-browser .library-filter-menu.is-open {
+  opacity: 1;
+  transform: none;
+}
+
+.desktop-browser .library-filter-menu-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 10px 2px 14px;
+}
+
+.desktop-browser .library-filter-menu-title {
+  margin: 0;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+}
+
+.desktop-browser .library-filter-menu-scroll {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px 8px 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.desktop-browser .library-filter-section {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 6px;
+}
+
+.desktop-browser .library-filter-section + .library-filter-section {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.desktop-browser .library-filter-section-label {
+  flex: 0 0 auto;
+  padding: 2px 8px 3px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.desktop-browser .library-filter-options {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 2px;
+}
+
+.desktop-browser .library-filter-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 10px;
+  overflow-wrap: anywhere;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.86);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.desktop-browser .library-filter-option:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+}
+
+.desktop-browser .library-filter-option:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  color: #fff;
+  outline: none;
+}
+
+.desktop-browser .library-filter-option[aria-pressed="true"] {
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+}
+
+.desktop-browser .library-filter-option[aria-pressed="true"]::after {
+  flex: 0 0 auto;
+  color: #fff;
+  content: "✓";
+  font-size: 12px;
+  line-height: 1;
+}
+
+.desktop-browser .library-filter-menu-clear {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.desktop-browser .library-filter-menu-clear:hover,
+.desktop-browser .library-filter-menu-clear:focus-visible {
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+  outline: none;
+}
+
+.desktop-browser .library-filter-menu-clear:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 /* Downloaded keeps its filter and gains the download manager beside it. The
    manager used to be a fourth tab that appeared only while something was
    downloading, so the one page that could explain a stalled queue vanished

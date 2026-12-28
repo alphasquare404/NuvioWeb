@@ -16,8 +16,17 @@ import {
 } from "../../../data/repository/libraryRepository.js";
 import { AuthManager } from "../../../core/auth/authManager.js";
 import { watchedItemsRepository } from "../../../data/repository/watchedItemsRepository.js";
+import { watchProgressRepository } from "../../../data/repository/watchProgressRepository.js";
 import { I18n } from "../../../i18n/index.js";
-import { buildWatchedTitleIdSet } from "../../components/watchedTitleBadge.js";
+import { buildWatchedTitleIdSet, isTitleItemWatched } from "../../components/watchedTitleBadge.js";
+import {
+  LOCAL_LIBRARY_ALL_KEY,
+  LIBRARY_STATUSES,
+  fullyWatchedSeriesIdsFrom,
+  initialLibraryStatus,
+  libraryStatusFromWire,
+  localLibraryStatusKey
+} from "../../../core/library/libraryStatusRules.js";
 import {
   cloudLibraryRepository,
   cloudLibrarySettingsSignature,
@@ -40,6 +49,11 @@ const MESSAGE_CLEAR_MS = 2400;
 const SYNC_LOADING_MIN_MS = 700;
 const LEADING_ARTICLE_REGEX = /^(the|an|a)\s+/i;
 export const LIBRARY_VIEW_MODE = { SAVED: "saved", CLOUD: "cloud", SERVERS: "servers" };
+export const LIBRARY_WATCHED_FILTER = {
+  ALL: "all",
+  WATCHED: "watched",
+  UNWATCHED: "unwatched"
+};
 export const LIBRARY_PRESENTATION_MODE = { FLAT: "flat", GROUPED: "grouped" };
 const SIMKL_GROUP_STATUS_ORDER = ["watching", "plantowatch", "completed", "hold", "dropped"];
 
@@ -97,6 +111,7 @@ function makeInitialState() {
     selectedTypeKey: ALL_KEY,
     selectedGenre: null,
     selectedYear: null,
+    selectedWatchedFilter: LIBRARY_WATCHED_FILTER.ALL,
     selectedSortKey: LibrarySortOptionKey.ADDED_DESC,
     expandedPicker: null,
     pickerFocusIndex: 0,
@@ -222,6 +237,68 @@ function t(key, params = {}, fallback = key) {
   return I18n.t(key, params, { fallback });
 }
 
+function localLibraryFilterTabs() {
+  return [
+    {
+      key: LOCAL_LIBRARY_ALL_KEY,
+      title: t("library_type_all", {}, "All"),
+      type: "status",
+      status: null
+    },
+    ...LIBRARY_STATUSES.map((entry) => ({
+      key: localLibraryStatusKey(entry.status),
+      title: t(entry.labelKey, {}, entry.label),
+      type: entry.status === "plantowatch" ? "watchlist" : "status",
+      supportedContentTypes: entry.types,
+      isMembershipDestination: true,
+      status: entry.status
+    }))
+  ];
+}
+
+// Local saved rows can arrive with a status from the cloud library. Rows that
+// were saved before that field existed (or saved on this device) take the
+// status the watch history implies, matching Android's initialStatus rule.
+function withLocalStatusListKeys(allItems, watchedItems, watchProgressItems) {
+  const fullyWatchedSeriesIds = fullyWatchedSeriesIdsFrom(watchedItems);
+  return allItems.map((item) => {
+    const storedStatus = libraryStatusFromWire(item.status);
+    const derivedStatus = initialLibraryStatus(
+      { contentId: item.id, contentType: item.type },
+      watchProgressItems,
+      watchedItems,
+      fullyWatchedSeriesIds
+    );
+    // Manual pause/drop states are never inferred away. Watching/completed on
+    // this device is fresher than a status another client may have stored, but
+    // an untouched title keeps the stored status (it may be an explicit hold or
+    // drop set by another Nuvio client).
+    const status =
+      storedStatus === "hold" || storedStatus === "dropped"
+        ? storedStatus
+        : derivedStatus !== "plantowatch"
+          ? derivedStatus
+          : storedStatus || "plantowatch";
+    const listKeys = new Set(Array.isArray(item.listKeys) ? item.listKeys : []);
+    listKeys.add(LOCAL_LIBRARY_ALL_KEY);
+    listKeys.add(localLibraryStatusKey(status));
+    return {
+      ...item,
+      status,
+      listKeys: [...listKeys]
+    };
+  });
+}
+
+function normalizeWatchedFilter(value) {
+  const normalized = String(value || "")
+    .trim()
+    .toLowerCase();
+  return Object.values(LIBRARY_WATCHED_FILTER).includes(normalized)
+    ? normalized
+    : LIBRARY_WATCHED_FILTER.ALL;
+}
+
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -335,12 +412,11 @@ function itemMatchesYear(item, year) {
 }
 
 function buildFacets(allItems, state) {
-  const listFiltered =
-    state.sourceMode !== LibrarySourceMode.LOCAL && state.selectedListKey
-      ? allItems.filter(
-          (item) => Array.isArray(item.listKeys) && item.listKeys.includes(state.selectedListKey)
-        )
-      : allItems;
+  const listFiltered = state.selectedListKey
+    ? allItems.filter(
+        (item) => Array.isArray(item.listKeys) && item.listKeys.includes(state.selectedListKey)
+      )
+    : allItems;
   const selectedTypeKey = state.selectedTypeKey;
   const typeFiltered = listFiltered.filter((item) => {
     return (
@@ -378,12 +454,11 @@ function sortForState(items, state) {
     );
   });
 
-  const listFiltered =
-    state.sourceMode !== LibrarySourceMode.LOCAL && state.selectedListKey
-      ? typeFiltered.filter(
-          (item) => Array.isArray(item.listKeys) && item.listKeys.includes(state.selectedListKey)
-        )
-      : typeFiltered;
+  const listFiltered = state.selectedListKey
+    ? typeFiltered.filter(
+        (item) => Array.isArray(item.listKeys) && item.listKeys.includes(state.selectedListKey)
+      )
+    : typeFiltered;
 
   const genreFiltered = state.selectedGenre
     ? listFiltered.filter((item) => itemMatchesGenre(item, state.selectedGenre))
@@ -392,6 +467,13 @@ function sortForState(items, state) {
   const yearFiltered = state.selectedYear
     ? genreFiltered.filter((item) => itemMatchesYear(item, state.selectedYear))
     : genreFiltered;
+
+  const watchedFiltered =
+    state.selectedWatchedFilter === LIBRARY_WATCHED_FILTER.WATCHED
+      ? yearFiltered.filter((item) => isTitleItemWatched(item, state.watchedTitleIds))
+      : state.selectedWatchedFilter === LIBRARY_WATCHED_FILTER.UNWATCHED
+        ? yearFiltered.filter((item) => !isTitleItemWatched(item, state.watchedTitleIds))
+        : yearFiltered;
 
   const listMetaValue = (item, field) => {
     if (!state.selectedListKey) {
@@ -427,7 +509,7 @@ function sortForState(items, state) {
     return String(left.id).localeCompare(String(right.id), undefined, { sensitivity: "base" });
   };
 
-  const sorted = [...yearFiltered];
+  const sorted = [...watchedFiltered];
   sorted.sort((left, right) => {
     switch (state.selectedSortKey) {
       case LibrarySortOptionKey.DEFAULT: {
@@ -589,6 +671,7 @@ export class LibraryController {
       selectedTypeKey: state.selectedTypeKey,
       selectedGenre: state.selectedGenre,
       selectedYear: state.selectedYear,
+      selectedWatchedFilter: state.selectedWatchedFilter,
       selectedSortKey: state.selectedSortKey,
       selectedCloudProviderId: state.selectedCloudProviderId,
       selectedCloudType: state.selectedCloudType,
@@ -622,6 +705,7 @@ export class LibraryController {
       selectedTypeKey: stringOrNull(snapshot.selectedTypeKey) || ALL_KEY,
       selectedGenre: stringOrNull(snapshot.selectedGenre),
       selectedYear: stringOrNull(snapshot.selectedYear),
+      selectedWatchedFilter: normalizeWatchedFilter(snapshot.selectedWatchedFilter),
       selectedSortKey: stringOrNull(snapshot.selectedSortKey) || this.state.selectedSortKey,
       selectedCloudProviderId: stringOrNull(snapshot.selectedCloudProviderId),
       selectedCloudType: stringOrNull(snapshot.selectedCloudType),
@@ -814,13 +898,19 @@ export class LibraryController {
     if (this.disposed || reloadToken !== this.reloadToken) {
       return;
     }
-    let [listTabs, allItems, watchedItems] = await Promise.all([
+    const localBrowserLibrary = Platform.isBrowser() && sourceMode === LibrarySourceMode.LOCAL;
+    let [listTabs, allItems, watchedItems, watchProgressItems] = await Promise.all([
       libraryRepository.getListTabs({ sourceMode }),
       libraryRepository.getItems({ hydrate: false, sourceMode }),
-      watchedItemsRepository.getAll().catch(() => [])
+      watchedItemsRepository.getAll().catch(() => []),
+      localBrowserLibrary ? watchProgressRepository.getAll().catch(() => []) : Promise.resolve([])
     ]);
     if (this.disposed || reloadToken !== this.reloadToken) {
       return;
+    }
+    if (localBrowserLibrary) {
+      listTabs = localLibraryFilterTabs();
+      allItems = withLocalStatusListKeys(allItems, watchedItems, watchProgressItems);
     }
 
     // Genre and year are metadata-derived. On a history restoration, wait for
@@ -846,20 +936,26 @@ export class LibraryController {
     const persistedListKey = LibraryPreferencesStore.getLastSelectedListKey();
     const persistedSimklStatusKey = LibraryPreferencesStore.getBrowserSimklStatusKey();
     const nextSelectedListKey =
-      sourceMode === LibrarySourceMode.TRAKT ||
-      (sourceMode === LibrarySourceMode.SIMKL && !Platform.isBrowser())
+      sourceMode === LibrarySourceMode.LOCAL && Platform.isBrowser()
         ? selectedListCandidate && listTabs.some((item) => item.key === selectedListCandidate)
           ? selectedListCandidate
           : listTabs.some((item) => item.key === persistedListKey)
             ? persistedListKey
             : listTabs[0]?.key || null
-        : sourceMode === LibrarySourceMode.SIMKL
+        : sourceMode === LibrarySourceMode.TRAKT ||
+            (sourceMode === LibrarySourceMode.SIMKL && !Platform.isBrowser())
           ? selectedListCandidate && listTabs.some((item) => item.key === selectedListCandidate)
             ? selectedListCandidate
-            : listTabs.some((item) => item.key === persistedSimklStatusKey)
-              ? persistedSimklStatusKey
-              : null
-          : null;
+            : listTabs.some((item) => item.key === persistedListKey)
+              ? persistedListKey
+              : listTabs[0]?.key || null
+          : sourceMode === LibrarySourceMode.SIMKL
+            ? selectedListCandidate && listTabs.some((item) => item.key === selectedListCandidate)
+              ? selectedListCandidate
+              : listTabs.some((item) => item.key === persistedSimklStatusKey)
+                ? persistedSimklStatusKey
+                : null
+            : null;
 
     const availableSortOptions =
       sourceMode !== LibrarySourceMode.LOCAL
@@ -870,6 +966,7 @@ export class LibraryController {
           selectedTypeKey: pendingRouteState.selectedTypeKey,
           selectedGenre: pendingRouteState.selectedGenre,
           selectedYear: pendingRouteState.selectedYear,
+          selectedWatchedFilter: pendingRouteState.selectedWatchedFilter,
           selectedSortKey: pendingRouteState.selectedSortKey
         }
       : this.state;
@@ -896,6 +993,7 @@ export class LibraryController {
       validationFacets.availableYears.some((item) => item.key === restoredSelection.selectedYear)
         ? restoredSelection.selectedYear
         : null;
+    const selectedWatchedFilter = normalizeWatchedFilter(restoredSelection.selectedWatchedFilter);
     const selectedSortKey = availableSortOptions.some(
       (item) => item.key === restoredSelection.selectedSortKey
     )
@@ -932,6 +1030,7 @@ export class LibraryController {
       selectedTypeKey,
       selectedGenre,
       selectedYear,
+      selectedWatchedFilter,
       selectedSortKey,
       manageSelectedListKey,
       isNuvioAccount: sourceMode === LibrarySourceMode.LOCAL && AuthManager.isAuthenticated,
@@ -1036,6 +1135,14 @@ export class LibraryController {
 
   getSelectedYearLabel() {
     return this.state.selectedYear || t("library_type_all", {}, "All");
+  }
+
+  getSelectedWatchedLabel() {
+    return (
+      this.getPickerOptions("watched").find(
+        (option) => option.value === this.state.selectedWatchedFilter
+      )?.label || t("library_watched_filter_all", {}, "All")
+    );
   }
 
   getEmptyStateTitle() {
@@ -1162,6 +1269,22 @@ export class LibraryController {
         }))
       ];
     }
+    if (picker === "watched") {
+      return [
+        {
+          value: LIBRARY_WATCHED_FILTER.ALL,
+          label: t("library_watched_filter_all", {}, "All")
+        },
+        {
+          value: LIBRARY_WATCHED_FILTER.WATCHED,
+          label: t("library_watched_filter_watched", {}, "Watched")
+        },
+        {
+          value: LIBRARY_WATCHED_FILTER.UNWATCHED,
+          label: t("library_watched_filter_unwatched", {}, "Unwatched")
+        }
+      ];
+    }
     return [];
   }
 
@@ -1189,7 +1312,9 @@ export class LibraryController {
                         ? this.state.selectedGenre || ALL_KEY
                         : picker === "year"
                           ? this.state.selectedYear || ALL_KEY
-                          : this.state.selectedSortKey;
+                          : picker === "watched"
+                            ? this.state.selectedWatchedFilter
+                            : this.state.selectedSortKey;
       const optionIndex = Math.max(
         0,
         options.findIndex((item) => item.value === currentValue)
@@ -1282,6 +1407,9 @@ export class LibraryController {
     }
     if (picker === "year") {
       this.selectYear(option.value === ALL_KEY ? null : option.value);
+    }
+    if (picker === "watched") {
+      this.selectWatchedFilter(option.value);
     }
   }
 
@@ -1537,6 +1665,15 @@ export class LibraryController {
       });
       return;
     }
+    if (Platform.isBrowser() && this.state.sourceMode === LibrarySourceMode.LOCAL) {
+      LibraryPreferencesStore.setLastSelectedListKey(key);
+      this.setState({
+        selectedListKey: key,
+        expandedPicker: null,
+        pickerFocusIndex: 0
+      });
+      return;
+    }
     LibraryPreferencesStore.setLastSelectedListKey(key);
     this.setState({
       selectedListKey: key,
@@ -1570,6 +1707,14 @@ export class LibraryController {
     });
   }
 
+  selectWatchedFilter(key) {
+    this.setState({
+      selectedWatchedFilter: normalizeWatchedFilter(key),
+      expandedPicker: null,
+      pickerFocusIndex: 0
+    });
+  }
+
   selectPresentationMode(mode) {
     if (!Platform.isBrowser()) return;
     const presentationMode =
@@ -1595,21 +1740,47 @@ export class LibraryController {
       .filter((group) => group.items.length);
   }
 
+  hasActiveFilters() {
+    const state = this.state;
+    const localStatusFilter =
+      state.sourceMode === LibrarySourceMode.LOCAL &&
+      state.selectedListKey &&
+      state.selectedListKey !== LOCAL_LIBRARY_ALL_KEY;
+    const simklStatusFilter =
+      Platform.isBrowser() &&
+      state.sourceMode === LibrarySourceMode.SIMKL &&
+      Boolean(state.selectedListKey);
+    return (
+      state.selectedTypeKey !== ALL_KEY ||
+      Boolean(state.selectedGenre) ||
+      Boolean(state.selectedYear) ||
+      state.selectedWatchedFilter !== LIBRARY_WATCHED_FILTER.ALL ||
+      Boolean(localStatusFilter) ||
+      Boolean(simklStatusFilter)
+    );
+  }
+
   clearFilters() {
-    if (
-      this.state.selectedTypeKey === ALL_KEY &&
-      !this.state.selectedGenre &&
-      !this.state.selectedYear
-    ) {
+    if (!this.hasActiveFilters()) {
       return false;
     }
-    this.setState({
+    const patch = {
       selectedTypeKey: ALL_KEY,
       selectedGenre: null,
       selectedYear: null,
+      selectedWatchedFilter: LIBRARY_WATCHED_FILTER.ALL,
       expandedPicker: null,
       pickerFocusIndex: 0
-    });
+    };
+    if (Platform.isBrowser() && this.state.sourceMode === LibrarySourceMode.LOCAL) {
+      patch.selectedListKey = LOCAL_LIBRARY_ALL_KEY;
+      LibraryPreferencesStore.setLastSelectedListKey(LOCAL_LIBRARY_ALL_KEY);
+    }
+    if (Platform.isBrowser() && this.state.sourceMode === LibrarySourceMode.SIMKL) {
+      patch.selectedListKey = null;
+      LibraryPreferencesStore.setBrowserSimklStatusKey(null);
+    }
+    this.setState(patch);
     return true;
   }
 

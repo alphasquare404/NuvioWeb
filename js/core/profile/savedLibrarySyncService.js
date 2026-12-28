@@ -2,6 +2,7 @@ import { AuthManager } from "../auth/authManager.js";
 import { isPrivateMediaKey } from "../streams/privateMediaSource.js";
 import { SupabaseApi } from "../../data/remote/supabase/supabaseApi.js";
 import { savedLibraryRepository } from "../../data/repository/savedLibraryRepository.js";
+import { libraryStatusFromWire, withPreservedLocalStatus } from "../library/libraryStatusRules.js";
 import { ProfileManager } from "./profileManager.js";
 
 const PULL_RPC = "sync_pull_library";
@@ -47,6 +48,8 @@ function mapRemoteItem(row = {}) {
     imdbRating: row.imdb_rating ?? row.imdbRating ?? null,
     genres: Array.isArray(row.genres) ? row.genres : [],
     addonBaseUrl: row.addon_base_url || row.addonBaseUrl || null,
+    status: libraryStatusFromWire(row.status),
+    statusUpdatedAt: Number(row.status_updated_at ?? row.statusUpdatedAt) || 0,
     updatedAt: Number.isFinite(updatedAt) ? updatedAt : Date.now()
   };
 }
@@ -64,7 +67,9 @@ function toRemoteItem(item = {}) {
     imdb_rating: item.imdbRating == null ? null : Number(item.imdbRating),
     genres: Array.isArray(item.genres) ? item.genres : [],
     addon_base_url: item.addonBaseUrl || null,
-    added_at: Number(item.updatedAt || item.addedAt || Date.now())
+    added_at: Number(item.updatedAt || item.addedAt || Date.now()),
+    status: libraryStatusFromWire(item.status),
+    status_updated_at: libraryStatusFromWire(item.status) ? Number(item.statusUpdatedAt) || 0 : null
   };
 }
 
@@ -104,8 +109,21 @@ export const SavedLibrarySyncService = {
       if (!AuthManager.isSessionCurrent(sessionGeneration)) return [];
       const currentItems = await savedLibraryRepository.getAll(1000, resolvedProfileId);
       if (!AuthManager.isSessionCurrent(sessionGeneration)) return [];
+      const localByKey = new Map(
+        currentItems.map((item) => [
+          `${String(item.contentType || "movie").toLowerCase()}:${String(item.contentId || "")}`,
+          item
+        ])
+      );
       const mergedItems = [
-        ...remoteItems,
+        ...remoteItems.map((item) =>
+          withPreservedLocalStatus(
+            item,
+            localByKey.get(
+              `${String(item.contentType || "movie").toLowerCase()}:${String(item.contentId || "")}`
+            )
+          )
+        ),
         ...currentItems.filter((item) => isPrivateMediaKey(item.contentId))
       ];
       await savedLibraryRepository.replaceAll(mergedItems, resolvedProfileId);

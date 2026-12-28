@@ -171,7 +171,7 @@ test("Library Saved toggles Calendar in place from a far-right toolbar button", 
     calendarView,
     calendarViewMode: "month",
     layoutPrefs: { hideCalendar },
-    librarySecondaryFiltersExpanded: false,
+    libraryFilterMenuOpen: false,
     isCalendarView: LibraryScreen.isCalendarView,
     isDownloadManagerView: () => false,
     isDownloadedView: () => false,
@@ -253,6 +253,93 @@ test("Library Saved toggles Calendar in place from a far-right toolbar button", 
   assert.equal(context.calendarView, false);
   assert.equal(globalThis.__calendarUnmountCalls, 1);
   assert.equal(renders.length, 3);
+});
+
+test("Library Saved keeps Type as a picker and folds the other filters into one button", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const screen = {
+    calendarView: false,
+    layoutPrefs: {},
+    libraryFilterMenuOpen: true,
+    isCalendarView: LibraryScreen.isCalendarView,
+    isDownloadManagerView: () => false,
+    isDownloadedView: () => false,
+    renderPresentationToggle: () => "",
+    renderLibrarySearchButton: () => `<span data-search-stub></span>`,
+    renderPicker: (picker) => `<span data-picker="${picker}"></span>`,
+    renderCalendarButton: () => "",
+    controller: {
+      getSelectedTypeLabel: () => "All",
+      getSelectedSortLabel: () => "Added",
+      getSelectedGenreLabel: () => "All",
+      getSelectedYearLabel: () => "All",
+      getSelectedListLabel: () => "All",
+      getPickerOptions: () => []
+    }
+  };
+  const state = {
+    viewMode: "saved",
+    sourceMode: "local",
+    availableGenres: [{ key: "Drama" }],
+    availableYears: [{ key: "2024" }],
+    selectedTypeKey: "__all__",
+    selectedGenre: null,
+    selectedYear: null,
+    selectedWatchedFilter: "watched",
+    selectedListKey: "local:all"
+  };
+
+  const html = LibraryScreen.renderPickerGroups.call(screen, state);
+  assert.match(html, /data-picker="type"/);
+  assert.match(html, /data-action="toggleLibraryFilters"/);
+  assert.match(html, /aria-expanded="true"/);
+  assert.match(html, /is-expanded/);
+  assert.match(html, /has-active-filters/);
+  assert.doesNotMatch(html, /library-secondary-filter-row/);
+  assert.doesNotMatch(html, /library-clear-filters/);
+  assert.doesNotMatch(html, /data-picker="(?:list|sort|genre|year|watched)"/);
+});
+
+test("Library Saved filter panel lists five filters with their current values", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const state = {
+    sourceMode: "local",
+    selectedListKey: "local:status:watching",
+    selectedTypeKey: "__all__",
+    selectedGenre: "Drama",
+    selectedYear: "2024",
+    selectedWatchedFilter: "watched",
+    selectedSortKey: "title_asc",
+    availableGenres: [{ key: "Drama", count: 2 }],
+    availableYears: [{ key: "2024", count: 2 }]
+  };
+  const controller = {
+    getState: () => state,
+    getPickerOptions: (picker) =>
+      ({
+        list: [
+          { value: "local:all", label: "All" },
+          { value: "local:status:watching", label: "Watching" }
+        ],
+        sort: [{ value: "title_asc", label: "Title A-Z" }],
+        genre: [{ value: "__all__", label: "All" }],
+        year: [{ value: "__all__", label: "All" }],
+        watched: [
+          { value: "all", label: "All" },
+          { value: "watched", label: "Watched" }
+        ]
+      })[picker] || []
+  };
+  const screen = { controller };
+
+  const menu = LibraryScreen.getSavedFilterMenuState.call(screen);
+  assert.deepEqual(
+    menu.sections.map((section) => section.key),
+    ["list", "sort", "genre", "year", "watched"]
+  );
+  assert.equal(menu.sections[0].selected, "local:status:watching");
+  assert.equal(menu.sections[4].selected, "watched");
+  assert.equal(menu.canClear, true);
 });
 
 test("Library mounts Calendar into its own page and unmounts it when leaving Saved", async () => {

@@ -85,8 +85,6 @@ const KNOWN_GAPS = [
   "discover_load_failed",
   "discover_no_matching_items",
   "home.continueStatusWatchedPercent",
-  "library_clear_filters",
-  "library_filter_status",
   "offline.downloaded",
   "offline.episodesUnavailable",
   "offline.playOffline",

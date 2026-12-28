@@ -218,6 +218,8 @@ function normalizeSavedItem(item = {}) {
     tmdbId: item.tmdbId == null ? null : Number(item.tmdbId),
     traktId: item.traktId == null ? null : Number(item.traktId),
     year: item.year == null ? null : Number(item.year),
+    status: item.status || null,
+    statusUpdatedAt: Number(item.statusUpdatedAt) || 0,
     updatedAt: Number(item.updatedAt || item.listedAt || Date.now())
   };
 }
@@ -294,6 +296,8 @@ function mergeItemIntoMap(target, listKey, baseItem, listedAt, traktRank) {
     tmdbId: baseItem.tmdbId ?? existing?.tmdbId ?? null,
     traktId: baseItem.traktId ?? existing?.traktId ?? null,
     year: baseItem.year ?? existing?.year ?? null,
+    status: baseItem.status || existing?.status || null,
+    statusUpdatedAt: Number(baseItem.statusUpdatedAt ?? existing?.statusUpdatedAt ?? 0) || 0,
     listKeys: nextListKeys,
     listedAt: Number(listedAt || existing?.listedAt || Date.now()),
     traktRank: traktRank == null ? (existing?.traktRank ?? null) : Number(traktRank),
@@ -692,9 +696,7 @@ class LibraryRepository {
   async getSourceMode() {
     const selectedMode = TraktSettingsStore.get().librarySourceMode;
     if (selectedMode === TraktLibrarySourceMode.SIMKL) {
-      return SimklAuthService.isAuthenticated()
-        ? LibrarySourceMode.SIMKL
-        : LibrarySourceMode.LOCAL;
+      return SimklAuthService.isAuthenticated() ? LibrarySourceMode.SIMKL : LibrarySourceMode.LOCAL;
     }
     if (selectedMode === TraktLibrarySourceMode.MDBLIST) {
       return MdbListAuthStore.isAuthenticated()
