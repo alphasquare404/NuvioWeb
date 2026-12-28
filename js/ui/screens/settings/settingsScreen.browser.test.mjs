@@ -867,6 +867,12 @@ test("Downloads settings expose automatic download source order and allowed sour
   );
   assert.ok(block.includes('focusKey: "downloads:convertFormat"'));
   assert.ok(block.includes("checked: Boolean(model.player?.convertOfflineDownloads)"));
+  assert.match(
+    source,
+    /this\.actionMap\.set\("downloads:keepScreenAwake"[\s\S]*?keepScreenAwakeOnDownloads/
+  );
+  assert.ok(block.includes('focusKey: "downloads:keepScreenAwake"'));
+  assert.ok(block.includes("checked: model.player?.keepScreenAwakeOnDownloads !== false"));
 });
 
 test("Media servers and Seerr share the existing Servers tab instead of a pushed page", async () => {

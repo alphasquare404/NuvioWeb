@@ -11609,6 +11609,11 @@ export const SettingsScreen = {
         convertOfflineDownloads: !PlayerSettingsStore.get().convertOfflineDownloads
       });
     });
+    this.actionMap.set("downloads:keepScreenAwake", () => {
+      PlayerSettingsStore.set({
+        keepScreenAwakeOnDownloads: PlayerSettingsStore.get().keepScreenAwakeOnDownloads === false
+      });
+    });
     this.actionMap.set("downloads:requestPersistent", async () => {
       await requestBrowserOfflinePersistentStorage();
     });
@@ -11747,6 +11752,13 @@ export const SettingsScreen = {
           subtitle:
             "After a download finishes, use the configured client or server remux/transcode route to make the file playable here. The original file is kept if conversion fails; temporary extra storage is needed while converting.",
           checked: Boolean(model.player?.convertOfflineDownloads)
+        })}
+        ${this.renderToggleRow({
+          focusKey: "downloads:keepScreenAwake",
+          title: "Keep screen awake during downloads",
+          subtitle:
+            "Prevents the display from sleeping while a download or conversion is active. Browser downloads may still pause when the tab is hidden.",
+          checked: model.player?.keepScreenAwakeOnDownloads !== false
         })}
       </div></div>
       <div class="settings-group-heading"><div class="settings-group-title">Storage</div></div>

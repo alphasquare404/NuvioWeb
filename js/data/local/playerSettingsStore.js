@@ -131,6 +131,9 @@ const DEFAULTS = {
   // Convert each finished download into a file this device's player supports.
   // Off until the person asks for it: it costs time and temporary storage.
   convertOfflineDownloads: false,
+  // Keep the display awake while the browser is visibly downloading. This only
+  // prevents auto-lock; browsers may still throttle a hidden tab.
+  keepScreenAwakeOnDownloads: true,
   // Carrying viewing recorded with no network up to the cloud and the tracking
   // providers once the network returns. Off until asked for: a reconnect is the
   // one moment when two devices can both hold viewing neither has seen, and
@@ -476,6 +479,7 @@ export function normalizePlayerSettings(settings = {}) {
       persistentSettings.offlinePlaybackTarget ?? DEFAULTS.offlinePlaybackTarget
     ),
     convertOfflineDownloads: persistentSettings.convertOfflineDownloads === true,
+    keepScreenAwakeOnDownloads: persistentSettings.keepScreenAwakeOnDownloads !== false,
     syncOfflineProgress: persistentSettings.syncOfflineProgress === true,
     downloadAutoSourcePolicy: getDownloadAutoSourcePolicy(persistentSettings),
     downloadAutoSourcePriority: normalizeDownloadAutoSourcePriority(
@@ -613,5 +617,9 @@ export const PlayerSettingsStore = {
 
   set(partial, options = {}) {
     return store.set(partial, options);
+  },
+
+  subscribe(listener) {
+    return store.subscribe(listener);
   }
 };
