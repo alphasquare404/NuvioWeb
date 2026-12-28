@@ -69,6 +69,7 @@ async function request(
 
 const client = 'Client="NuvioWeb", Device="Web", DeviceId="nuvioweb", Version="0.2.2"';
 const segment = encodeURIComponent;
+const STREAM_FIELDS = "ProviderIds,Container,Path,MediaSources,MediaStreams";
 
 export function mediaServerAddress(kind, url) {
   const base = mediaConnectionBase(url);
@@ -167,8 +168,9 @@ export function mediaTitleRef(value) {
   }
 }
 
-export function mediaServerItem(server, id, signal) {
-  return request(server.url, `/Users/${segment(server.userId)}/Items/${segment(id)}`, {
+export function mediaServerItem(server, id, signal, fields = "") {
+  const query = fields ? `?${new URLSearchParams({ Fields: fields })}` : "";
+  return request(server.url, `/Users/${segment(server.userId)}/Items/${segment(id)}${query}`, {
     token: server.token,
     signal
   });
@@ -182,9 +184,10 @@ export function mediaServerResume(server, signal, parentId) {
   });
 }
 
-export function mediaServerPlaybackUrl(server, itemId) {
+export function mediaServerPlaybackUrl(server, itemId, mediaSourceId = "") {
   registerPrivateMediaOrigin(server.url);
   const query = new URLSearchParams({ Static: "true", api_key: server.token });
+  if (mediaSourceId) query.set("mediaSourceId", mediaSourceId);
   return `${server.url}/Videos/${segment(itemId)}/stream?${query}`;
 }
 
@@ -194,6 +197,42 @@ export function mediaItemFilename(item) {
   );
   const extension = String(item.Container || "").split(",")[0];
   return /^[a-z0-9]+$/i.test(extension) ? `${title}.${extension}` : title;
+}
+
+// One media server item can hold several versions. Keep the server's own words
+// per version so the card can show them, while playback stays a direct stream.
+export function mediaServerStreamEntries(item = {}) {
+  const fallback = mediaItemFilename(item);
+  const sources = (Array.isArray(item.MediaSources) ? item.MediaSources : []).filter(
+    (source) => source && String(source.Type || "").toLowerCase() !== "placeholder"
+  );
+  if (!sources.length) {
+    return [{ sourceId: "", title: fallback, description: "", filename: fallback }];
+  }
+  return sources.map((source) => {
+    const streams = Array.isArray(source.MediaStreams) ? source.MediaStreams : [];
+    const video = streams.find((stream) => String(stream?.Type || "").toLowerCase() === "video");
+    const audio = streams.find((stream) => String(stream?.Type || "").toLowerCase() === "audio");
+    const pathName =
+      String(source.Path || "")
+        .split(/[\\/]/)
+        .pop()
+        ?.trim() || "";
+    const size = Number(source.Size);
+    return {
+      sourceId: String(source.Id || ""),
+      title: source.Name || video?.DisplayTitle || item.Name || fallback,
+      description: [
+        video?.DisplayTitle,
+        audio?.DisplayTitle,
+        String(source.Container || "").toUpperCase()
+      ]
+        .filter(Boolean)
+        .join(" • "),
+      filename: pathName || fallback,
+      ...(Number.isFinite(size) && size > 0 ? { videoSize: size } : {})
+    };
+  });
 }
 
 const seerrRequest = (connection, route, options = {}) =>
@@ -379,7 +418,9 @@ function jellyfinTitleIndex(server, type, libraryId) {
 export async function findMediaServerStreams(server, type, videoId, options = {}) {
   const own = mediaTitleRef(videoId) || mediaTitleRef(options.itemId);
   if (own?.connectionId === server.id && (type === "movie" || mediaTitleRef(videoId))) {
-    const item = await mediaServerItem(server, own.itemId, options.signal).catch(() => null);
+    const item = await mediaServerItem(server, own.itemId, options.signal, STREAM_FIELDS).catch(
+      () => null
+    );
     if (item?.Id && ["Movie", "Episode", "Video"].includes(item.Type)) return [item];
   }
   const movie = type === "movie";
@@ -412,6 +453,7 @@ export async function findMediaServerStreams(server, type, videoId, options = {}
           {
             IncludeItemTypes: itemType,
             AnyProviderIdEquals: ids.join(","),
+            Fields: STREAM_FIELDS,
             Limit: searchTerm ? "100" : "20",
             ...(searchTerm ? { SearchTerm: searchTerm } : {}),
             ...(id ? { ParentId: id } : {})
@@ -433,14 +475,28 @@ export async function findMediaServerStreams(server, type, videoId, options = {}
       ).values()
     );
   let matches = matchedItems(await search(searchByTitle));
+  let fromTitleIndex = false;
   if (!matches.length && server.kind === "jellyfin" && !options.signal?.aborted) {
     const pages = await Promise.allSettled(
       libraries.map((libraryId) => jellyfinTitleIndex(server, itemType, libraryId))
     );
     if (options.signal?.aborted) return [];
     matches = matchedItems(pages);
+    fromTitleIndex = matches.length > 0;
   }
-  if (movie) return matches;
+  if (movie) {
+    if (!fromTitleIndex) return matches;
+    // The title index only asks for IDs; load the small final set so cards can
+    // still use the server's file names and stream details.
+    return Promise.all(
+      matches.map(async (item) => {
+        const detail = await mediaServerItem(server, item.Id, options.signal, STREAM_FIELDS).catch(
+          () => null
+        );
+        return detail?.Id === item.Id ? { ...item, ...detail } : item;
+      })
+    );
+  }
   const episodeParts = /:(\d+):(\d+)$/.exec(String(videoId || ""));
   const season = Number(options.season ?? episodeParts?.[1]);
   const episode = Number(options.episode ?? episodeParts?.[2]);
@@ -454,6 +510,7 @@ export async function findMediaServerStreams(server, type, videoId, options = {}
           IncludeItemTypes: "Episode",
           ParentIndexNumber: String(season),
           IndexNumber: String(episode),
+          Fields: STREAM_FIELDS,
           Filters: "",
           Limit: "1000"
         },

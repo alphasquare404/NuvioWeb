@@ -6,6 +6,7 @@ import {
   findMediaServerStreams,
   listSeerrRequests,
   mediaServerPlaybackUrl,
+  mediaServerStreamEntries,
   requestSeerrMedia
 } from "./mediaConnections.js";
 
@@ -51,6 +52,7 @@ test("Emby login, catalog matching and playback preserve the configured base pat
     }
     assert.equal(options.headers["X-Emby-Token"], "fixture");
     assert.equal(searchParams.get("AnyProviderIdEquals"), "imdb.tt12345");
+    assert.ok(searchParams.get("Fields")?.includes("MediaSources"));
     return Response.json({
       Items: [
         { Id: "other", ProviderIds: { Imdb: "tt98765" } },
@@ -73,7 +75,61 @@ test("Emby login, catalog matching and playback preserve the configured base pat
     new URL(mediaServerPlaybackUrl(server, "movie")).pathname,
     "/home/emby/Videos/movie/stream"
   );
+  const sourceUrl = new URL(mediaServerPlaybackUrl(server, "movie", "source-1"));
+  assert.equal(sourceUrl.pathname, "/home/emby/Videos/movie/stream");
+  assert.equal(sourceUrl.searchParams.get("mediaSourceId"), "source-1");
   assert.equal(fetch.mock.callCount(), 2);
+});
+
+test("media server cards use the source file name and fall back to metadata", () => {
+  const entries = mediaServerStreamEntries({
+    Id: "movie",
+    Name: "Film",
+    Container: "mkv",
+    MediaSources: [
+      {
+        Id: "bluray",
+        Name: "1080p",
+        Path: "D:\\Movies\\Film.2024.1080p.BluRay.mkv",
+        Container: "mkv",
+        Size: 1024,
+        MediaStreams: [
+          { Type: "Video", DisplayTitle: "1080p HEVC" },
+          { Type: "Audio", DisplayTitle: "DTS-HD MA 5.1" }
+        ]
+      },
+      { Id: "placeholder", Type: "Placeholder", Path: "D:\\Movies\\Trailer.mkv" }
+    ]
+  });
+  assert.deepEqual(entries, [
+    {
+      sourceId: "bluray",
+      title: "1080p",
+      description: "1080p HEVC • DTS-HD MA 5.1 • MKV",
+      filename: "Film.2024.1080p.BluRay.mkv",
+      videoSize: 1024
+    }
+  ]);
+  assert.deepEqual(
+    mediaServerStreamEntries({ Id: "movie-2", Name: "Fallback", Container: "mp4" }),
+    [{ sourceId: "", title: "Fallback.mp4", description: "", filename: "Fallback.mp4" }]
+  );
+  assert.deepEqual(
+    mediaServerStreamEntries({
+      Id: "movie-3",
+      Name: "Film",
+      Container: "mkv",
+      MediaSources: [{ Id: "hidden", Name: "Director's Cut" }]
+    }),
+    [
+      {
+        sourceId: "hidden",
+        title: "Director's Cut",
+        description: "",
+        filename: "Film.mkv"
+      }
+    ]
+  );
 });
 
 test("Seerr uses the browser session and refuses to submit as a different account", async (t) => {
