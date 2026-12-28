@@ -111,6 +111,7 @@ import { bindBrowserCardTouchIntent } from "../../components/browserCardTouchInt
 import { bindMediaContextMenu } from "../../components/mediaContextActions.js";
 import { openDesktopContextMenu } from "../../components/desktopContextMenu.js";
 import { openTouchActionSheet } from "../../components/touchActionSheet.js";
+import { reconcileStreamList } from "./streamListUpdate.js";
 import {
   getBrowserExternalPlayerOptions,
   getBrowserExternalPlayerPlatform,
@@ -2188,7 +2189,7 @@ export const StreamScreen = {
       .map((group) => {
         const label = this.getStreamSourceGroupLabel(group);
         const heading = label
-          ? `<div class="stream-route-group" role="presentation"><span class="stream-route-group-label">${escapeHtml(label)}</span></div>`
+          ? `<div class="stream-route-group" role="presentation" data-stream-list-key="group:${escapeHtml(label)}"><span class="stream-route-group-label">${escapeHtml(label)}</span></div>`
           : "";
         return (
           heading + group.streams.map((stream) => card(stream, indexByStream.get(stream))).join("")
@@ -2665,7 +2666,7 @@ export const StreamScreen = {
   },
 
   renderStreamSectionHeading(label = "") {
-    return `<div class="stream-route-group" role="presentation"><span class="stream-route-group-label">${escapeHtml(label)}</span></div>`;
+    return `<div class="stream-route-group" role="presentation" data-stream-list-key="section:${escapeHtml(label)}"><span class="stream-route-group-label">${escapeHtml(label)}</span></div>`;
   },
 
   renderDownloadedStreamActions(download = {}) {
@@ -2690,7 +2691,7 @@ export const StreamScreen = {
       addonLogoLookup: this.addonLogoLookup,
       classes: `focusable${this.isCardActionFocused(rowIndex, "play") ? " focused" : ""}`,
       attributes: `style="position: relative;" data-action="playOfflineCopy" data-card-action="play" data-download-id="${escapeHtml(downloadId)}" data-stream-id="${escapeHtml(downloadId)}" data-stream-row="${rowIndex}"`,
-      rowAttributes: `data-stream-row="${rowIndex}"`,
+      rowAttributes: `data-stream-row="${rowIndex}" data-stream-list-key="download:${escapeHtml(downloadId)}"`,
       afterContent: this.renderDownloadedStreamActions(download)
     });
   },
@@ -2793,7 +2794,7 @@ export const StreamScreen = {
         addonLogoLookup: this.addonLogoLookup,
         classes: `focusable${this.isCardActionFocused(index, "play") ? " focused" : ""}`,
         attributes: `style="position: relative;" data-action="playStream" data-card-action="play" data-stream-id="${escapeHtml(stream.id)}" data-stream-row="${index}"`,
-        rowAttributes: `data-stream-row="${index}"`,
+        rowAttributes: `data-stream-row="${index}" data-stream-list-key="stream:${escapeHtml(stream.id)}"`,
         lastUsed,
         lastUsedLabel: t("stream_last_used", {}, "Last used"),
         afterContent: this.renderOfflineDownloadActions(stream)
@@ -2831,7 +2832,7 @@ export const StreamScreen = {
     }
 
     return `
-      <div class="stream-route-card-row" data-stream-row="${index}">
+      <div class="stream-route-card-row" data-stream-row="${index}" data-stream-list-key="stream:${escapeHtml(stream.id)}">
         <article class="stream-route-card stream-route-card-action focusable${this.isCardActionFocused(index, "play") ? " focused" : ""}"
                    style="position: relative;"
                  data-action="playStream"
@@ -2856,7 +2857,7 @@ export const StreamScreen = {
 
   renderLoadingCards(count = 3) {
     return `
-      <div class="stream-route-card-row">
+      <div class="stream-route-card-row" data-stream-list-key="loading">
         <div class="stream-route-card skeleton">
           <div class="stream-route-card-copy">
             <div class="stream-route-skeleton-line"></div>
@@ -3075,10 +3076,13 @@ export const StreamScreen = {
       // threw away the backdrop, the title and the list element itself and made
       // them again -- which is the flicker while the list fills, and why a
       // scroll in progress lost its place: the node under the finger was gone.
-      // Only the sources changed, so only the sources are written. The list
-      // element survives, and with it the scroll position and the backdrop
-      // already painted above it.
-      listNode.innerHTML = body;
+      // Only the sources changed, so only the sources are written. Even inside
+      // the list, existing rows are reused and inserted new rows are added;
+      // rewriting the list's innerHTML still recreated every card for each
+      // source that answered, which looked like the list blinking.
+      if (!reconcileStreamList(listNode, body)) {
+        listNode.innerHTML = body;
+      }
       this.renderedMarkup = nextMarkup;
       this.streamFocusDomCache = null;
       this.focusedElement = null;

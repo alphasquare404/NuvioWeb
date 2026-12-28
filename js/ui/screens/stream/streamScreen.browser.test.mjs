@@ -109,6 +109,21 @@ async function loadStreamScreen(instance = "") {
   );
 }
 
+test("the source list reuses existing cards while more sources arrive", async () => {
+  const source = await readFile(streamScreenUrl, "utf8");
+
+  assert.match(source, /import \{ reconcileStreamList \} from "\.\/streamListUpdate\.js";/);
+  assert.match(
+    source,
+    /if \(!reconcileStreamList\(listNode, body\)\) \{\s*listNode\.innerHTML = body;\s*\}/
+  );
+  assert.match(source, /data-stream-list-key="stream:/);
+  assert.match(source, /data-stream-list-key="download:/);
+  assert.match(source, /data-stream-list-key="group:/);
+  assert.match(source, /data-stream-list-key="section:/);
+  assert.match(source, /data-stream-list-key="loading"/);
+});
+
 test("the stream Source menu redraws only the picker", async () => {
   const source = await readFile(streamScreenUrl, "utf8");
 
