@@ -923,7 +923,7 @@ export const LibraryScreen = {
     if (this.isCalendarView()) {
       return `
         <section class="library-picker-groups library-saved-picker-groups" id="libraryPickerGroupsMount">
-          <div class="library-picker-row library-saved-picker-row library-primary-filter-row is-calendar-only${toolbarClass}">
+          <div class="library-picker-row library-saved-picker-row library-compact-picker-row library-primary-filter-row is-calendar-only${toolbarClass}">
             ${this.renderCalendarViewSwitcher()}
             ${this.renderCalendarButton()}
           </div>
@@ -933,7 +933,7 @@ export const LibraryScreen = {
     if (this.isDownloadedView()) {
       return `
         <section class="library-picker-groups library-saved-picker-groups library-downloaded-picker-groups" id="libraryPickerGroupsMount">
-          <div class="library-picker-row library-saved-picker-row library-primary-filter-row library-downloaded-filter-row${toolbarClass}">
+          <div class="library-picker-row library-saved-picker-row library-compact-picker-row library-primary-filter-row library-downloaded-filter-row${toolbarClass}">
             ${this.renderDownloadedTypePicker()}
             ${search}
             ${this.renderDownloadButton()}
@@ -965,7 +965,7 @@ export const LibraryScreen = {
       ];
       return `
         <section class="library-picker-groups" id="libraryPickerGroupsMount">
-          <div class="library-picker-row library-server-picker-row${toolbarClass}">
+          <div class="library-picker-row library-server-picker-row library-compact-picker-row${toolbarClass}">
             ${servers.length ? this.renderPicker("server", t("servers_server_label", {}, "Server"), serverName, serverOptions, "library-server-picker") : ""}
             ${
               servers.length && typeOptions.length > 1
@@ -978,7 +978,7 @@ export const LibraryScreen = {
                   )
                 : ""
             }
-            ${inlineSearch ? search : ""}
+            ${search}
           </div>
         </section>`;
     }
@@ -1003,7 +1003,7 @@ export const LibraryScreen = {
           ?.name || t("cloud_library_library_all", {}, "All");
       return `
         <section class="library-picker-groups" id="libraryPickerGroupsMount">
-          <div class="library-picker-row library-cloud-filter-row${toolbarClass}">
+          <div class="library-picker-row library-cloud-filter-row library-compact-picker-row${toolbarClass}">
             ${
               hasProvider
                 ? this.renderPicker(
@@ -1110,7 +1110,7 @@ export const LibraryScreen = {
       return `
         <section class="library-picker-groups library-saved-picker-groups" id="libraryPickerGroupsMount">
           ${this.renderPresentationToggle(state)}
-          <div class="library-picker-row library-saved-picker-row library-primary-filter-row${toolbarClass}">
+          <div class="library-picker-row library-saved-picker-row library-compact-picker-row library-primary-filter-row${toolbarClass}">
             ${typePickerMarkup}
             ${search}
             <button class="library-filter-toggle library-toolbar-icon focusable${expanded ? " is-expanded" : ""}${

@@ -208,6 +208,7 @@ test("Library Saved toggles Calendar in place from a far-right toolbar button", 
   assert.match(saved, /aria-label="Calendar"/);
   assert.match(saved, /calendar_month/);
   assert.match(saved, /data-search-stub/);
+  assert.match(saved, /library-compact-picker-row/);
 
   const hidden = LibraryScreen.renderPickerGroups.call(makeScreen(false, true), state);
   assert.doesNotMatch(hidden, /data-action="selectCalendarLibraryView"/);
@@ -294,6 +295,7 @@ test("Library Saved keeps Type as a picker and folds the other filters into one 
 
   const html = LibraryScreen.renderPickerGroups.call(screen, state);
   assert.match(html, /data-picker="type"/);
+  assert.match(html, /library-compact-picker-row/);
   assert.match(html, /data-action="toggleLibraryFilters"/);
   assert.match(html, /aria-expanded="true"/);
   assert.match(html, /is-expanded/);
@@ -301,6 +303,94 @@ test("Library Saved keeps Type as a picker and folds the other filters into one 
   assert.doesNotMatch(html, /library-secondary-filter-row/);
   assert.doesNotMatch(html, /library-clear-filters/);
   assert.doesNotMatch(html, /data-picker="(?:list|sort|genre|year|watched)"/);
+});
+
+test("Library Cloud and Servers reuse Saved's compact toolbar controls", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const screen = {
+    calendarView: false,
+    layoutPrefs: {},
+    libraryFilterMenuOpen: false,
+    isCalendarView: LibraryScreen.isCalendarView,
+    isDownloadedView: () => false,
+    renderPicker: (picker) => `<span data-picker="${picker}"></span>`,
+    renderLibrarySearchButton: () => `<span data-search-stub></span>`,
+    renderLibrarySearchField: LibraryScreen.renderLibrarySearchField,
+    getLibrarySearchPlaceholder: LibraryScreen.getLibrarySearchPlaceholder,
+    renderPresentationToggle: () => "",
+    controller: {
+      getSelectedListLabel: () => "All",
+      getSelectedTypeLabel: () => "All",
+      getSelectedSortLabel: () => "Added",
+      getSelectedGenreLabel: () => "All",
+      getSelectedYearLabel: () => "All",
+      getPickerOptions: () => [],
+      serverTypesFor: () => ["movie", "series"]
+    }
+  };
+
+  const serverState = {
+    viewMode: "servers",
+    mediaServers: [{ id: "server-1", name: "Living Room" }],
+    selectedServerId: "server-1",
+    selectedServerType: "movie"
+  };
+  const server = LibraryScreen.renderPickerGroups.call(screen, serverState);
+  assert.match(
+    server,
+    /class="library-picker-row library-server-picker-row library-compact-picker-row/
+  );
+  assert.match(server, /data-picker="server"/);
+  assert.match(server, /data-picker="server_type"/);
+  assert.match(server, /data-search-stub/);
+
+  const cloudState = {
+    viewMode: "cloud",
+    cloudLibrary: {
+      providers: [{ id: "debrid-1" }],
+      serverSources: [],
+      isRefreshing: false
+    },
+    availableCloudProviders: [{ key: "debrid-1", label: "Debrid" }],
+    availableCloudTypes: [],
+    availableCloudLibraries: [],
+    selectedCloudProviderId: "debrid-1",
+    selectedCloudLibraryId: "",
+    selectedCloudType: ""
+  };
+  const cloud = LibraryScreen.renderPickerGroups.call(screen, cloudState);
+  assert.match(
+    cloud,
+    /class="library-picker-row library-cloud-filter-row library-compact-picker-row/
+  );
+  assert.match(cloud, /data-picker="cloud_provider"/);
+  assert.match(cloud, /data-action="refreshCloudLibrary"/);
+  assert.match(cloud, /data-search-stub/);
+
+  const originalDocument = globalThis.document;
+  globalThis.document = { documentElement: { dataset: { device: "desktop" } } };
+  try {
+    const inlineServer = LibraryScreen.renderPickerGroups.call(screen, serverState);
+    const inlineCloud = LibraryScreen.renderPickerGroups.call(screen, cloudState);
+    for (const markup of [inlineServer, inlineCloud]) {
+      assert.match(markup, /library-inline-search-toolbar/);
+      assert.match(markup, /class="library-search-row"/);
+      assert.match(markup, /data-library-search/);
+    }
+  } finally {
+    globalThis.document = originalDocument;
+  }
+
+  const css = await readFile(new URL("../../../../css/desktop.css", import.meta.url), "utf8");
+  assert.match(css, /#library \.library-compact-picker-row \.library-search-row/);
+  assert.match(
+    css,
+    /\.desktop-browser #library \.library-compact-picker-row \.library-cloud-refresh-button \{/
+  );
+  assert.match(
+    css,
+    /#library \.library-compact-picker-row \.library-cloud-refresh-button \.material-icons \{/
+  );
 });
 
 test("Library Saved filter panel lists five filters with their current values", async () => {
@@ -428,6 +518,7 @@ test("Library Downloaded sits beside Calendar in the Saved toolbar and toggles t
   assert.match(html, /library-download-toggle-count/);
   assert.match(html, /data-downloaded-type/);
   assert.match(html, /data-search-stub/);
+  assert.match(html, /library-compact-picker-row/);
   assert.doesNotMatch(html, /toggleLibraryFilters/);
 
   const renders = [];
