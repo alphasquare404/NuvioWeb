@@ -28793,7 +28793,8 @@ html[data-calendar-hidden="true"] .library-calendar-button {
 
 .desktop-browser #library .library-saved-picker-row .library-filter-toggle,
 .desktop-browser #library .library-saved-picker-row .library-calendar-button,
-.desktop-browser #library .library-saved-picker-row .library-search-button {
+.desktop-browser #library .library-saved-picker-row .library-search-button,
+.desktop-browser #library .library-saved-picker-row .library-download-toggle {
   align-self: center;
   width: 40px;
   min-width: 40px;
@@ -28815,26 +28816,51 @@ html[data-calendar-hidden="true"] .library-calendar-button {
   margin-inline-start: auto;
 }
 
+#library .library-saved-picker-row .library-download-toggle {
+  position: relative;
+}
+
+#library .library-saved-picker-row .library-download-toggle-count {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--secondary-color);
+  color: var(--on-secondary, #0b0b0b);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  pointer-events: none;
+}
+
 #library .library-saved-picker-row .library-filter-toggle-icon {
   width: 20px;
   height: 20px;
 }
 
 #library .library-saved-picker-row .library-search-button .material-icons,
-#library .library-saved-picker-row .library-calendar-button .material-icons {
+#library .library-saved-picker-row .library-calendar-button .material-icons,
+#library .library-saved-picker-row .library-download-toggle .material-icons {
   font-size: 20px;
 }
 
 #library .library-saved-picker-row .library-filter-toggle.is-expanded,
 #library .library-saved-picker-row .library-calendar-button.is-active,
-#library .library-saved-picker-row .library-search-button.is-open {
+#library .library-saved-picker-row .library-search-button.is-open,
+#library .library-saved-picker-row .library-download-toggle.is-active {
   color: var(--secondary-color);
 }
 
 @media (hover: hover) and (pointer: fine) {
   #library .library-saved-picker-row .library-filter-toggle:hover,
   #library .library-saved-picker-row .library-calendar-button:hover,
-  #library .library-saved-picker-row .library-search-button:hover {
+  #library .library-saved-picker-row .library-search-button:hover,
+  #library .library-saved-picker-row .library-download-toggle:hover {
     color: var(--secondary-color);
   }
 }
@@ -28844,11 +28870,88 @@ html[data-calendar-hidden="true"] .library-calendar-button {
 #library .library-saved-picker-row .library-calendar-button.focused,
 #library .library-saved-picker-row .library-calendar-button:focus-visible,
 #library .library-saved-picker-row .library-search-button.focused,
-#library .library-saved-picker-row .library-search-button:focus-visible {
+#library .library-saved-picker-row .library-search-button:focus-visible,
+#library .library-saved-picker-row .library-download-toggle.focused,
+#library .library-saved-picker-row .library-download-toggle:focus-visible {
   color: var(--secondary-color);
 }
 
 #library .library-saved-picker-row .library-filter-toggle.has-active-filters::after {
   top: 5px;
   right: 5px;
+}
+
+/* Downloaded lives inside Saved now. Its active download queue sits above the
+   completed offline library, and only exists while there is something to show. */
+#library .library-download-activity {
+  margin-bottom: 30px;
+}
+
+#library .library-download-activity.is-collapsed {
+  margin-bottom: 18px;
+}
+
+#library .library-download-activity-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+  text-align: left;
+  cursor: pointer;
+}
+
+#library .library-download-activity-toggle.focused,
+#library .library-download-activity-toggle:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+#library .library-download-activity-title {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+#library .library-download-activity-count {
+  display: inline-grid;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  place-items: center;
+  border-radius: 999px;
+  background: rgb(var(--secondary-color-rgb) / 0.24);
+  color: var(--text-color);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+#library .library-download-activity-toggle .material-icons {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: 22px;
+}
+
+#library .library-download-activity .library-download-manager {
+  gap: 18px;
+  padding-bottom: 0;
+}
+
+#library .library-download-activity .library-download-manager-section h2 {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+#library .library-downloaded-heading {
+  margin: 0 0 14px;
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.15;
 }

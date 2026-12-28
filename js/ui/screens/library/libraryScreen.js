@@ -540,7 +540,9 @@ export const LibraryScreen = {
     this.pendingHydrationState = null;
     this.pendingPresentationModeScroll = false;
     this.downloadedView =
-      Platform.isBrowser() && String(params?.initialTab || "").toLowerCase() === "downloaded";
+      Platform.isBrowser() &&
+      (String(params?.initialTab || "").toLowerCase() === "downloaded" ||
+        Boolean(params?.downloadManager));
     this.downloadedType = "all";
     this.downloadedPickerOpen = false;
     this.downloadedPickerFocusIndex = 0;
@@ -548,8 +550,8 @@ export const LibraryScreen = {
     this.offlineArtworkResolver = Platform.isBrowser()
       ? createBrowserOfflineArtworkResolver()
       : null;
-    this.downloadManagerView = Boolean(params?.downloadManager);
     this.downloadManagerJobs = [];
+    this.downloadManagerCollapsed = false;
     this.calendarView = false;
     this.calendarViewMode = this.layoutPrefs?.calendarViewMode === "agenda" ? "agenda" : "month";
     this.offlineDownloadsUnsubscribe = null;
@@ -678,10 +680,6 @@ export const LibraryScreen = {
     return Platform.isBrowser() && this.downloadedView === true;
   },
 
-  isDownloadManagerView() {
-    return Platform.isBrowser() && this.downloadManagerView === true;
-  },
-
   isCalendarView() {
     return Platform.isBrowser() && this.calendarView === true;
   },
@@ -706,10 +704,6 @@ export const LibraryScreen = {
     } else {
       void CalendarScreen.mountEmbedded?.(host);
     }
-  },
-
-  hasManageableDownloads() {
-    return this.downloadManagerJobs.length > 0;
   },
 
   async refreshOfflineLibraryViews() {
@@ -926,18 +920,6 @@ export const LibraryScreen = {
     const search = inlineSearch
       ? this.renderLibrarySearchField(state)
       : this.renderLibrarySearchButton();
-    if (this.isDownloadManagerView()) {
-      // The filter has nothing to act on here, but the button has to stay:
-      // it is the way back out.
-      return `
-        <section class="library-picker-groups library-downloaded-picker-groups" id="libraryPickerGroupsMount">
-          <div class="library-picker-row library-downloaded-filter-row is-manager-only${toolbarClass}">
-            ${search}
-            ${this.renderDownloadManagerButton()}
-          </div>
-        </section>
-      `;
-    }
     if (this.isCalendarView()) {
       return `
         <section class="library-picker-groups library-saved-picker-groups" id="libraryPickerGroupsMount">
@@ -950,11 +932,12 @@ export const LibraryScreen = {
     }
     if (this.isDownloadedView()) {
       return `
-        <section class="library-picker-groups library-downloaded-picker-groups" id="libraryPickerGroupsMount">
-          <div class="library-picker-row library-downloaded-filter-row${toolbarClass}">
+        <section class="library-picker-groups library-saved-picker-groups library-downloaded-picker-groups" id="libraryPickerGroupsMount">
+          <div class="library-picker-row library-saved-picker-row library-primary-filter-row library-downloaded-filter-row${toolbarClass}">
             ${this.renderDownloadedTypePicker()}
             ${search}
-            ${this.renderDownloadManagerButton()}
+            ${this.renderDownloadButton()}
+            ${this.renderCalendarButton()}
           </div>
         </section>
       `;
@@ -1140,6 +1123,7 @@ export const LibraryScreen = {
                     aria-label="${escapeHtml(t("library_filter_toggle", {}, "Filters"))}">
               ${iconSvg(LIBRARY_FILTER_ICON, "library-filter-toggle-icon")}
             </button>
+            ${this.renderDownloadButton()}
             ${this.renderCalendarButton()}
           </div>
         </section>
@@ -1234,8 +1218,7 @@ export const LibraryScreen = {
       !Platform.isBrowser() ||
       !this.controller ||
       this.isCalendarView() ||
-      this.isDownloadedView() ||
-      this.isDownloadManagerView()
+      this.isDownloadedView()
     ) {
       return;
     }
@@ -1344,14 +1327,17 @@ export const LibraryScreen = {
   },
 
   renderLibraryContentArea(state) {
-    if (this.isDownloadManagerView()) {
-      return `<div id="libraryContentAreaMount">${this.renderDownloadManagerContent()}</div>`;
-    }
     if (this.isCalendarView()) {
       return `<div id="libraryContentAreaMount" class="library-calendar-view"><div id="libraryCalendarHost" class="library-calendar-host"></div></div>`;
     }
     if (this.isDownloadedView()) {
-      return `<div id="libraryContentAreaMount">${this.renderDownloadedLibraryContent()}</div>`;
+      return `<div id="libraryContentAreaMount">
+        ${this.renderDownloadActivity()}
+        <section class="library-downloaded-section">
+          <h2 class="library-downloaded-heading">${escapeHtml(t("library_downloaded", {}, "Downloaded"))}</h2>
+          ${this.renderDownloadedLibraryContent()}
+        </section>
+      </div>`;
     }
     // Saved and Cloud are both lists of things that live elsewhere. Offline,
     // their artwork cannot load and none of them can be opened, so the shelf
@@ -1430,7 +1416,7 @@ export const LibraryScreen = {
   },
 
   getLibrarySearchPlaceholder(state) {
-    if (this.isDownloadedView() || this.isDownloadManagerView()) {
+    if (this.isDownloadedView()) {
       return t("library_search_downloads", {}, "Search downloads");
     }
     if (state?.viewMode === LIBRARY_VIEW_MODE.CLOUD) {
@@ -1471,13 +1457,13 @@ export const LibraryScreen = {
     const showServersTab = hasConfiguredMediaServer();
     return `
       <div class="library-view-mode-row">
-        <button class="library-view-mode-button focusable${!this.isDownloadedView() && !this.isDownloadManagerView() && state.viewMode === LIBRARY_VIEW_MODE.SAVED ? " selected" : ""}"
+        <button class="library-view-mode-button focusable${this.isDownloadedView() || state.viewMode === LIBRARY_VIEW_MODE.SAVED ? " selected" : ""}"
                 data-action="selectLibraryViewMode" data-view-mode="saved">
           ${escapeHtml(t("library_source_saved", {}, "Saved"))}
         </button>
         ${
           showCloudTab
-            ? `<button class="library-view-mode-button focusable${!this.isDownloadedView() && !this.isDownloadManagerView() && state.viewMode === LIBRARY_VIEW_MODE.CLOUD ? " selected" : ""}"
+            ? `<button class="library-view-mode-button focusable${!this.isDownloadedView() && state.viewMode === LIBRARY_VIEW_MODE.CLOUD ? " selected" : ""}"
                 data-action="selectLibraryViewMode" data-view-mode="cloud">
           ${escapeHtml(t("library_source_cloud", {}, "Cloud"))}
         </button>`
@@ -1485,52 +1471,63 @@ export const LibraryScreen = {
         }
         ${
           showServersTab
-            ? `<button class="library-view-mode-button focusable${!this.isDownloadedView() && !this.isDownloadManagerView() && state.viewMode === LIBRARY_VIEW_MODE.SERVERS ? " selected" : ""}"
+            ? `<button class="library-view-mode-button focusable${!this.isDownloadedView() && state.viewMode === LIBRARY_VIEW_MODE.SERVERS ? " selected" : ""}"
                 data-action="selectLibraryViewMode" data-view-mode="servers">
           ${escapeHtml(t("library_source_servers", {}, "Servers"))}
         </button>`
-            : ""
-        }
-        ${
-          Platform.isBrowser()
-            ? `<button class="library-view-mode-button focusable${this.isDownloadedView() || this.isDownloadManagerView() ? " selected" : ""}"
-                       data-action="selectDownloadedLibraryView" data-view-mode="downloaded">
-                 Downloaded
-               </button>`
             : ""
         }
       </div>
     `;
   },
 
-  renderDownloadManagerButton() {
+  renderDownloadButton() {
     if (!Platform.isBrowser()) {
       return "";
     }
-    const count = this.downloadManagerJobs.length;
+    const count = (this.downloadManagerJobs || []).length;
+    const active = this.isDownloadedView();
     return `
-      <button class="library-download-manager-button library-toolbar-icon focusable${this.isDownloadManagerView() ? " is-active" : ""}"
+      <button class="library-download-toggle library-toolbar-icon focusable${active ? " is-active" : ""}"
               type="button"
-              data-action="selectDownloadManagerLibraryView"
-              data-view-mode="download-manager"
-              aria-pressed="${this.isDownloadManagerView() ? "true" : "false"}"
-              aria-label="${escapeHtml(
-                this.isDownloadManagerView()
-                  ? t("library_download_manager_back", {}, "Back to downloaded")
-                  : t("library_download_manager", {}, "Download manager")
-              )}">
-        <span class="material-icons" aria-hidden="true">${
-          this.isDownloadManagerView() ? "arrow_back" : "downloading"
-        }</span>
-        ${count ? `<span class="library-download-manager-count">${count}</span>` : ""}
+              data-action="toggleDownloadedLibraryView"
+              aria-pressed="${active ? "true" : "false"}"
+              aria-label="${escapeHtml(t("library_downloaded", {}, "Downloaded"))}">
+        <span class="material-icons" aria-hidden="true">${active ? "download_done" : "download"}</span>
+        ${count ? `<span class="library-download-toggle-count" aria-hidden="true">${count}</span>` : ""}
       </button>
     `;
   },
 
-  renderDownloadManagerContent() {
-    const jobs = this.applyLibrarySearch(this.downloadManagerJobs || []);
+  renderDownloadActivity() {
+    const jobs = this.downloadManagerJobs || [];
     if (!jobs.length) {
-      return `<section class="library-empty-state"><h3 class="library-empty-title">No active downloads</h3><p class="library-empty-subtitle">Completed downloads are available in Downloaded.</p></section>`;
+      return "";
+    }
+    const collapsed = Boolean(this.downloadManagerCollapsed);
+    return `
+      <section class="library-download-activity${collapsed ? " is-collapsed" : ""}" aria-label="${escapeHtml(
+        t("library_download_manager", {}, "Download manager")
+      )}">
+        <button class="library-download-activity-toggle focusable${collapsed ? "" : " is-expanded"}"
+                type="button"
+                data-action="toggleDownloadManagerPanel"
+                aria-expanded="${collapsed ? "false" : "true"}">
+          <span class="library-download-activity-title">${escapeHtml(
+            t("library_download_manager", {}, "Download manager")
+          )}</span>
+          <span class="library-download-activity-count">${jobs.length}</span>
+          <span class="material-icons" aria-hidden="true">${collapsed ? "expand_more" : "expand_less"}</span>
+        </button>
+        ${collapsed ? "" : this.renderDownloadManagerContent()}
+      </section>
+    `;
+  },
+
+  renderDownloadManagerContent() {
+    const jobs = this.downloadManagerJobs || [];
+    if (!jobs.length) {
+      return "";
     }
     const queued = orderQueuedBrowserOfflineDownloads(jobs);
     const groups = [
@@ -3304,7 +3301,6 @@ export const LibraryScreen = {
         this.calendarViewMode =
           LayoutPreferences.get().calendarViewMode === "agenda" ? "agenda" : "month";
         this.downloadedView = false;
-        this.downloadManagerView = false;
       }
       this.downloadedPickerOpen = false;
       this.controller.closePicker();
@@ -3374,31 +3370,24 @@ export const LibraryScreen = {
     if (action === "selectLibraryViewMode") {
       this.closeCalendarView();
       this.downloadedView = false;
-      this.downloadManagerView = false;
       this.downloadedPickerOpen = false;
       await this.controller.selectViewMode(String(node.dataset.viewMode || "saved"));
       return;
     }
-    if (action === "selectDownloadedLibraryView") {
+    if (action === "toggleDownloadedLibraryView") {
       this.closeCalendarView();
-      this.downloadedView = true;
-      this.downloadManagerView = false;
+      this.downloadedView = !this.downloadedView;
       this.downloadedPickerOpen = false;
+      this.downloadedPickerFocusIndex = 0;
+      if (this.downloadedView) {
+        this.downloadManagerCollapsed = false;
+      }
       this.controller.closePicker();
       this.requestRender();
       return;
     }
-    if (action === "selectDownloadManagerLibraryView") {
-      // The queue being empty is itself worth seeing, so the manager opens
-      // whether or not anything is downloading. Pressing the same button again
-      // is the way back: the Downloaded tab stays lit while the manager is
-      // open, so pressing it reads as a no-op.
-      const toManager = !this.isDownloadManagerView();
-      this.closeCalendarView();
-      this.downloadManagerView = toManager;
-      this.downloadedView = !toManager;
-      this.downloadedPickerOpen = false;
-      this.controller.closePicker();
+    if (action === "toggleDownloadManagerPanel") {
+      this.downloadManagerCollapsed = !this.downloadManagerCollapsed;
       this.requestRender();
       return;
     }

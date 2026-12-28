@@ -173,11 +173,11 @@ test("Library Saved toggles Calendar in place from a far-right toolbar button", 
     layoutPrefs: { hideCalendar },
     libraryFilterMenuOpen: false,
     isCalendarView: LibraryScreen.isCalendarView,
-    isDownloadManagerView: () => false,
     isDownloadedView: () => false,
     renderPresentationToggle: () => "",
     renderLibrarySearchButton: () => `<span data-search-stub></span>`,
     renderPicker: () => "",
+    renderDownloadButton: LibraryScreen.renderDownloadButton,
     renderCalendarButton: LibraryScreen.renderCalendarButton,
     renderCalendarViewSwitcher: LibraryScreen.renderCalendarViewSwitcher,
     controller: {
@@ -199,8 +199,12 @@ test("Library Saved toggles Calendar in place from a far-right toolbar button", 
 
   const saved = LibraryScreen.renderPickerGroups.call(makeScreen(), state);
   const filterIndex = saved.indexOf('data-action="toggleLibraryFilters"');
+  const downloadIndex = saved.indexOf('data-action="toggleDownloadedLibraryView"');
   const calendarIndex = saved.indexOf('data-action="selectCalendarLibraryView"');
-  assert.ok(filterIndex >= 0 && calendarIndex > filterIndex, "Calendar is the far-right action");
+  assert.ok(
+    filterIndex >= 0 && downloadIndex > filterIndex && calendarIndex > downloadIndex,
+    "Downloaded sits beside Calendar, which stays the far-right action"
+  );
   assert.match(saved, /aria-label="Calendar"/);
   assert.match(saved, /calendar_month/);
   assert.match(saved, /data-search-stub/);
@@ -223,7 +227,6 @@ test("Library Saved toggles Calendar in place from a far-right toolbar button", 
   const context = {
     calendarView: false,
     downloadedView: false,
-    downloadManagerView: false,
     controller: { closePicker() {} },
     isCalendarView: LibraryScreen.isCalendarView,
     closeCalendarView: LibraryScreen.closeCalendarView,
@@ -262,11 +265,11 @@ test("Library Saved keeps Type as a picker and folds the other filters into one 
     layoutPrefs: {},
     libraryFilterMenuOpen: true,
     isCalendarView: LibraryScreen.isCalendarView,
-    isDownloadManagerView: () => false,
     isDownloadedView: () => false,
     renderPresentationToggle: () => "",
     renderLibrarySearchButton: () => `<span data-search-stub></span>`,
     renderPicker: (picker) => `<span data-picker="${picker}"></span>`,
+    renderDownloadButton: () => `<span data-download-stub></span>`,
     renderCalendarButton: () => "",
     controller: {
       getSelectedTypeLabel: () => "All",
@@ -379,4 +382,130 @@ test("the library list re-reads when Back uncovers it", async () => {
   // Not the pull-to-refresh path: that one owns a spinner and a "synced"
   // message, and neither belongs to walking back into a screen.
   assert.doesNotMatch(onReveal, /refreshNow\(/);
+});
+
+test("Library no longer exposes Downloaded as a top-level tab and keeps Saved selected inside it", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const tabs = LibraryScreen.renderViewModeTabs.call(
+    { isDownloadedView: () => true },
+    { viewMode: "saved" }
+  );
+
+  assert.doesNotMatch(tabs, /data-view-mode="downloaded"/);
+  assert.match(
+    tabs,
+    /class="library-view-mode-button focusable selected"[\s\S]*?data-action="selectLibraryViewMode" data-view-mode="saved"/
+  );
+});
+
+test("Library Downloaded sits beside Calendar in the Saved toolbar and toggles the offline view", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const job = {
+    downloadId: "download-1",
+    status: "downloading",
+    title: "Offline Movie",
+    downloadedBytes: 10,
+    totalBytes: 20
+  };
+  const screen = {
+    downloadedView: true,
+    downloadedPickerOpen: false,
+    downloadedPickerFocusIndex: 0,
+    downloadManagerJobs: [job],
+    isDownloadedView: LibraryScreen.isDownloadedView,
+    isCalendarView: () => false,
+    renderDownloadedTypePicker: () => `<span data-downloaded-type></span>`,
+    renderLibrarySearchButton: () => `<span data-search-stub></span>`,
+    renderDownloadButton: LibraryScreen.renderDownloadButton,
+    renderCalendarButton: LibraryScreen.renderCalendarButton
+  };
+  const html = LibraryScreen.renderPickerGroups.call(screen, { viewMode: "saved" });
+  const downloadIndex = html.indexOf('data-action="toggleDownloadedLibraryView"');
+  const calendarIndex = html.indexOf('data-action="selectCalendarLibraryView"');
+
+  assert.ok(downloadIndex >= 0 && calendarIndex > downloadIndex, "Download sits beside Calendar");
+  assert.match(html, /aria-pressed="true"/);
+  assert.match(html, /library-download-toggle-count/);
+  assert.match(html, /data-downloaded-type/);
+  assert.match(html, /data-search-stub/);
+  assert.doesNotMatch(html, /toggleLibraryFilters/);
+
+  const renders = [];
+  const context = {
+    calendarView: false,
+    downloadedView: false,
+    downloadedPickerOpen: true,
+    downloadedPickerFocusIndex: 2,
+    downloadManagerCollapsed: true,
+    controller: { closePicker() {} },
+    isCalendarView: LibraryScreen.isCalendarView,
+    closeCalendarView: LibraryScreen.closeCalendarView,
+    requestRender() {
+      renders.push("render");
+    }
+  };
+  await LibraryScreen.activateNode.call(context, {
+    dataset: { action: "toggleDownloadedLibraryView" }
+  });
+  assert.equal(context.downloadedView, true);
+  assert.equal(context.downloadedPickerOpen, false);
+  assert.equal(context.downloadManagerCollapsed, false);
+  assert.equal(renders.length, 1);
+
+  await LibraryScreen.activateNode.call(context, {
+    dataset: { action: "toggleDownloadManagerPanel" }
+  });
+  assert.equal(context.downloadManagerCollapsed, true);
+  assert.equal(renders.length, 2);
+
+  context.downloadedPickerFocusIndex = 0;
+  await LibraryScreen.activateNode.call(context, {
+    dataset: { action: "toggleDownloadedLibraryView" }
+  });
+  assert.equal(context.downloadedView, false);
+  assert.equal(renders.length, 3);
+});
+
+test("Library Downloaded keeps active jobs above results and hides the manager when idle", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const screen = {
+    downloadManagerJobs: [],
+    downloadManagerCollapsed: false,
+    isDownloadedView: () => true,
+    isCalendarView: () => false,
+    renderDownloadActivity: LibraryScreen.renderDownloadActivity,
+    renderDownloadedLibraryContent: () => `<div data-downloaded-results></div>`,
+    renderDownloadManagerContent: LibraryScreen.renderDownloadManagerContent,
+    renderDownloadManagerCard: LibraryScreen.renderDownloadManagerCard,
+    applyLibrarySearch: () => {
+      throw new Error("download manager jobs must not follow the result search");
+    }
+  };
+
+  assert.equal(LibraryScreen.renderDownloadActivity.call(screen), "");
+
+  screen.downloadManagerJobs = [
+    {
+      downloadId: "download-1",
+      status: "downloading",
+      title: "Offline Movie",
+      downloadedBytes: 10,
+      totalBytes: 20
+    }
+  ];
+  const html = LibraryScreen.renderLibraryContentArea.call(screen, { viewMode: "saved" });
+
+  assert.match(html, /Download manager/);
+  assert.match(html, /library-download-manager-card/);
+  assert.match(html, /aria-expanded="true"/);
+  assert.ok(
+    html.indexOf("library-download-activity") < html.indexOf("data-downloaded-results"),
+    "active jobs sit above the completed results"
+  );
+
+  screen.downloadManagerCollapsed = true;
+  const collapsed = LibraryScreen.renderDownloadActivity.call(screen);
+  assert.match(collapsed, /aria-expanded="false"/);
+  assert.doesNotMatch(collapsed, /library-download-manager-card/);
+  assert.doesNotMatch(collapsed, /pauseOfflineDownload/);
 });

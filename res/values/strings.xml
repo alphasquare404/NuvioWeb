@@ -2012,6 +2012,7 @@
     <string name="library_source_trakt">TRAKT</string>
     <string name="library_source_saved">Saved</string>
     <string name="library_source_cloud">Cloud</string>
+    <string name="library_downloaded">Downloaded</string>
     <string name="library_watchlist">Watchlist</string>
     <string name="library_syncing_library">Syncing library\u2026</string>
     <string name="library_type_all">All</string>
