@@ -130,7 +130,7 @@ async function downloadSelectedSubtitleAfterVideo(download) {
         season: request.season,
         episode: request.episode,
         title: request.title,
-        year: request.year
+        year: request.year || download.year
       }
     );
     const outcomes = await allSettledInBatches(

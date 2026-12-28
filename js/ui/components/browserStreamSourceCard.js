@@ -11,6 +11,7 @@ import {
 } from "../../core/media/addonLogoCache.js";
 import {
   matchStreamBadges,
+  mergeStreamBadges,
   normalizeStreamBadgeChipColor
 } from "../../core/streams/streamBadgeRules.js";
 import { I18n } from "../../i18n/index.js";
@@ -147,6 +148,9 @@ function resolveBadgePlacement(settings = {}) {
 function renderBadgeImage(badge = {}) {
   const imageUrl = normalizeAddonLogoUrl(badge.imageURL);
   if (!imageUrl) return "";
+  const displayImageUrl = imageUrl.startsWith("data:")
+    ? imageUrl
+    : getCachedAddonLogoDisplayUrl(imageUrl) || imageUrl;
   const backgroundColor = normalizeStreamBadgeChipColor(badge.tagColor);
   const outlineColor = normalizeStreamBadgeChipColor(badge.borderColor);
   const textColor = normalizeStreamBadgeChipColor(badge.textColor);
@@ -159,15 +163,19 @@ function renderBadgeImage(badge = {}) {
     outlineColor ? `border-color:${outlineColor};` : "",
     textColor ? `color:${textColor};` : ""
   ].join("");
-  return `<span class="stream-route-stream-badge image${filled ? " filled" : ""}"${style ? ` style="${escapeHtml(style)}"` : ""}><img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(badge.name || "")}" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></span>`;
+  return `<span class="stream-route-stream-badge image${filled ? " filled" : ""}"${style ? ` style="${escapeHtml(style)}"` : ""}><img src="${escapeHtml(displayImageUrl)}" alt="${escapeHtml(badge.name || "")}" loading="lazy" decoding="async" referrerpolicy="no-referrer" /></span>`;
 }
 
 function renderBadges(stream, settings, enabled) {
   const label = renderFilenamePlaybackBadge(stream, settings);
-  const chips = (enabled ? matchStreamBadges(stream, settings?.rules) : [])
-    .slice(0, STREAM_BADGE_LIMIT)
-    .map(renderBadgeImage)
-    .filter(Boolean);
+  const badges = !enabled
+    ? []
+    : stream?.badgesFrozen === true
+      ? Array.isArray(stream.badges)
+        ? stream.badges
+        : []
+      : mergeStreamBadges(stream.badges, matchStreamBadges(stream, settings?.rules));
+  const chips = badges.slice(0, STREAM_BADGE_LIMIT).map(renderBadgeImage).filter(Boolean);
   if (
     enabled &&
     settings?.showFileSizeBadges !== false &&

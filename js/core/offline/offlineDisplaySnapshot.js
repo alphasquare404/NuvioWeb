@@ -45,13 +45,19 @@ export function mergeOfflineDisplaySnapshot(local = {}, remote = {}) {
   const remoteEpisode = remote?.episode || {};
   return {
     ...local,
-    ...Object.fromEntries(Object.entries(remote || {}).filter(([, value]) => value != null && value !== "" && (!Array.isArray(value) || value.length))),
+    ...Object.fromEntries(
+      Object.entries(remote || {}).filter(
+        ([, value]) => value != null && value !== "" && (!Array.isArray(value) || value.length)
+      )
+    ),
     genres: list(remote.genres).length ? list(remote.genres) : list(local.genres),
     writers: list(remote.writers).length ? list(remote.writers) : list(local.writers),
     directors: list(remote.directors).length ? list(remote.directors) : list(local.directors),
     episode: {
       ...localEpisode,
-      ...Object.fromEntries(Object.entries(remoteEpisode).filter(([, value]) => value != null && value !== ""))
+      ...Object.fromEntries(
+        Object.entries(remoteEpisode).filter(([, value]) => value != null && value !== "")
+      )
     }
   };
 }
@@ -60,7 +66,11 @@ export function mergeOfflineDisplaySnapshot(local = {}, remote = {}) {
 // picture that cannot be fetched. Offline, falling back to the remembered
 // remote logo drew a broken-image box above the title -- worse than the plain
 // text it was trying to improve on.
-export function applyOfflineDisplaySnapshot(meta = {}, snapshot = {}, { allowRemoteArtwork = true } = {}) {
+export function applyOfflineDisplaySnapshot(
+  meta = {},
+  snapshot = {},
+  { allowRemoteArtwork = true } = {}
+) {
   return {
     ...meta,
     name: first(meta.name, snapshot.title),
@@ -76,5 +86,55 @@ export function applyOfflineDisplaySnapshot(meta = {}, snapshot = {}, { allowRem
     country: first(meta.country, snapshot.country),
     language: first(meta.language, snapshot.language),
     logo: allowRemoteArtwork ? first(meta.logo, snapshot.logo) : meta.logo || null
+  };
+}
+
+/**
+ * Put the downloaded title's local artwork into the detail model. The hero
+ * prefers the TMDB "textless" plates, so a local poster/backdrop has to fill
+ * those fields too; otherwise the cached remote plate outranks the downloaded
+ * artwork (and is a broken image offline). `offlineArtwork` tells the hero
+ * resolvers not to read the TMDB plate cache for this title.
+ */
+export function applyOfflineDetailArtwork(meta = {}, artwork = {}, { offline = false } = {}) {
+  const localPoster = text(artwork.poster);
+  const localBackdrop = text(artwork.backdrop);
+  const localLogo = text(artwork.logo);
+  const hasHeroArtwork = Boolean(localPoster || localBackdrop || offline);
+  return {
+    ...meta,
+    poster: localPoster || (offline ? null : meta.poster) || null,
+    background:
+      localBackdrop ||
+      localPoster ||
+      (offline ? null : first(meta.background, meta.poster)) ||
+      null,
+    logo: localLogo || (offline ? null : meta.logo) || null,
+    ...(hasHeroArtwork
+      ? {
+          textlessPoster: localPoster || null,
+          textlessBackdrop: localBackdrop || null,
+          landscapePoster: null,
+          offlineArtwork: true
+        }
+      : {})
+  };
+}
+
+// TMDB enrichment runs after the first paint. Keep the downloaded hero art
+// after that pass as well, so a successful online enrichment cannot replace a
+// downloaded title's poster/backdrop with remote plates a moment after it was
+// already showing.
+export function retainOfflineDetailArtwork(meta = {}, offlineMeta = {}) {
+  if (offlineMeta?.offlineArtwork !== true) return meta;
+  return {
+    ...meta,
+    poster: offlineMeta.poster ?? null,
+    background: offlineMeta.background ?? null,
+    logo: offlineMeta.logo ?? null,
+    textlessPoster: offlineMeta.textlessPoster ?? null,
+    textlessBackdrop: offlineMeta.textlessBackdrop ?? null,
+    landscapePoster: offlineMeta.landscapePoster ?? null,
+    offlineArtwork: true
   };
 }

@@ -1,3 +1,5 @@
+import { matchStreamBadges, mergeStreamBadges } from "../streams/streamBadgeRules.js";
+
 // A stream's playback URL is a signed, short-lived secret. Download metadata
 // must never keep it, but the Downloaded card still has to look exactly like
 // the source card it came from. This snapshot keeps only the display fields the
@@ -109,10 +111,17 @@ function pickDebridCacheStatus(value) {
   return result;
 }
 
-function pickBadges(value) {
+function pickBadges(value, resolveImageUrl = null) {
   if (!Array.isArray(value)) return [];
   return value
-    .map((badge) => pickFields(badge, DISPLAY_BADGE_KEYS))
+    .map((badge) => {
+      const picked = pickFields(badge, DISPLAY_BADGE_KEYS);
+      if (picked.imageURL && typeof resolveImageUrl === "function") {
+        const resolved = resolveImageUrl(picked.imageURL);
+        if (resolved) picked.imageURL = resolved;
+      }
+      return picked;
+    })
     .filter((badge) => Object.keys(badge).length > 0);
 }
 
@@ -145,7 +154,10 @@ function filenameFromUrl(value) {
   }
 }
 
-export function createOfflineStreamCardSnapshot(stream = {}) {
+export function createOfflineStreamCardSnapshot(
+  stream = {},
+  { badgeRules = null, resolveBadgeImageUrl = null } = {}
+) {
   const source = plainObject(stream);
   const raw = plainObject(source.raw);
   const hints = source.behaviorHints || raw.behaviorHints || {};
@@ -169,6 +181,10 @@ export function createOfflineStreamCardSnapshot(stream = {}) {
   const addonLogo = source.addonLogo ?? raw.addonLogo ?? "";
   const behaviorHints = pickBehaviorHints(hints);
   const streamPresentation = pickFields(presentation, DISPLAY_PRESENTATION_KEYS);
+  const badges = mergeStreamBadges(
+    source.badges || raw.badges,
+    badgeRules ? matchStreamBadges(source, badgeRules) : []
+  );
   const snapshot = {
     id: text(source.id || source.streamId),
     name: text(source.name),
@@ -199,7 +215,8 @@ export function createOfflineStreamCardSnapshot(stream = {}) {
     behaviorHints,
     streamPresentation,
     clientResolve: pickClientResolve(resolve),
-    badges: pickBadges(source.badges || raw.badges),
+    badges: pickBadges(badges, resolveBadgeImageUrl),
+    badgesFrozen: true,
     debridCacheStatus: pickDebridCacheStatus(source.debridCacheStatus || raw.debridCacheStatus),
     streamOrigin: pickStreamOrigin(source.streamOrigin || raw.streamOrigin),
     raw: {

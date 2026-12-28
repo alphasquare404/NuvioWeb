@@ -60,3 +60,10 @@ test("artwork fetch bypasses an image already cached without CORS approval", asy
   const source = await readFile(new URL("./browserOfflineDownloads.js", import.meta.url), "utf8");
   assert.match(source, /fetch\(url,\s*\{[^}]*cache:\s*"reload"[^}]*\}\)/s);
 });
+
+test("shared series artwork checks its cached file before fetching again", async () => {
+  const source = await readFile(new URL("./browserOfflineDownloads.js", import.meta.url), "utf8");
+  assert.match(source, /sharedSeriesArtworkFileName\(download,\s*kind,\s*url\)/);
+  assert.match(source, /if \(await artworkFileExists\(fileName\)\) return fileName;/);
+  assert.match(source, /const artworkFileJobs = new Map\(\);/);
+});

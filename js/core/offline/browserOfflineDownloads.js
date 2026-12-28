@@ -1,5 +1,7 @@
 import { DirectDebridResolver } from "../debrid/directDebridResolver.js";
 import { clientMediaUrlResolver } from "../streams/clientMediaUrlResolver.js";
+import { getCachedAddonLogoDisplayUrl } from "../media/addonLogoCache.js";
+import { StreamBadgeSettingsStore } from "../../data/local/streamBadgeSettingsStore.js";
 import { subtitleReleaseName } from "../../domain/model/subtitle.js";
 import {
   createOfflineMediaId,
@@ -17,8 +19,20 @@ import {
   offlineSubtitleExtension
 } from "./offlineSubtitleIdentity.js";
 import { summarizeBrowserOfflineStorage } from "./browserOfflineStorageState.js";
-import { createOfflineDisplaySnapshot, mergeOfflineDisplaySnapshot } from "./offlineDisplaySnapshot.js";
+import {
+  createOfflineDisplaySnapshot,
+  mergeOfflineDisplaySnapshot
+} from "./offlineDisplaySnapshot.js";
 import { createOfflineStreamCardSnapshot } from "./offlineStreamCard.js";
+import {
+  hydrateEpisodeDownload,
+  isSharedSeriesEpisode,
+  mergeSeriesPackage,
+  seriesPackageFromDownload,
+  seriesPackageHasContent,
+  sharedSeriesArtworkFileName,
+  stripSeriesFromEpisode
+} from "./offlineSeriesPackage.js";
 import {
   createBrowserOfflineDownloadRequestInit,
   getBrowserOfflineResumePlan,
@@ -49,9 +63,10 @@ export {
 } from "./offlineSubtitleIdentity.js";
 
 const DATABASE_NAME = "nuvio-offline-downloads";
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const DOWNLOAD_STORE = "downloads";
 const SUBTITLE_STORE = "subtitles";
+const SERIES_STORE = "series";
 const OPFS_DIRECTORY_NAME = "nuvio-downloads";
 const OPFS_SUBTITLE_DIRECTORY_NAME = "subtitles";
 const OPFS_ARTWORK_DIRECTORY_NAME = "artwork";
@@ -71,7 +86,9 @@ function text(value) {
 }
 
 function safeIdentityPart(value) {
-  return text(value).replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+  return text(value)
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 
 function safePublicUrl(value) {
@@ -144,6 +161,9 @@ function openDatabase() {
         if (!database.objectStoreNames.contains(SUBTITLE_STORE)) {
           database.createObjectStore(SUBTITLE_STORE, { keyPath: "subtitleId" });
         }
+        if (!database.objectStoreNames.contains(SERIES_STORE)) {
+          database.createObjectStore(SERIES_STORE, { keyPath: "seriesId" });
+        }
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error || new Error("Could not open offline storage."));
@@ -165,7 +185,8 @@ async function withStore(mode, callback) {
       return;
     }
     transaction.oncomplete = () => resolve(result?.result ?? result);
-    transaction.onerror = () => reject(transaction.error || result?.error || new Error("Offline storage failed."));
+    transaction.onerror = () =>
+      reject(transaction.error || result?.error || new Error("Offline storage failed."));
     transaction.onabort = () => reject(transaction.error || new Error("Offline storage aborted."));
   });
 }
@@ -183,15 +204,20 @@ async function withSubtitleStore(mode, callback) {
       return;
     }
     transaction.oncomplete = () => resolve(result?.result ?? result);
-    transaction.onerror = () => reject(transaction.error || result?.error || new Error("Offline subtitle storage failed."));
-    transaction.onabort = () => reject(transaction.error || new Error("Offline subtitle storage aborted."));
+    transaction.onerror = () =>
+      reject(transaction.error || result?.error || new Error("Offline subtitle storage failed."));
+    transaction.onabort = () =>
+      reject(transaction.error || new Error("Offline subtitle storage aborted."));
   });
 }
 
 async function readDownload(downloadId) {
   const database = await openDatabase();
   return new Promise((resolve, reject) => {
-    const request = database.transaction(DOWNLOAD_STORE, "readonly").objectStore(DOWNLOAD_STORE).get(downloadId);
+    const request = database
+      .transaction(DOWNLOAD_STORE, "readonly")
+      .objectStore(DOWNLOAD_STORE)
+      .get(downloadId);
     request.onsuccess = () => resolve(request.result || null);
     request.onerror = () => reject(request.error || new Error("Could not read offline download."));
   });
@@ -200,16 +226,123 @@ async function readDownload(downloadId) {
 async function listAllDownloads() {
   const database = await openDatabase();
   return new Promise((resolve, reject) => {
-    const request = database.transaction(DOWNLOAD_STORE, "readonly").objectStore(DOWNLOAD_STORE).getAll();
+    const request = database
+      .transaction(DOWNLOAD_STORE, "readonly")
+      .objectStore(DOWNLOAD_STORE)
+      .getAll();
     request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
     request.onerror = () => reject(request.error || new Error("Could not list offline downloads."));
   });
 }
 
+async function withSeriesStore(mode, callback) {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(SERIES_STORE, mode);
+    const store = transaction.objectStore(SERIES_STORE);
+    let result;
+    try {
+      result = callback(store);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    transaction.oncomplete = () => resolve(result?.result ?? result);
+    transaction.onerror = () =>
+      reject(transaction.error || result?.error || new Error("Offline series storage failed."));
+    transaction.onabort = () =>
+      reject(transaction.error || result?.error || new Error("Offline series storage aborted."));
+  });
+}
+
+async function readSeriesRecord(seriesId) {
+  const id = text(seriesId);
+  if (!id) return null;
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const request = database
+      .transaction(SERIES_STORE, "readonly")
+      .objectStore(SERIES_STORE)
+      .get(id);
+    request.onsuccess = () => resolve(request.result || null);
+    request.onerror = () => reject(request.error || new Error("Could not read offline series."));
+  });
+}
+
+async function listSeriesRecords() {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const request = database
+      .transaction(SERIES_STORE, "readonly")
+      .objectStore(SERIES_STORE)
+      .getAll();
+    request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
+    request.onerror = () => reject(request.error || new Error("Could not list offline series."));
+  });
+}
+
+async function writeSeriesRecord(series) {
+  if (!series?.seriesId) return null;
+  await withSeriesStore("readwrite", (store) => store.put(series));
+  return series;
+}
+
+async function removeSeriesRecord(seriesId) {
+  if (!seriesId) return;
+  await withSeriesStore("readwrite", (store) => store.delete(seriesId));
+}
+
+async function markSeriesMetadataEnriched(seriesId) {
+  const id = text(seriesId);
+  if (!id) return null;
+  const existing = await readSeriesRecord(id);
+  if (!existing || existing.metadataEnriched === true) return existing;
+  return writeSeriesRecord({ ...existing, metadataEnriched: true });
+}
+
+async function readSeriesForDownload(raw) {
+  if (!isSharedSeriesEpisode(raw)) return null;
+  return readSeriesRecord(raw.seriesPackageId);
+}
+
+function hydrateStoredDownload(raw, seriesById = null) {
+  if (!isSharedSeriesEpisode(raw)) return raw;
+  const seriesId = text(raw.seriesPackageId);
+  const series =
+    seriesById instanceof Map
+      ? seriesById.get(seriesId)
+      : seriesById?.seriesId === seriesId
+        ? seriesById
+        : null;
+  return series ? hydrateEpisodeDownload(raw, series) : raw;
+}
+
+async function hydrateDownload(raw) {
+  if (!raw) return raw;
+  return hydrateStoredDownload(raw, await readSeriesForDownload(raw));
+}
+
 async function writeDownload(download) {
-  await withStore("readwrite", (store) => store.put(download));
-  notify(download);
-  return download;
+  let stored = download;
+  let series = null;
+  if (isSharedSeriesEpisode(download)) {
+    const incoming = seriesPackageFromDownload(download);
+    const existing = await readSeriesRecord(download.seriesPackageId);
+    if (!existing || seriesPackageHasContent(incoming)) {
+      const merged = mergeSeriesPackage(existing, incoming);
+      if (merged) series = await writeSeriesRecord(merged);
+    } else {
+      series = existing;
+    }
+    stored = stripSeriesFromEpisode(download);
+  }
+  await withStore("readwrite", (store) => store.put(stored));
+  const hydrated = hydrateStoredDownload(
+    stored,
+    series ? new Map([[series.seriesId, series]]) : null
+  );
+  notify(hydrated);
+  return hydrated;
 }
 
 async function removeMetadata(downloadId) {
@@ -220,7 +353,10 @@ async function removeMetadata(downloadId) {
 async function listAllOfflineSubtitles() {
   const database = await openDatabase();
   return new Promise((resolve, reject) => {
-    const request = database.transaction(SUBTITLE_STORE, "readonly").objectStore(SUBTITLE_STORE).getAll();
+    const request = database
+      .transaction(SUBTITLE_STORE, "readonly")
+      .objectStore(SUBTITLE_STORE)
+      .getAll();
     request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
     request.onerror = () => reject(request.error || new Error("Could not list offline subtitles."));
   });
@@ -229,7 +365,10 @@ async function listAllOfflineSubtitles() {
 async function readOfflineSubtitle(subtitleId) {
   const database = await openDatabase();
   return new Promise((resolve, reject) => {
-    const request = database.transaction(SUBTITLE_STORE, "readonly").objectStore(SUBTITLE_STORE).get(subtitleId);
+    const request = database
+      .transaction(SUBTITLE_STORE, "readonly")
+      .objectStore(SUBTITLE_STORE)
+      .get(subtitleId);
     request.onsuccess = () => resolve(request.result || null);
     request.onerror = () => reject(request.error || new Error("Could not read offline subtitle."));
   });
@@ -259,11 +398,24 @@ function artworkFileName(downloadId, kind) {
   return `${safeIdentityPart(downloadId) || "download"}-${kind}.image`;
 }
 
+async function artworkFileExists(fileName) {
+  if (!fileName) return false;
+  try {
+    await (await getArtworkDirectory(false)).getFileHandle(fileName);
+    return true;
+  } catch (error) {
+    if (error?.name === "NotFoundError") return false;
+    throw error;
+  }
+}
+
 function offlineArtworkTargets(download = {}) {
   const snapshot = download.displaySnapshot || {};
   const episode = download.contentType === "episode";
   return {
-    poster: episode ? snapshot.episode?.still || download.poster : snapshot.poster || download.poster,
+    poster: episode
+      ? snapshot.episode?.still || download.poster
+      : snapshot.poster || download.poster,
     backdrop: snapshot.backdrop || download.backdrop,
     seriesPoster: episode ? snapshot.poster : "",
     logo: snapshot.logo
@@ -280,15 +432,13 @@ export function offlineArtworkNeedsCapture(download = {}) {
   const targets = offlineArtworkTargets(download);
   return Boolean(
     (!download.localPosterFile && artworkUrl(targets.poster)) ||
-      (!download.localBackdropFile && artworkUrl(targets.backdrop)) ||
-      (!download.localSeriesPosterFile && artworkUrl(targets.seriesPoster)) ||
-      (!download.localLogoFile && artworkUrl(targets.logo))
+    (!download.localBackdropFile && artworkUrl(targets.backdrop)) ||
+    (!download.localSeriesPosterFile && artworkUrl(targets.seriesPoster)) ||
+    (!download.localLogoFile && artworkUrl(targets.logo))
   );
 }
 
-async function cacheArtwork(download, kind, sourceUrl) {
-  const url = safePublicUrl(sourceUrl);
-  if (!url || !isHttpUrl(url)) return "";
+async function fetchArtworkFile(download, kind, url, fileName) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   let image;
@@ -299,11 +449,20 @@ async function cacheArtwork(download, kind, sourceUrl) {
     const response = await fetch(url, { signal: controller.signal, cache: "reload" });
     if (!response.ok) return "";
     image = await response.blob();
-  } finally { clearTimeout(timeout); }
-  if (!image.size || !String(image.type || "").toLowerCase().startsWith("image/")) return "";
-  const fileName = artworkFileName(download.downloadId, kind);
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (
+    !image.size ||
+    !String(image.type || "")
+      .toLowerCase()
+      .startsWith("image/")
+  )
+    return "";
   const directory = await getArtworkDirectory(true);
-  const writable = await (await directory.getFileHandle(fileName, { create: true })).createWritable();
+  const writable = await (
+    await directory.getFileHandle(fileName, { create: true })
+  ).createWritable();
   try {
     await writable.write(image);
   } finally {
@@ -312,12 +471,40 @@ async function cacheArtwork(download, kind, sourceUrl) {
   return fileName;
 }
 
+const artworkFileJobs = new Map();
+
+async function cacheArtwork(download, kind, sourceUrl) {
+  const url = safePublicUrl(sourceUrl);
+  if (!url || !isHttpUrl(url)) return "";
+  if (!isSharedSeriesEpisode(download)) {
+    return fetchArtworkFile(download, kind, url, artworkFileName(download.downloadId, kind));
+  }
+  const fileName = sharedSeriesArtworkFileName(download, kind, url);
+  if (await artworkFileExists(fileName)) return fileName;
+  const pending = artworkFileJobs.get(fileName);
+  if (pending) return pending;
+  const job = (async () => {
+    if (await artworkFileExists(fileName)) return fileName;
+    return fetchArtworkFile(download, kind, url, fileName);
+  })();
+  artworkFileJobs.set(fileName, job);
+  try {
+    return await job;
+  } finally {
+    if (artworkFileJobs.get(fileName) === job) artworkFileJobs.delete(fileName);
+  }
+}
+
 const artworkJobs = new Map();
 function captureOfflineArtwork(download) {
   const id = download.downloadId;
-  const job = (artworkJobs.get(id) || Promise.resolve()).catch(() => {}).then(() => captureOfflineArtworkFiles(download));
+  const job = (artworkJobs.get(id) || Promise.resolve())
+    .catch(() => {})
+    .then(() => captureOfflineArtworkFiles(download));
   artworkJobs.set(id, job);
-  void job.finally(() => { if (artworkJobs.get(id) === job) artworkJobs.delete(id); });
+  void job.finally(() => {
+    if (artworkJobs.get(id) === job) artworkJobs.delete(id);
+  });
   return job;
 }
 async function captureOfflineArtworkFiles(download) {
@@ -330,7 +517,11 @@ async function captureOfflineArtworkFiles(download) {
       cacheArtwork(download, "logo", targets.logo)
     ]);
     const keys = ["localPosterFile", "localBackdropFile", "localSeriesPosterFile", "localLogoFile"];
-    const patch = Object.fromEntries(results.flatMap((result, index) => result.status === "fulfilled" && result.value ? [[keys[index], result.value]] : []));
+    const patch = Object.fromEntries(
+      results.flatMap((result, index) =>
+        result.status === "fulfilled" && result.value ? [[keys[index], result.value]] : []
+      )
+    );
     if (Object.keys(patch).length) await updateBrowserOfflineDownload(download.downloadId, patch);
   } catch (_) {
     // Artwork is optional enrichment; a media copy must remain usable without it.
@@ -338,7 +529,7 @@ async function captureOfflineArtworkFiles(download) {
 }
 
 export async function getBrowserOfflineArtwork(downloadId, kind = "poster") {
-  const download = await readDownload(downloadId);
+  const download = await getOfflineDownload(downloadId);
   const fileName =
     kind === "backdrop"
       ? download?.localBackdropFile
@@ -346,10 +537,14 @@ export async function getBrowserOfflineArtwork(downloadId, kind = "poster") {
         ? download?.localSeriesPosterFile
         : kind === "logo"
           ? download?.localLogoFile
-        : download?.localPosterFile;
+          : download?.localPosterFile;
   if (download?.status !== "completed" || !fileName) return null;
   try {
-    const file = await (await getArtworkDirectory(false)).getFileHandle(fileName).then((handle) => handle.getFile());
+    const file = await (
+      await getArtworkDirectory(false)
+    )
+      .getFileHandle(fileName)
+      .then((handle) => handle.getFile());
     return { download, file };
   } catch (_) {
     return null;
@@ -466,24 +661,37 @@ function buildMetadata(input, downloadId, fileName) {
     episodeRuntimeMinutes: Number(input.episodeRuntimeMinutes || input.runtimeMinutes || 0) || 0,
     displaySnapshot: createOfflineDisplaySnapshot(input.displaySnapshot || input),
     offlineMetadataStatus: "pending",
-    year: text(input.year || input.releaseYear || input.releaseInfo).match(/\b(19|20)\d{2}\b/)?.[0] || "",
+    year:
+      text(input.year || input.releaseYear || input.releaseInfo).match(/\b(19|20)\d{2}\b/)?.[0] ||
+      "",
     contentType,
     mediaId: text(input.mediaId || input.itemId || input.tmdbId || input.imdbId),
-    mediaIdType: text(input.mediaIdType || (input.tmdbId ? "tmdb" : input.imdbId ? "imdb" : "item")),
+    mediaIdType: text(
+      input.mediaIdType || (input.tmdbId ? "tmdb" : input.imdbId ? "imdb" : "item")
+    ),
     movieId: contentType === "movie" ? text(input.movieId || input.mediaId || input.itemId) : "",
     seriesId: contentType === "episode" ? seriesId : "",
-    seriesTitle: contentType === "episode" ? text(input.seriesTitle || input.itemTitle || input.title) : "",
+    seriesPackageId: contentType === "episode" ? seriesId : "",
+    seriesTitle:
+      contentType === "episode" ? text(input.seriesTitle || input.itemTitle || input.title) : "",
     seasonNumber: contentType === "episode" && Number.isFinite(seasonNumber) ? seasonNumber : null,
-    episodeNumber: contentType === "episode" && Number.isFinite(episodeNumber) ? episodeNumber : null,
+    episodeNumber:
+      contentType === "episode" && Number.isFinite(episodeNumber) ? episodeNumber : null,
     episodeId: contentType === "episode" ? text(input.episodeId || input.videoId) : "",
     sourceName: text(input.sourceName || input.addonName),
     // The Downloaded section on StreamScreen renders the same card as the
     // source list. Save its display data with the copy instead of hoping the
-    // source is still returned online after a restart.
-    streamCard: createOfflineStreamCardSnapshot(input.stream),
+    // source is still returned online after a restart. The presented badge set
+    // is frozen here too: it may come from imported Fusion rules, and those
+    // images are not guaranteed to be fetchable when the card is read offline.
+    streamCard: createOfflineStreamCardSnapshot(input.stream, {
+      badgeRules: StreamBadgeSettingsStore.snapshot().rules,
+      resolveBadgeImageUrl: (url) => getCachedAddonLogoDisplayUrl(url) || url
+    }),
     sourceAddonId: text(input.stream?.addonId || input.stream?.streamOrigin?.addonId),
     quality: text(input.stream?.quality || input.stream?.qualityValue),
-    videoSize: Number(input.stream?.behaviorHints?.videoSize || input.stream?.videoSize || 0) || null,
+    videoSize:
+      Number(input.stream?.behaviorHints?.videoSize || input.stream?.videoSize || 0) || null,
     filename: text(input.filename),
     mimeType: resolveMediaMimeType({
       declared: input.mimeType,
@@ -496,7 +704,10 @@ function buildMetadata(input, downloadId, fileName) {
     // Stream metadata is the durable total when a cross-origin response hides
     // Content-Length. It lets a later 206 range response pass the exact
     // remainder validation without ever appending an ambiguous response.
-    totalBytes: Number(input.stream?.behaviorHints?.videoSize || input.stream?.videoSize || input.videoSize || 0) || null,
+    totalBytes:
+      Number(
+        input.stream?.behaviorHints?.videoSize || input.stream?.videoSize || input.videoSize || 0
+      ) || null,
     opfsPath: `${OPFS_DIRECTORY_NAME}/${fileName}`,
     fileName,
     offlineSubtitle: subtitleSelection.descriptors[0] || null,
@@ -598,12 +809,16 @@ export function getOfflineSubtitleSelection(input = {}) {
   const descriptors = getSafeOfflineSubtitleDescriptors(
     input.offlineSubtitleDescriptors || input.offlineSubtitles || input.offlineSubtitle
   );
-  const mode = normalizeOfflineSubtitleMode(input.offlineSubtitleMode || input.subtitleMode, descriptors);
+  const mode = normalizeOfflineSubtitleMode(
+    input.offlineSubtitleMode || input.subtitleMode,
+    descriptors
+  );
   return { mode, descriptors: mode === "none" ? [] : descriptors };
 }
 
 function queuedRequestForInput(input = {}) {
   const subtitleSelection = getOfflineSubtitleSelection(input);
+  const episode = normalizeContentType(input.contentType || input.itemType) === "episode";
   return {
     contentType: text(input.contentType),
     itemType: text(input.itemType),
@@ -612,14 +827,16 @@ function queuedRequestForInput(input = {}) {
     tmdbId: text(input.tmdbId),
     imdbId: text(input.imdbId),
     seriesId: text(input.seriesId),
-    seriesTitle: text(input.seriesTitle),
+    // The shared series package owns these facts. The queue record already
+    // exists when a queued episode starts, so it can be hydrated from there.
+    seriesTitle: episode ? "" : text(input.seriesTitle),
     season: input.season ?? null,
     episode: input.episode ?? null,
     videoId: text(input.videoId),
     title: text(input.title),
-    year: text(input.year),
+    year: episode ? "" : text(input.year),
     poster: text(input.poster),
-    backdrop: text(input.backdrop),
+    backdrop: episode ? "" : text(input.backdrop),
     sourceName: text(input.sourceName),
     filename: text(input.filename),
     mimeType: text(input.mimeType),
@@ -634,10 +851,12 @@ function queuedRequestForInput(input = {}) {
 
 function directUrlForStream(stream = {}) {
   const candidates = [stream.url, stream.externalUrl, stream.raw?.url, stream.raw?.externalUrl];
-  return candidates.find(
-    (candidate) =>
-      isHttpUrl(candidate) && !isMagnetUrl(candidate) && !isSegmentedPlayback(stream, candidate)
-  ) || "";
+  return (
+    candidates.find(
+      (candidate) =>
+        isHttpUrl(candidate) && !isMagnetUrl(candidate) && !isSegmentedPlayback(stream, candidate)
+    ) || ""
+  );
 }
 
 function resolvedStreamMetadata(stream = {}, result = {}) {
@@ -645,7 +864,8 @@ function resolvedStreamMetadata(stream = {}, result = {}) {
     ...stream,
     url: result.stream?.url || stream.url || "",
     mimeType: result.stream?.mimeType || stream.mimeType || stream.raw?.mimeType || "",
-    behaviorHints: result.stream?.behaviorHints || stream.behaviorHints || stream.raw?.behaviorHints || {}
+    behaviorHints:
+      result.stream?.behaviorHints || stream.behaviorHints || stream.raw?.behaviorHints || {}
   };
 }
 
@@ -653,9 +873,9 @@ export function isBrowserOfflineDownloadSupported() {
   const storage = globalThis.navigator?.storage;
   return Boolean(
     storage &&
-      typeof storage.getDirectory === "function" &&
-      globalThis.indexedDB &&
-      typeof globalThis.fetch === "function"
+    typeof storage.getDirectory === "function" &&
+    globalThis.indexedDB &&
+    typeof globalThis.fetch === "function"
   );
 }
 
@@ -719,7 +939,8 @@ export async function initializeBrowserOfflineDownloads() {
       // Read a few bytes once so MKV files are named and routed as MKV, without
       // forcing the user to download them again.
       const unverified = (await listAllDownloads()).filter(
-        (download) => download?.status === "completed" && download.fileName && !download.mediaTypeVerified
+        (download) =>
+          download?.status === "completed" && download.fileName && !download.mediaTypeVerified
       );
       for (const download of unverified) {
         const detected = await detectOpfsMediaType(download);
@@ -731,7 +952,7 @@ export async function initializeBrowserOfflineDownloads() {
       // If the app closed between those steps, or an image request failed, the
       // missing pictures are tried again on the next online start.
       if (globalThis.navigator?.onLine !== false) {
-        const missingArtwork = (await listAllDownloads()).filter((download) =>
+        const missingArtwork = (await listOfflineDownloads()).filter((download) =>
           offlineArtworkNeedsCapture(download)
         );
         for (const download of missingArtwork) {
@@ -776,22 +997,36 @@ export async function resolveBrowserOfflineDownloadSource(
 
 export async function getOfflineDownload(downloadId) {
   if (!downloadId || !isBrowserOfflineDownloadSupported()) return null;
-  return readDownload(downloadId);
+  return hydrateDownload(await readDownload(downloadId));
 }
 
 export async function listOfflineDownloads() {
   if (!isBrowserOfflineDownloadSupported()) return [];
-  return listAllDownloads();
+  const [downloads, series] = await Promise.all([listAllDownloads(), listSeriesRecords()]);
+  const seriesById = new Map(series.map((record) => [text(record.seriesId), record]));
+  return downloads.map((download) => hydrateStoredDownload(download, seriesById));
+}
+
+export async function getOfflineSeriesPackage(seriesId) {
+  if (!isBrowserOfflineDownloadSupported()) return null;
+  return readSeriesRecord(seriesId);
 }
 
 export async function isMovieDownloaded(mediaId) {
   return (await listOfflineDownloads()).some(
-    (download) => download.status === "completed" && download.mediaIdentity === createOfflineMediaId({ contentType: "movie", mediaId })
+    (download) =>
+      download.status === "completed" &&
+      download.mediaIdentity === createOfflineMediaId({ contentType: "movie", mediaId })
   );
 }
 
 export async function isEpisodeDownloaded(seriesId, seasonNumber, episodeNumber) {
-  const mediaIdentity = createOfflineMediaId({ contentType: "episode", seriesId, seasonNumber, episodeNumber });
+  const mediaIdentity = createOfflineMediaId({
+    contentType: "episode",
+    seriesId,
+    seasonNumber,
+    episodeNumber
+  });
   return (await listOfflineDownloads()).some(
     (download) => download.status === "completed" && download.mediaIdentity === mediaIdentity
   );
@@ -800,7 +1035,9 @@ export async function isEpisodeDownloaded(seriesId, seasonNumber, episodeNumber)
 export async function listOfflineDownloadsForMedia(input = {}) {
   const mediaIdentity = createOfflineMediaId(input);
   return (await listOfflineDownloads()).filter(
-    (download) => download.status === "completed" && (download.mediaIdentity || createOfflineMediaId(download)) === mediaIdentity
+    (download) =>
+      download.status === "completed" &&
+      (download.mediaIdentity || createOfflineMediaId(download)) === mediaIdentity
   );
 }
 
@@ -808,10 +1045,11 @@ export async function listOfflineSubtitles(input = {}) {
   if (!isBrowserOfflineDownloadSupported()) return [];
   const mediaIdentity = text(input.mediaIdentity || createOfflineMediaId(input));
   const offlineCopyId = text(input.offlineCopyId || input.downloadId);
-  return (await listAllOfflineSubtitles()).filter((subtitle) =>
-    subtitle?.status === "completed" &&
-    (!mediaIdentity || subtitle.mediaIdentity === mediaIdentity) &&
-    (!offlineCopyId || subtitle.offlineCopyId === offlineCopyId)
+  return (await listAllOfflineSubtitles()).filter(
+    (subtitle) =>
+      subtitle?.status === "completed" &&
+      (!mediaIdentity || subtitle.mediaIdentity === mediaIdentity) &&
+      (!offlineCopyId || subtitle.offlineCopyId === offlineCopyId)
   );
 }
 
@@ -867,7 +1105,10 @@ export async function downloadBrowserOfflineSubtitle(input = {}) {
   let writtenFileName = "";
   try {
     const response = await fetch(track.url, {
-      headers: input.requestHeaders && typeof input.requestHeaders === "object" ? input.requestHeaders : undefined
+      headers:
+        input.requestHeaders && typeof input.requestHeaders === "object"
+          ? input.requestHeaders
+          : undefined
     });
     if (!response.ok) throw new Error(`Subtitle download failed (${response.status})`);
     const sourceBytes = await response.arrayBuffer();
@@ -888,7 +1129,9 @@ export async function downloadBrowserOfflineSubtitle(input = {}) {
     writtenFileName = fileName;
     const bytes = new Blob([sourceBytes], { type: "text/plain" });
     const directory = await getSubtitlesDirectory(true);
-    const writable = await (await directory.getFileHandle(fileName, { create: true })).createWritable();
+    const writable = await (
+      await directory.getFileHandle(fileName, { create: true })
+    ).createWritable();
     await writable.write(bytes);
     await writable.close();
     const completed = await writeOfflineSubtitle({
@@ -1008,9 +1251,10 @@ export async function getBrowserOfflineStorageSummary() {
   let persistent = null;
   try {
     estimate = (await globalThis.navigator.storage.estimate?.()) || {};
-    persistent = typeof globalThis.navigator.storage.persisted === "function"
-      ? await globalThis.navigator.storage.persisted()
-      : null;
+    persistent =
+      typeof globalThis.navigator.storage.persisted === "function"
+        ? await globalThis.navigator.storage.persisted()
+        : null;
   } catch (_) {}
   return {
     supported: true,
@@ -1018,17 +1262,25 @@ export async function getBrowserOfflineStorageSummary() {
     usage: Number.isFinite(Number(estimate.usage)) ? Number(estimate.usage) : null,
     quota: Number.isFinite(Number(estimate.quota)) ? Number(estimate.quota) : null,
     persistent,
-    canRequestPersistent: typeof globalThis.navigator.storage.persist === "function",
+    canRequestPersistent: typeof globalThis.navigator.storage.persist === "function"
   };
 }
 
 export async function requestBrowserOfflinePersistentStorage() {
-  if (!isBrowserOfflineDownloadSupported() || typeof globalThis.navigator.storage.persist !== "function") return null;
+  if (
+    !isBrowserOfflineDownloadSupported() ||
+    typeof globalThis.navigator.storage.persist !== "function"
+  )
+    return null;
   return (await globalThis.navigator.storage.persist()) === true;
 }
 
 function assertNoActiveOfflineDownloads(downloads = []) {
-  if (downloads.some((download) => download.status === "downloading" || activeDownloads.has(download.downloadId))) {
+  if (
+    downloads.some(
+      (download) => download.status === "downloading" || activeDownloads.has(download.downloadId)
+    )
+  ) {
     throw new Error("Pause or finish the active download before cleaning offline storage.");
   }
 }
@@ -1037,7 +1289,9 @@ export async function deleteBrowserOfflineIncompleteDownloads() {
   const downloads = await listAllDownloads();
   assertNoActiveOfflineDownloads(downloads);
   const incomplete = downloads.filter((download) => download.status !== "completed");
-  await Promise.all(incomplete.map((download) => deleteBrowserOfflineDownload(download.downloadId)));
+  await Promise.all(
+    incomplete.map((download) => deleteBrowserOfflineDownload(download.downloadId))
+  );
   return incomplete.length;
 }
 
@@ -1065,24 +1319,26 @@ export function canQueueBrowserOfflineDownload(input = {}) {
   const stream = input.stream || {};
   return Boolean(
     createOfflineDownloadId(input) &&
-      canResolveBrowserOfflineDownload(stream, {
-        season: input.season ?? null,
-        episode: input.episode ?? null
-      })
+    canResolveBrowserOfflineDownload(stream, {
+      season: input.season ?? null,
+      episode: input.episode ?? null
+    })
   );
 }
 
 export async function createQueuedBrowserOfflineDownload(input = {}, queueSequence) {
   const capabilities = await initializeBrowserOfflineDownloads();
-  if (!capabilities.supported) throw new Error("Offline downloads are unavailable in this browser.");
+  if (!capabilities.supported)
+    throw new Error("Offline downloads are unavailable in this browser.");
   if (!canQueueBrowserOfflineDownload(input)) {
     throw new Error("This source cannot be queued safely in the browser.");
   }
   const downloadId = createOfflineDownloadId(input);
-  const existing = await readDownload(downloadId);
-  if (["completed", "downloading", "queued"].includes(String(existing?.status || ""))) {
-    return { status: "existing", download: existing };
+  const existingRaw = await readDownload(downloadId);
+  if (["completed", "downloading", "queued"].includes(String(existingRaw?.status || ""))) {
+    return { status: "existing", download: await hydrateDownload(existingRaw) };
   }
+  const existing = await hydrateDownload(existingRaw);
   const subtitleSelection = getOfflineSubtitleSelection(input);
   const metadata = {
     ...buildMetadata(input, downloadId, existing?.fileName || fileNameForDownload(downloadId)),
@@ -1115,7 +1371,7 @@ export async function updateBrowserOfflineDownload(downloadId, patch = {}) {
 
 export async function enrichBrowserOfflineDownloadDisplay(downloadId, displaySnapshot = {}) {
   await artworkJobs.get(downloadId)?.catch(() => {});
-  const current = await readDownload(downloadId);
+  const current = await getOfflineDownload(downloadId);
   if (!current) return null;
   const snapshot = mergeOfflineDisplaySnapshot(current.displaySnapshot || {}, displaySnapshot);
   const isEpisode = current.contentType === "episode";
@@ -1127,8 +1383,12 @@ export async function enrichBrowserOfflineDownloadDisplay(downloadId, displaySna
     description: snapshot.overview || current.description,
     genres: snapshot.genres?.length ? snapshot.genres : current.genres,
     runtimeMinutes: snapshot.runtimeMinutes || current.runtimeMinutes,
-    episodeOverview: isEpisode ? snapshot.episode?.overview || current.episodeOverview : current.episodeOverview,
-    episodeRuntimeMinutes: isEpisode ? snapshot.episode?.runtimeMinutes || current.episodeRuntimeMinutes : current.episodeRuntimeMinutes,
+    episodeOverview: isEpisode
+      ? snapshot.episode?.overview || current.episodeOverview
+      : current.episodeOverview,
+    episodeRuntimeMinutes: isEpisode
+      ? snapshot.episode?.runtimeMinutes || current.episodeRuntimeMinutes
+      : current.episodeRuntimeMinutes,
     poster: (isEpisode ? snapshot.episode?.still : snapshot.poster) || current.poster,
     backdrop: snapshot.backdrop || current.backdrop,
     year: String(snapshot.year || "").match(/\b(19|20)\d{2}\b/)?.[0] || current.year
@@ -1141,19 +1401,30 @@ export async function enrichBrowserOfflineDownloadDisplay(downloadId, displaySna
         : next.displaySnapshot?.poster || next.poster,
     backdrop: next.displaySnapshot?.backdrop || next.backdrop
   });
+  if (next.contentType === "episode" && next.seriesPackageId) {
+    await markSeriesMetadataEnriched(next.seriesPackageId);
+  }
   return next;
 }
 
 export async function startBrowserOfflineDownload(input = {}) {
   const capabilities = await initializeBrowserOfflineDownloads();
-  if (!capabilities.supported) throw new Error("Offline downloads are unavailable in this browser.");
+  if (!capabilities.supported)
+    throw new Error("Offline downloads are unavailable in this browser.");
   const downloadId = createOfflineDownloadId(input);
   if (!downloadId) throw new Error("This media does not have a stable offline download identity.");
-  const existing = await readDownload(downloadId);
-  if (existing?.status === "completed") return { status: "already-completed", download: existing };
+  const existingRaw = await readDownload(downloadId);
+  if (existingRaw?.status === "completed") {
+    return { status: "already-completed", download: await hydrateDownload(existingRaw) };
+  }
+  const existing = await hydrateDownload(existingRaw);
   if (activeDownloads.has(downloadId)) return activeDownloads.get(downloadId).promise;
 
-  const initialMetadata = buildMetadata(input, downloadId, existing?.fileName || fileNameForDownload(downloadId));
+  const initialMetadata = buildMetadata(
+    input,
+    downloadId,
+    existing?.fileName || fileNameForDownload(downloadId)
+  );
   if (
     existing &&
     (existing.mediaIdentity !== initialMetadata.mediaIdentity ||
@@ -1199,7 +1470,9 @@ export async function startBrowserOfflineDownload(input = {}) {
       metadata = {
         ...metadata,
         filename: text(
-          input.filename || resolved.behaviorHints?.filename || resolved.raw?.behaviorHints?.filename
+          input.filename ||
+            resolved.behaviorHints?.filename ||
+            resolved.raw?.behaviorHints?.filename
         ),
         mimeType: text(resolved.mimeType) || metadata.mimeType,
         status: "downloading"
@@ -1208,11 +1481,14 @@ export async function startBrowserOfflineDownload(input = {}) {
 
       const fetchResponse = async (source, rangeOffset) => {
         const requestInit = createBrowserOfflineDownloadRequestInit(controller.signal, rangeOffset);
-        const link = await clientMediaUrlResolver.resolve(source.url, { signal: controller.signal });
+        const link = await clientMediaUrlResolver.resolve(source.url, {
+          signal: controller.signal
+        });
         const response = await fetchOfflineMedia(link.ok ? link.url : source.url, requestInit, {
           offset: rangeOffset
         });
-        if ([401, 403, 410].includes(response.status)) clientMediaUrlResolver.invalidate(source.url);
+        if ([401, 403, 410].includes(response.status))
+          clientMediaUrlResolver.invalidate(source.url);
         return {
           rangeHeaderPresent: Boolean(requestInit.headers?.Range),
           response
@@ -1256,7 +1532,12 @@ export async function startBrowserOfflineDownload(input = {}) {
         await writeDownload(metadata);
         fetchResult = await fetchResponse(resolved, 0);
         response = fetchResult.response;
-        resumePlan = getBrowserOfflineResumePlan(response, 0, metadata.totalBytes, fetchResult.rangeHeaderPresent);
+        resumePlan = getBrowserOfflineResumePlan(
+          response,
+          0,
+          metadata.totalBytes,
+          fetchResult.rangeHeaderPresent
+        );
       }
       if (!response?.ok || !resumePlan.valid) {
         throw new Error(`Download request failed (${response?.status || "unavailable"}).`);
@@ -1298,7 +1579,9 @@ export async function startBrowserOfflineDownload(input = {}) {
           transfer.suffixBytesWritten === expectedSuffixBytes &&
           finalFileSize === metadata.totalBytes;
         if (!invariantsMatch) {
-          throw new Error("Offline download skip-prefix invariants did not match the verified source.");
+          throw new Error(
+            "Offline download skip-prefix invariants did not match the verified source."
+          );
         }
       } else if (metadata.totalBytes && finalFileSize !== metadata.totalBytes) {
         throw new Error("Offline download size did not match the verified source total.");
@@ -1308,7 +1591,13 @@ export async function startBrowserOfflineDownload(input = {}) {
         metadata = { ...metadata, mimeType: detectedMediaType, mediaTypeVerified: true };
       }
       completed = true;
-      metadata = { ...metadata, status: "completed", completedAt: now(), queueSequence: null, queuedAt: null };
+      metadata = {
+        ...metadata,
+        status: "completed",
+        completedAt: now(),
+        queueSequence: null,
+        queuedAt: null
+      };
       await writeDownload(metadata);
       void captureOfflineArtwork(metadata);
       return { status: "completed", download: metadata };
@@ -1329,7 +1618,9 @@ export async function startBrowserOfflineDownload(input = {}) {
           completedAt: null,
           queueSequence: null,
           queuedAt: null,
-          downloadedBytes: await getOpfsFileSize(metadata.fileName).catch(() => metadata.downloadedBytes || 0),
+          downloadedBytes: await getOpfsFileSize(metadata.fileName).catch(
+            () => metadata.downloadedBytes || 0
+          ),
           error: ""
         };
         await writeDownload(metadata).catch(() => {});
@@ -1346,7 +1637,9 @@ export async function startBrowserOfflineDownload(input = {}) {
         completedAt: null,
         queueSequence: null,
         queuedAt: null,
-        downloadedBytes: await getOpfsFileSize(metadata.fileName).catch(() => metadata.downloadedBytes || 0),
+        downloadedBytes: await getOpfsFileSize(metadata.fileName).catch(
+          () => metadata.downloadedBytes || 0
+        ),
         error: "Download failed"
       };
       await writeDownload(failed).catch(() => {});
@@ -1386,12 +1679,35 @@ export async function pauseBrowserOfflineDownload(downloadId) {
   return true;
 }
 
+async function cleanupUnusedSeriesPackage(seriesId) {
+  const id = text(seriesId);
+  if (!id) return;
+  const remaining = await listAllDownloads();
+  if (remaining.some((download) => text(download?.seriesPackageId) === id)) return;
+  const series = await readSeriesRecord(id);
+  if (series) {
+    await Promise.all([
+      removeArtworkFile(series.localSeriesPosterFile),
+      removeArtworkFile(series.localBackdropFile),
+      removeArtworkFile(series.localLogoFile)
+    ]);
+  }
+  await removeSeriesRecord(id);
+}
+
 export async function deleteBrowserOfflineDownload(downloadId) {
   if (!downloadId) return;
   await cancelBrowserOfflineDownload(downloadId);
   const download = await getOfflineDownload(downloadId);
+  const sharedSeriesId = isSharedSeriesEpisode(download) ? download.seriesPackageId : "";
   await deleteOfflineSubtitlesForCopy(downloadId);
   if (download?.fileName) await removeOpfsFile(download.fileName);
+  if (sharedSeriesId) {
+    await removeArtworkFile(download?.localPosterFile);
+    await removeMetadata(downloadId);
+    await cleanupUnusedSeriesPackage(sharedSeriesId);
+    return;
+  }
   await Promise.all([
     removeArtworkFile(download?.localPosterFile),
     removeArtworkFile(download?.localBackdropFile),
@@ -1449,8 +1765,8 @@ export async function completeBrowserOfflineDownloadConversion(
   const current = await readDownload(downloadId);
   const stale = Boolean(
     !current ||
-      current.status !== "completed" ||
-      (sourceFileName && current.fileName !== sourceFileName)
+    current.status !== "completed" ||
+    (sourceFileName && current.fileName !== sourceFileName)
   );
   if (stale) {
     if (outputFileName) await removeOpfsFile(outputFileName).catch(() => {});

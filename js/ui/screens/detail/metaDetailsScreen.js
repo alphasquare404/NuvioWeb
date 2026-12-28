@@ -160,8 +160,10 @@ import {
 } from "../../components/browserOfflinePlaybackChoice.js";
 import { createBrowserOfflineArtworkResolver } from "../../../core/offline/browserOfflineArtworkResolver.js";
 import {
+  applyOfflineDetailArtwork,
   applyOfflineDisplaySnapshot,
-  createOfflineDisplaySnapshot
+  createOfflineDisplaySnapshot,
+  retainOfflineDetailArtwork
 } from "../../../core/offline/offlineDisplaySnapshot.js";
 import {
   createOfflineEpisodeEntries,
@@ -1626,7 +1628,14 @@ function toDetailBackdropImageValue(url) {
 // Both shapes travel as custom properties; which one is painted is a media
 // query in the stylesheet, so a rotation needs no re-render.
 function resolveDetailHeroArtwork(meta) {
-  return resolveHeroArtwork(meta, { enabled: isTmdbArtworkEnabled(TmdbSettingsStore.get()) });
+  // A downloaded title carries its own poster/backdrop. The TMDB plate cache
+  // only holds remote URLs, so while those cannot be fetched the downloaded
+  // artwork must win instead of being replaced by a remembered plate.
+  const offline = globalThis.navigator?.onLine === false;
+  return resolveHeroArtwork(meta, {
+    enabled:
+      isTmdbArtworkEnabled(TmdbSettingsStore.get()) && meta?.offlineArtwork !== true && !offline
+  });
 }
 
 function buildDetailBackdropStyleAttribute(backdrop, portraitBackdrop) {
@@ -2289,7 +2298,10 @@ export const MetaDetailsScreen = {
     // this, a series opened after the app had been online kept remote artwork
     // URLs and drew broken images where its logo and stills belong.
     const browserOffline = isBrowserOfflineNow();
-    if ((this.remoteMetaUnavailable || browserOffline) && this.localOfflineDownloads.length) {
+    if (
+      (this.remoteMetaUnavailable || browserOffline || this.params?.offlineItem === true) &&
+      this.localOfflineDownloads.length
+    ) {
       const local = this.localOfflineDownloads[0];
       const artwork = await this.getOfflineDetailArtwork(local);
       meta = applyOfflineDisplaySnapshot(
@@ -2305,18 +2317,12 @@ export const MetaDetailsScreen = {
             Array.isArray(meta?.genres) && meta.genres.length ? meta.genres : local.genres || [],
           runtime: meta?.runtime || "",
           runtimeMinutes: Number(meta?.runtimeMinutes || local.runtimeMinutes || 0) || 0,
-          releaseInfo: meta?.releaseInfo || local.year || "",
-          poster: artwork.poster || (browserOffline ? null : meta?.poster) || null,
-          logo: artwork.logo || (browserOffline ? null : meta?.logo) || null,
-          background:
-            artwork.backdrop ||
-            artwork.poster ||
-            (browserOffline ? null : meta?.background || meta?.poster) ||
-            null
+          releaseInfo: meta?.releaseInfo || local.year || ""
         },
         local.displaySnapshot || local,
         { allowRemoteArtwork: !browserOffline }
       );
+      meta = applyOfflineDetailArtwork(meta, artwork, { offline: browserOffline });
     }
     this.resumeContentIds = buildResumeContentIds(meta, this.params);
     let progress = initialProgress;
@@ -2409,12 +2415,12 @@ export const MetaDetailsScreen = {
 
     // Background enrichments: do not block initial screen rendering.
     const enrichmentTask = (async () => {
-      const enrichedMeta = await withTimeout(this.enrichMeta(meta), 4000, meta);
+      const enriched = await withTimeout(this.enrichMeta(meta), 4000, meta);
       if (token !== this.detailLoadToken) {
         return;
       }
 
-      this.meta = enrichedMeta || meta;
+      this.meta = retainOfflineDetailArtwork(enriched || meta, meta);
       this.releaseDetailEnrichmentHold("artwork");
       setBrowserMediaTitle({ title: this.meta?.name, year: this.meta?.releaseInfo });
       this.setEpisodesForConnectivity(this.meta);
@@ -3960,7 +3966,15 @@ export const MetaDetailsScreen = {
   },
 
   async backfillOfflineDisplayMetadata(meta = this.meta) {
-    if (!Platform.isBrowser() || this.remoteMetaUnavailable || !this.localOfflineDownloads.length) {
+    // Local artwork arrives as session object URLs. Writing those back into the
+    // durable snapshot would replace the remote sources with URLs that die when
+    // this tab closes, and would break the next launch's artwork capture.
+    if (
+      !Platform.isBrowser() ||
+      this.remoteMetaUnavailable ||
+      !this.localOfflineDownloads.length ||
+      meta?.offlineArtwork === true
+    ) {
       return;
     }
     await Promise.all(

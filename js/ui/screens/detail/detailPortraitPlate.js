@@ -21,6 +21,13 @@ export function resolveDetailPortraitBackdrop(meta, options = {}) {
   const settings = options.settings || TmdbSettingsStore.get();
   const readRemembered = options.readRemembered || readHeroArtwork;
 
+  // The offline detail fallback fills this with the downloaded poster. That
+  // artwork is local, so it must not be filtered by the TMDB artwork switch or
+  // replaced by a remembered remote plate.
+  if (meta?.offlineArtwork === true) {
+    return capTmdbImageSize(String(meta?.textlessPoster || ""), "heroPoster");
+  }
+
   if (!isTmdbArtworkEnabled(settings)) {
     return "";
   }

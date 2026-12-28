@@ -3,9 +3,11 @@ import { TmdbService } from "../tmdb/tmdbService.js";
 import { TmdbMetadataService } from "../tmdb/tmdbMetadataService.js";
 import { TmdbSettingsStore } from "../../data/local/tmdbSettingsStore.js";
 import { createOfflineDisplaySnapshot } from "./offlineDisplaySnapshot.js";
+import { offlineSeriesDisplaySnapshot } from "./offlineSeriesPackage.js";
 import {
   enrichBrowserOfflineDownloadDisplay,
   getOfflineDownload,
+  getOfflineSeriesPackage,
   updateBrowserOfflineDownload
 } from "./browserOfflineDownloads.js";
 
@@ -15,7 +17,8 @@ export async function fetchOfflineDisplaySnapshot(
     repository = metaRepository,
     tmdb = TmdbService,
     metadata = TmdbMetadataService,
-    settings = TmdbSettingsStore.get()
+    settings = TmdbSettingsStore.get(),
+    readSeries = getOfflineSeriesPackage
   } = {}
 ) {
   const request = download.queueRequest || {};
@@ -23,6 +26,16 @@ export async function fetchOfflineDisplaySnapshot(
   const type = series ? "series" : "movie";
   const id = request.itemId || download.seriesId || download.mediaId;
   if (!id) return null;
+  if (series && download.seriesPackageId) {
+    const seriesPackage = await readSeries(download.seriesPackageId).catch(() => null);
+    const episode = download.displaySnapshot?.episode;
+    if (seriesPackage?.metadataEnriched === true && episode && (episode.title || episode.still)) {
+      return createOfflineDisplaySnapshot({
+        ...offlineSeriesDisplaySnapshot(seriesPackage),
+        episode
+      });
+    }
+  }
   const result = await repository.getMetaFromAllAddons(type, id).catch(() => null);
   let meta = result?.status === "success" ? result.data : null;
   let episode = series

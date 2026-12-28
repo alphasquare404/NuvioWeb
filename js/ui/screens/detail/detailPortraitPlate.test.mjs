@@ -67,3 +67,41 @@ test("the cache key is the same shape Home uses: type and id", () => {
   assert.equal(detailArtworkKey({ id: "tt0903747", type: "series" }), "series:tt0903747");
   assert.equal(detailArtworkKey({}), "");
 });
+
+test("a downloaded poster is used for the portrait hero even with TMDB artwork off", () => {
+  let reads = 0;
+  const plate = resolveDetailPortraitBackdrop(
+    {
+      ...META,
+      offlineArtwork: true,
+      textlessPoster: "blob:local-poster"
+    },
+    {
+      settings: { enabled: false, useArtwork: false },
+      readRemembered: () => {
+        reads += 1;
+        return REMEMBERED;
+      }
+    }
+  );
+
+  assert.equal(plate, "blob:local-poster");
+  assert.equal(reads, 0);
+});
+
+test("offline detail without a downloaded poster does not fall back to the remote plate", () => {
+  let reads = 0;
+  const plate = resolveDetailPortraitBackdrop(
+    { ...META, offlineArtwork: true, textlessPoster: null },
+    {
+      settings: { enabled: true, useArtwork: true },
+      readRemembered: () => {
+        reads += 1;
+        return REMEMBERED;
+      }
+    }
+  );
+
+  assert.equal(plate, "");
+  assert.equal(reads, 0);
+});

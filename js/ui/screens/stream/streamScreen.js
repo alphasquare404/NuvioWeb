@@ -93,6 +93,7 @@ import { Environment } from "../../../platform/environment.js";
 import { I18n } from "../../../i18n/index.js";
 import {
   matchStreamBadges,
+  mergeStreamBadges,
   normalizeStreamBadgeChipColor,
   normalizeStreamBadgeRules
 } from "../../../core/streams/streamBadgeRules.js";
@@ -399,10 +400,16 @@ function renderImportedStreamBadgeChipContents(
 function renderStreamBadges(stream = {}, enabled = true, badgeSettings = null) {
   const settings = badgeSettings || StreamBadgeSettingsStore.snapshot();
   const label = renderFilenamePlaybackBadge(stream, settings);
+  const importedBadges =
+    stream?.badgesFrozen === true
+      ? Array.isArray(stream.badges)
+        ? stream.badges
+        : []
+      : mergeStreamBadges(stream.badges, matchStreamBadges(stream, settings.rules));
   const imported = enabled
     ? renderImportedStreamBadgeChipContents(
         stream,
-        matchStreamBadges(stream, settings.rules),
+        importedBadges,
         settings.showFileSizeBadges !== false
       )
     : "";

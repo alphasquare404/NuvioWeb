@@ -294,3 +294,46 @@ test("badge row puts the estimate before size and imported badges at either posi
     setDeviceCapabilitiesForTests(null);
   }
 });
+
+test("saved stream badges still render and are not recomputed from changed rules", () => {
+  const model = normalizeSourceForDisplay(
+    {
+      ...direct,
+      badgesFrozen: true,
+      badges: [
+        {
+          name: "4K",
+          imageURL: "data:image/png;base64,4k"
+        }
+      ]
+    },
+    {
+      badgeSettings: {
+        showPlaybackLabels: false,
+        showFileSizeBadges: false,
+        badgePlacement: "BOTTOM",
+        rules: {
+          imports: [
+            {
+              sourceUrl: "https://badges.example/rules.json",
+              isActive: true,
+              filters: [
+                {
+                  name: "UNWANTED",
+                  pattern: "Film",
+                  imageURL: "data:image/png;base64,unwanted"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      streamBadgesEnabled: true
+    }
+  );
+
+  assert.match(model.badges, /stream-route-stream-badge image/);
+  assert.match(model.badges, /alt="4K"/);
+  assert.match(model.badges, /data:image\/png;base64,4k/);
+  assert.doesNotMatch(model.badges, /UNWANTED/);
+});

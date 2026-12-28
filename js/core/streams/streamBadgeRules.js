@@ -193,7 +193,7 @@ function streamBadgeDedupeKey(badge = {}) {
   return normalizeText(badge.imageURL || badge.name).toLowerCase();
 }
 
-function mergeStreamBadges(existing = [], matched = []) {
+export function mergeStreamBadges(existing = [], matched = []) {
   const merged = new Map();
   [
     ...(Array.isArray(existing) ? existing : []),

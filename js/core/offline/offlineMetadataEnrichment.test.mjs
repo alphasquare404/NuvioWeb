@@ -94,6 +94,49 @@ test("episode downloads enrich only their own season and select the correct epis
   assert.equal(snapshot.episode.released, "2026-01-01");
 });
 
+test("a later episode reuses enriched series metadata instead of fetching it again", async () => {
+  let fetches = 0;
+  const snapshot = await fetchOfflineDisplaySnapshot(
+    {
+      contentType: "episode",
+      seriesId: "series-1",
+      seriesPackageId: "series-1",
+      seasonNumber: 1,
+      episodeNumber: 2,
+      displaySnapshot: {
+        episode: { title: "Episode Two", still: "still-two" }
+      }
+    },
+    {
+      settings: { enabled: true },
+      readSeries: async () => ({
+        metadataEnriched: true,
+        title: "The Series",
+        overview: "Series story",
+        releaseYear: "2024",
+        year: "2024",
+        genres: ["Drama"],
+        runtimeMinutes: 45,
+        poster: "series-poster",
+        backdrop: "series-backdrop",
+        logo: "series-logo"
+      }),
+      repository: {
+        getMetaFromAllAddons: async () => {
+          fetches++;
+          return { status: "success", data: { name: "Network series" } };
+        }
+      }
+    }
+  );
+
+  assert.equal(fetches, 0);
+  assert.equal(snapshot.title, "The Series");
+  assert.equal(snapshot.overview, "Series story");
+  assert.equal(snapshot.backdrop, "series-backdrop");
+  assert.equal(snapshot.episode.title, "Episode Two");
+});
+
 test("metadata failure does not discard available addon metadata", async () => {
   const snapshot = await fetchOfflineDisplaySnapshot(
     { contentType: "movie", mediaId: "tt1" },

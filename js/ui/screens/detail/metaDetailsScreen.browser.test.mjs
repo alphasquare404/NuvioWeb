@@ -444,3 +444,18 @@ test("Continue Watching prepares before showing a real add-on search", async () 
   assert.equal(params.resumePositionMs, 140000);
   assert.equal(stages.at(-1), "reopening");
 });
+
+test("downloaded detail artwork survives the remembered TMDB plates", async () => {
+  const source = await metaDetailsScreenSource();
+  assert.match(
+    source,
+    /meta = applyOfflineDetailArtwork\(meta, artwork, \{ offline: browserOffline \}\);/
+  );
+  assert.match(source, /offlineArtwork !== true/);
+  assert.match(source, /globalThis\.navigator\?\.onLine === false/);
+  assert.match(source, /this\.params\?\.offlineItem === true/);
+  assert.match(source, /retainOfflineDetailArtwork\(enriched \|\| meta, meta\)/);
+  const backfill = source.match(/async backfillOfflineDisplayMetadata\([\s\S]*?\n {2}\},/)?.[0];
+  assert.ok(backfill);
+  assert.match(backfill, /meta\?\.offlineArtwork === true/);
+});

@@ -129,3 +129,49 @@ test("download card snapshots tolerate missing stream data", () => {
   assert.deepEqual(snapshot.raw.parsed, {});
   assert.deepEqual(JSON.parse(JSON.stringify(snapshot)), snapshot);
 });
+
+test("download card snapshots freeze the badge presentation shown by the source card", () => {
+  const snapshot = createOfflineStreamCardSnapshot(
+    {
+      id: "badge-source",
+      name: "Movie.2024.2160p.HDR.mkv",
+      addonName: "Example Addon",
+      streamPresentation: { resolution: "2160p", quality: "BluRay" },
+      raw: { parsed: { quality: "BluRay", hdr: ["DV"] } }
+    },
+    {
+      badgeRules: {
+        imports: [
+          {
+            sourceUrl: "https://badges.example/rules.json",
+            isActive: true,
+            filters: [
+              {
+                name: "4K",
+                pattern: "\\b2160p\\b",
+                imageURL: "https://badges.example/4k.png",
+                tagColor: "#112233"
+              },
+              {
+                name: "DV",
+                pattern: "\\bDV\\b",
+                imageURL: "https://badges.example/dv.png"
+              }
+            ]
+          }
+        ]
+      },
+      resolveBadgeImageUrl: (url) =>
+        url === "https://badges.example/4k.png" ? "data:image/png;base64,4k" : url
+    }
+  );
+
+  assert.deepEqual(
+    snapshot.badges.map((badge) => badge.name),
+    ["4K", "DV"]
+  );
+  assert.equal(snapshot.badges[0].imageURL, "data:image/png;base64,4k");
+  assert.equal(snapshot.badges[0].tagColor, "#112233");
+  assert.equal(snapshot.badges[1].imageURL, "https://badges.example/dv.png");
+  assert.equal(snapshot.badgesFrozen, true);
+});
