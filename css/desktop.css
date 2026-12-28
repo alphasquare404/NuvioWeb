@@ -8469,6 +8469,63 @@ html.is-hero-stream-hold * {
   height: 18px;
 }
 
+/* Collection Folder's Category menu uses the same compact pill as the Saved,
+   Cloud and Servers toolbars. Its ambient palette comes from the folder rules
+   below, so only the shape and type scale change here. */
+.desktop-browser #folderDetail .folder-detail-tab-picker .library-picker-anchor {
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px 0 16px;
+  gap: 6px;
+  border-radius: 999px;
+  color: var(--text-color);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: none;
+}
+
+.desktop-browser #folderDetail .folder-detail-tab-picker .library-picker-copy {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.desktop-browser #folderDetail .folder-detail-tab-picker .library-picker-title {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+.desktop-browser #folderDetail .folder-detail-tab-picker .library-picker-value {
+  color: var(--text-color);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: normal;
+}
+
+.desktop-browser #folderDetail .folder-detail-tab-picker .library-picker-icon {
+  display: inline-flex;
+  flex: 0 0 20px;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-color);
+  opacity: 1;
+}
+
+.desktop-browser #folderDetail .folder-detail-tab-picker .library-picker-chevron {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  color: inherit;
+}
+
 /* Server filters read on one line: the label sits before the value, and the
    two pickers share the row instead of wrapping apart. */
 .desktop-browser .library-picker-row.library-server-picker-row {
@@ -15466,27 +15523,18 @@ html:not([data-nav-placement="top"])
   }
 }
 
-/* Source picker and refresh, on one line above the sources. The dropdown takes
-   only the width it needs on the left; refresh sits at the right end, where
-   the same action sits in Library. Both are the row's height, so neither looks
-   bolted on. */
+/* Source picker and refresh use the same compact toolbar treatment as Library:
+   a 40px pill with inline label/value, and a bare icon action at the end. */
 .desktop-browser #stream .stream-route-filter-row {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  height: 42px;
+  gap: 10px;
+  height: 40px;
   margin: 0 0 12px;
 }
 
-/* The picker is the app's own menu, already built and styled -- but its sizes
-   are written for the television, where an option is 84px tall and a corner is
-   36px round. Library restates them for the browser inside its own shell, so
-   this row, being somewhere else, has to do the same.
-
-   The anchor takes the refresh button's height exactly, so the two read as one
-   row rather than a tall control with a small button beside it. */
 .desktop-browser #stream .stream-route-filter-row .library-picker {
   flex: 0 1 auto;
   min-width: 0;
@@ -15494,27 +15542,50 @@ html:not([data-nav-placement="top"])
 }
 
 .desktop-browser #stream .stream-route-filter-row .library-picker-anchor {
-  min-height: 42px;
-  height: 42px;
-  padding: 0 12px;
-  border-radius: 12px;
-  gap: 8px;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  height: 40px;
+  padding: 0 10px 0 16px;
+  gap: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--text-color);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.desktop-browser #stream .stream-route-filter-row .library-picker-copy {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
 }
 
 .desktop-browser #stream .stream-route-filter-row .library-picker-title {
-  font-size: 10px;
-  line-height: 1.2;
-  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: 0.02em;
 }
 
 .desktop-browser #stream .stream-route-filter-row .library-picker-value {
-  font-size: 14px;
-  line-height: 1.2;
+  color: var(--text-color);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: normal;
 }
 
+.desktop-browser #stream .stream-route-filter-row .library-picker-icon,
 .desktop-browser #stream .stream-route-filter-row .library-picker-chevron {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
 }
 
 .desktop-browser #stream .stream-route-filter-row .library-picker-menu {
@@ -15536,19 +15607,48 @@ html:not([data-nav-placement="top"])
   font-size: 14px;
   line-height: 1.3;
 }
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser #stream .stream-route-filter-row .library-picker-anchor:hover {
+    border-color: rgba(255, 255, 255, 0.34);
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--text-color);
+  }
+}
+
+.desktop-browser #stream .stream-route-filter-row .library-picker-anchor.focused,
+.desktop-browser #stream .stream-route-filter-row .library-picker-anchor:focus-visible,
+.desktop-browser #stream .stream-route-filter-row .library-picker.open .library-picker-anchor {
+  border-color: var(--focus-color);
+  background: rgba(255, 255, 255, 0.06) !important;
+  box-shadow: 0 0 0 2px rgb(var(--secondary-color-rgb) / 0.24);
+}
+
 .desktop-browser #stream .stream-route-refresh {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 12px;
-  background: rgba(26, 26, 31, 0.82);
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
   color: var(--text-color, #fff);
   cursor: pointer;
+  transition: color 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser #stream .stream-route-refresh:hover {
+    color: var(--secondary-color);
+  }
+}
+
+.desktop-browser #stream .stream-route-refresh.focused,
+.desktop-browser #stream .stream-route-refresh:focus-visible {
+  color: var(--secondary-color);
 }
 
 .desktop-browser #stream .stream-route-refresh .material-icons {
