@@ -1,8 +1,33 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { readFile } from "node:fs/promises";
+
+// Node 22 has no browser storage. Without it the bundled screen catches a
+// localStorage error and logs the whole data-URL stack, which swamps CI logs.
+const testStorage = new Map();
+globalThis.localStorage = {
+  get length() {
+    return testStorage.size;
+  },
+  clear() {
+    testStorage.clear();
+  },
+  getItem(key) {
+    return testStorage.has(String(key)) ? testStorage.get(String(key)) : null;
+  },
+  key(index) {
+    return Array.from(testStorage.keys())[Number(index)] ?? null;
+  },
+  removeItem(key) {
+    testStorage.delete(String(key));
+  },
+  setItem(key, value) {
+    testStorage.set(String(key), String(value));
+  }
+};
+beforeEach(() => testStorage.clear());
 
 async function loadLibraryScreen() {
   const result = await build({
