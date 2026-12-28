@@ -2673,7 +2673,7 @@ export const StreamScreen = {
     if (!downloadId) {
       return "";
     }
-    return `<div class="stream-route-offline-actions">${this.renderOfflineButton("playOfflineCopy", "▶", "Play Offline", downloadId)}${this.renderOfflineSubtitleButton(downloadId, downloadId)}${this.renderOfflineButton("deleteOfflineCopy", "⌫", "Delete Offline", downloadId, "secondary")}</div>`;
+    return `<div class="stream-route-offline-actions">${this.renderOfflineSubtitleButton(downloadId, downloadId, { icon: true, className: "stream-route-downloaded-action" })}${this.renderOfflineIconButton("deleteOfflineCopy", "delete", "Delete Offline", downloadId, "stream-route-downloaded-action")}</div>`;
   },
 
   renderDownloadedStreamCard(
@@ -2691,8 +2691,6 @@ export const StreamScreen = {
       classes: `focusable${this.isCardActionFocused(rowIndex, "play") ? " focused" : ""}`,
       attributes: `style="position: relative;" data-action="playOfflineCopy" data-card-action="play" data-download-id="${escapeHtml(downloadId)}" data-stream-id="${escapeHtml(downloadId)}" data-stream-row="${rowIndex}"`,
       rowAttributes: `data-stream-row="${rowIndex}"`,
-      offline: true,
-      offlineLabel: t("stream_offline_label", {}, "Offline"),
       afterContent: this.renderDownloadedStreamActions(download)
     });
   },
@@ -2732,17 +2730,30 @@ export const StreamScreen = {
     return { html, rowCount: rowIndex, lastUsedStream };
   },
 
-  renderOfflineSubtitleButton(downloadId, streamId) {
+  renderOfflineSubtitleButton(
+    downloadId,
+    streamId,
+    { icon = false, className = "secondary" } = {}
+  ) {
     // The player fetches its own subtitles online, but a downloaded film is
     // watched offline -- where the only subtitle available is the one on disk.
     const subtitles = this.offlineSubtitleByDownload?.get(String(downloadId || "")) || [];
     if (!canOfferOfflineSubtitleHandoff(subtitles)) return "";
+    if (icon) {
+      return this.renderOfflineIconButton(
+        "sendOfflineSubtitle",
+        "subtitles",
+        "Send Subtitle To Another App",
+        streamId,
+        className
+      );
+    }
     return this.renderOfflineButton(
       "sendOfflineSubtitle",
       "CC",
       "Send Subtitle To Another App",
       streamId,
-      "secondary"
+      className
     );
   },
 
@@ -2762,6 +2773,10 @@ export const StreamScreen = {
 
   renderOfflineButton(action, icon, label, streamId = "", className = "") {
     return `<button type="button" class="stream-route-offline-action ${className}" data-offline-action="${action}" data-stream-id="${escapeHtml(streamId)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${escapeHtml(icon)}</button>`;
+  },
+
+  renderOfflineIconButton(action, icon, label, streamId = "", className = "") {
+    return `<button type="button" class="stream-route-offline-action ${className}" data-offline-action="${action}" data-stream-id="${escapeHtml(streamId)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"><span class="material-icons" aria-hidden="true">${escapeHtml(icon)}</span></button>`;
   },
 
   renderStreamCard(

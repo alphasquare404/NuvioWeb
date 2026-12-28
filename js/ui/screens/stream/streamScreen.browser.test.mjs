@@ -729,13 +729,16 @@ test("downloaded copies get full top cards from their saved source snapshot", as
     assert.ok(top.html.indexOf("Downloaded") < top.html.indexOf("Last Used"));
     assert.ok(top.html.indexOf("Newest Saved Source") < top.html.indexOf("Saved 2160p Source"));
     assert.match(top.html, /Saved 2160p Source/);
-    assert.match(top.html, /stream-route-offline-label[^>]*>Offline/);
-    assert.equal((top.html.match(/stream-route-offline-label/g) || []).length, 2);
+    assert.doesNotMatch(top.html, /stream-route-offline-label/);
     assert.match(top.html, /data-action="playOfflineCopy"/);
     assert.match(top.html, /data-download-id="download-newer"/);
     assert.match(top.html, /data-card-action="play"/);
-    assert.match(top.html, /data-offline-action="playOfflineCopy"/);
+    assert.doesNotMatch(top.html, /data-offline-action="playOfflineCopy"/);
     assert.match(top.html, /data-offline-action="deleteOfflineCopy"/);
+    assert.match(
+      top.html,
+      /data-offline-action="deleteOfflineCopy"[\s\S]*?<span class="material-icons"[^>]*>delete<\/span>/
+    );
     assert.match(top.html, /data-stream-id="remembered"/);
     assert.match(top.html, /data-stream-row="2"/);
     assert.match(top.html, /stream-route-last-used/);
@@ -752,8 +755,9 @@ test("downloaded copies get full top cards from their saved source snapshot", as
       source,
       /getDownloadedStreamCards\(\)[\s\S]*resolveDownloadedCardStream\(download\)/
     );
-    assert.match(source, /offline: true,\s*offlineLabel:/);
-    assert.match(css, /\.stream-route-last-used,\s*\.stream-route-offline-label\s*\{/);
+    assert.doesNotMatch(source, /offlineLabel/);
+    assert.doesNotMatch(css, /stream-route-offline-label/);
+    assert.match(css, /\.stream-route-last-used\s*\{/);
   } finally {
     delete globalThis.__NUVIO_TEST_STREAM_ENTRY__;
   }
@@ -818,7 +822,7 @@ test("a downloaded card keeps the online card's source content", async () => {
   const downloadedContent = downloadedPrefix.match(/<article[^>]*>([\s\S]*)$/)?.[1] || "";
   assert.ok(onlineContent);
   assert.equal(downloadedContent, onlineContent);
-  assert.match(top.html, /stream-route-offline-label[^>]*>Offline/);
+  assert.doesNotMatch(top.html, /stream-route-offline-label/);
   assert.equal(top.rowCount, 1);
   assert.equal(top.lastUsedStream, null);
 });
@@ -860,6 +864,47 @@ test("legacy downloads without a saved card still render in the Downloaded secti
   assert.equal(top.rowCount, 1);
   assert.equal(top.lastUsedStream, null);
   assert.match(top.html, /Legacy\.Movie\.1080p\.mkv/);
-  assert.match(top.html, /stream-route-offline-label[^>]*>Offline/);
+  assert.doesNotMatch(top.html, /stream-route-offline-label/);
   assert.match(top.html, /data-action="playOfflineCopy"[^>]*data-download-id="legacy-download"/);
+  assert.doesNotMatch(top.html, /data-offline-action="playOfflineCopy"/);
+});
+
+test("downloaded cards use frameless icon-only subtitle and delete actions", async () => {
+  const { StreamScreen } = await loadStreamScreen();
+  const desktopCss = await readFile(
+    new URL("../../../../css/desktop.css", import.meta.url),
+    "utf8"
+  );
+  const originalDocument = globalThis.document;
+  StreamScreen.offlineSubtitleByDownload = new Map([
+    ["download-icons", [{ subtitleId: "subtitle-1" }]]
+  ]);
+  globalThis.document = { createElement: () => ({ download: "" }) };
+  try {
+    const html = StreamScreen.renderDownloadedStreamActions({ downloadId: "download-icons" });
+    assert.match(
+      html,
+      /data-offline-action="sendOfflineSubtitle"[\s\S]*?<span class="material-icons"[^>]*>subtitles<\/span>/
+    );
+    assert.match(
+      html,
+      /data-offline-action="deleteOfflineCopy"[\s\S]*?<span class="material-icons"[^>]*>delete<\/span>/
+    );
+    assert.match(html, /stream-route-downloaded-action/);
+    assert.doesNotMatch(html, /playOfflineCopy/);
+    assert.match(
+      desktopCss,
+      /\.stream-route-offline-action\.stream-route-downloaded-action\s*\{[^}]*width:\s*40px;[^}]*border:\s*0;[^}]*background:\s*transparent;[^}]*\}/s
+    );
+    assert.match(
+      desktopCss,
+      /\.stream-route-offline-action\.stream-route-downloaded-action\s*\{[^}]*border-radius:\s*8px;/
+    );
+  } finally {
+    if (originalDocument) {
+      globalThis.document = originalDocument;
+    } else {
+      delete globalThis.document;
+    }
+  }
 });

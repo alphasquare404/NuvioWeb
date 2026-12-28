@@ -2895,6 +2895,28 @@ html.is-hero-stream-hold * {
   line-height: 1;
 }
 
+.desktop-browser #player :is(#episodeSidePanel, #playerSourcesPanel) .stream-route-card-action .stream-route-offline-action.stream-route-downloaded-action,
+.desktop-browser :is(#stream, :where(#quickSetup .quick-setup-stream-preview), .settings-source-live-preview) .stream-route-card-action .stream-route-offline-action.stream-route-downloaded-action {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-color);
+  transition: color 140ms ease;
+}
+
+.desktop-browser #player :is(#episodeSidePanel, #playerSourcesPanel) .stream-route-card-action .stream-route-offline-action.stream-route-downloaded-action:is(:hover, :focus-visible),
+.desktop-browser :is(#stream, :where(#quickSetup .quick-setup-stream-preview), .settings-source-live-preview) .stream-route-card-action .stream-route-offline-action.stream-route-downloaded-action:is(:hover, :focus-visible) {
+  color: var(--secondary-color);
+}
+
+.desktop-browser :is(#stream, :where(#quickSetup .quick-setup-stream-preview), .settings-source-live-preview) .stream-route-card-action .stream-route-offline-action .material-icons {
+  font-size: 20px;
+}
+
 .desktop-browser #player :is(#episodeSidePanel, #playerSourcesPanel) .stream-route-card-action > .stream-route-card-side,
 .desktop-browser #player :is(#episodeSidePanel, #playerSourcesPanel) .stream-route-card-action > .stream-route-offline-actions,
 .desktop-browser :is(#stream, :where(#quickSetup .quick-setup-stream-preview), .settings-source-live-preview) .stream-route-card-action > .stream-route-card-side,

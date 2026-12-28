@@ -24441,9 +24441,8 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   white-space: nowrap;
 }
 
-/* Marks the saved last-used source and a downloaded copy's offline status. */
-.stream-route-last-used,
-.stream-route-offline-label {
+/* Marks the saved last-used source. */
+.stream-route-last-used {
   position: absolute;
   top: 14px;
   right: 18px;
