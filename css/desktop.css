@@ -28650,3 +28650,205 @@ html[data-calendar-hidden="true"] .library-calendar-button {
 .desktop-browser .media-servers-manage-note:empty {
   display: none;
 }
+
+/* Saved's Type and search controls follow the compact Season dropdown pill
+   from the detail screen. Filter, Calendar, Search and the calendar back arrow
+   are bare icons. */
+.desktop-browser #library .library-saved-picker-row > .library-picker {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+#library .library-saved-picker-row .library-picker-anchor {
+  width: auto;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px 0 16px;
+  gap: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--text-color);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+#library .library-saved-picker-row .library-picker-copy {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+
+#library .library-saved-picker-row .library-picker-title {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+#library .library-saved-picker-row .library-picker-value {
+  color: var(--text-color);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: normal;
+}
+
+#library .library-saved-picker-row .library-picker-icon,
+#library .library-saved-picker-row .library-picker-chevron {
+  width: 20px;
+  height: 20px;
+}
+
+#library .library-saved-picker-row .library-picker-icon {
+  color: var(--text-secondary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #library .library-saved-picker-row .library-picker-anchor:hover {
+    border-color: rgba(255, 255, 255, 0.34);
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--text-color);
+  }
+}
+
+#library .library-saved-picker-row .library-picker-anchor.focused,
+#library .library-saved-picker-row .library-picker-anchor:focus-visible,
+#library .library-saved-picker-row .library-picker.open .library-picker-anchor {
+  border-color: var(--focus-color);
+  background: rgba(255, 255, 255, 0.06) !important;
+  box-shadow: 0 0 0 2px rgb(var(--secondary-color-rgb) / 0.24);
+}
+
+#library .library-saved-picker-row .library-search-row,
+#library .library-saved-picker-groups + .library-search-row {
+  box-sizing: border-box;
+  height: 40px;
+  min-height: 40px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+#library .library-saved-picker-row .library-search-row-icon,
+#library .library-saved-picker-groups + .library-search-row .library-search-row-icon {
+  left: 16px;
+  color: var(--text-secondary);
+  font-size: 20px;
+  transition: color 140ms ease;
+}
+
+#library .library-saved-picker-row .library-search-input,
+#library .library-saved-picker-groups + .library-search-row .library-search-input {
+  height: 100%;
+  min-height: 0;
+  padding: 0 16px 0 44px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-color);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+#library .library-saved-picker-row .library-search-input::placeholder,
+#library .library-saved-picker-groups + .library-search-row .library-search-input::placeholder {
+  color: var(--text-secondary);
+}
+
+#library .library-saved-picker-row .library-search-input:focus-visible,
+#library .library-saved-picker-groups + .library-search-row .library-search-input:focus-visible {
+  outline: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #library .library-saved-picker-row .library-search-row:hover,
+  #library .library-saved-picker-groups + .library-search-row:hover {
+    border-color: rgba(255, 255, 255, 0.34);
+    background: rgba(255, 255, 255, 0.12);
+  }
+}
+
+#library .library-saved-picker-row .library-search-row:focus-within,
+#library .library-saved-picker-groups + .library-search-row:focus-within {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+#library .library-saved-picker-row .library-search-row:focus-within .library-search-row-icon,
+#library .library-saved-picker-groups + .library-search-row:focus-within .library-search-row-icon {
+  color: var(--text-color);
+}
+
+.desktop-browser #library .library-saved-picker-row .library-filter-toggle,
+.desktop-browser #library .library-saved-picker-row .library-calendar-button,
+.desktop-browser #library .library-saved-picker-row .library-search-button {
+  align-self: center;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 999px;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text-color);
+  transition: color 140ms ease;
+}
+
+/* On touch layouts the search control is a button rather than the inline
+   field. It takes the flexible space at its start so Search, Filter, and
+   Calendar stay together at the right, exactly like the desktop row. */
+#library .library-saved-picker-row .library-search-button {
+  margin-inline-start: auto;
+}
+
+#library .library-saved-picker-row .library-filter-toggle-icon {
+  width: 20px;
+  height: 20px;
+}
+
+#library .library-saved-picker-row .library-search-button .material-icons,
+#library .library-saved-picker-row .library-calendar-button .material-icons {
+  font-size: 20px;
+}
+
+#library .library-saved-picker-row .library-filter-toggle.is-expanded,
+#library .library-saved-picker-row .library-calendar-button.is-active,
+#library .library-saved-picker-row .library-search-button.is-open {
+  color: var(--secondary-color);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  #library .library-saved-picker-row .library-filter-toggle:hover,
+  #library .library-saved-picker-row .library-calendar-button:hover,
+  #library .library-saved-picker-row .library-search-button:hover {
+    color: var(--secondary-color);
+  }
+}
+
+#library .library-saved-picker-row .library-filter-toggle.focused,
+#library .library-saved-picker-row .library-filter-toggle:focus-visible,
+#library .library-saved-picker-row .library-calendar-button.focused,
+#library .library-saved-picker-row .library-calendar-button:focus-visible,
+#library .library-saved-picker-row .library-search-button.focused,
+#library .library-saved-picker-row .library-search-button:focus-visible {
+  color: var(--secondary-color);
+}
+
+#library .library-saved-picker-row .library-filter-toggle.has-active-filters::after {
+  top: 5px;
+  right: 5px;
+}
