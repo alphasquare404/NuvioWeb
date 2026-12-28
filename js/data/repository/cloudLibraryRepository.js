@@ -32,13 +32,13 @@ async function listProviderItems(credential) {
   const { provider, apiKey } = credential;
   if (provider.id === DEBRID_PROVIDER_IDS.TORBOX) {
     const definitions = [
-      ["v1/api/torrents/mylist", CLOUD_LIBRARY_ITEM_TYPES.TORRENT],
-      ["v1/api/usenet/mylist", CLOUD_LIBRARY_ITEM_TYPES.USENET],
-      ["v1/api/webdl/mylist", CLOUD_LIBRARY_ITEM_TYPES.WEB_DOWNLOAD]
+      CLOUD_LIBRARY_ITEM_TYPES.TORRENT,
+      CLOUD_LIBRARY_ITEM_TYPES.USENET,
+      CLOUD_LIBRARY_ITEM_TYPES.WEB_DOWNLOAD
     ];
     const items = [];
-    for (const [path, type] of definitions) {
-      const response = await DebridApi.torboxListCloudItems(apiKey, path);
+    for (const type of definitions) {
+      const response = await DebridApi.torboxListCloudItems(apiKey, type);
       if (!response.ok || response.data?.success === false)
         throw new Error(responseError(response));
       items.push(

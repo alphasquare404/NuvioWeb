@@ -10,7 +10,22 @@ const PROVIDERS = Object.freeze({
 });
 const MAX_BODY_BYTES = 8 * 1024;
 const MAX_UPSTREAM_RESPONSE_BYTES = 64 * 1024;
+// A cloud library is one list response, not one request per file. A thousand
+// entries can easily exceed the small auth-response limit, so cloud lists get
+// their own generous cap and timeout.
+const MAX_CLOUD_RESPONSE_BYTES = 32 * 1024 * 1024;
+const CLOUD_REQUEST_TIMEOUT_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 15_000;
+const TORBOX_CLOUD_LISTS = Object.freeze({
+  Torrent: "/v1/api/torrents/mylist",
+  Usenet: "/v1/api/usenet/mylist",
+  WebDownload: "/v1/api/webdl/mylist"
+});
+const TORBOX_CLOUD_LINKS = Object.freeze({
+  Torrent: { path: "/v1/api/torrents/requestdl", idKey: "torrent_id" },
+  Usenet: { path: "/v1/api/usenet/requestdl", idKey: "usenet_id" },
+  WebDownload: { path: "/v1/api/webdl/requestdl", idKey: "web_id" }
+});
 
 function json(response, status, payload) {
   response.writeHead(status, {
@@ -84,15 +99,16 @@ function normalizedStringArray(value, limit = 100) {
     .slice(0, limit);
 }
 
-async function readUpstreamJson(response) {
+async function readUpstreamJson(response, maxResponseBytes = MAX_UPSTREAM_RESPONSE_BYTES) {
+  const limit = Number.isFinite(maxResponseBytes) ? maxResponseBytes : MAX_UPSTREAM_RESPONSE_BYTES;
   const declaredLength = Number(response.headers.get("content-length") || 0);
-  if (declaredLength > MAX_UPSTREAM_RESPONSE_BYTES) {
+  if (declaredLength > limit) {
     throw Object.assign(new Error("Provider response too large"), { statusCode: 502 });
   }
   const reader = response.body?.getReader?.();
   if (!reader) {
     const text = await response.text();
-    if (Buffer.byteLength(text) > MAX_UPSTREAM_RESPONSE_BYTES) {
+    if (Buffer.byteLength(text) > limit) {
       throw Object.assign(new Error("Provider response too large"), { statusCode: 502 });
     }
     return text ? JSON.parse(text) : {};
@@ -104,7 +120,7 @@ async function readUpstreamJson(response) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_UPSTREAM_RESPONSE_BYTES) {
+      if (size > limit) {
         await reader.cancel();
         throw Object.assign(new Error("Provider response too large"), { statusCode: 502 });
       }
@@ -121,7 +137,13 @@ async function readUpstreamJson(response) {
   }
 }
 
-async function providerRequest(fetchImpl, url, options = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
+async function providerRequest(
+  fetchImpl,
+  url,
+  options = {},
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  maxResponseBytes = MAX_UPSTREAM_RESPONSE_BYTES
+) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -137,7 +159,10 @@ async function providerRequest(fetchImpl, url, options = {}, timeoutMs = REQUEST
     if (response.status >= 300 && response.status < 400) {
       return { status: 502, data: {}, redirectRejected: true };
     }
-    return { status: response.status, data: await readUpstreamJson(response) };
+    return {
+      status: response.status,
+      data: await readUpstreamJson(response, maxResponseBytes)
+    };
   } finally {
     clearTimeout(timeout);
   }
@@ -306,6 +331,69 @@ async function handleAccount(providerId, request, response, fetchImpl, timeoutMs
   json(response, 200, { ok: true });
 }
 
+async function handleCloudList(providerId, request, response, fetchImpl, body, timeoutMs) {
+  const credential = bearerCredential(request);
+  if (!credential) {
+    return bridgeFailure(response, 401, "missing_provider_credential");
+  }
+  let endpoint = "";
+  if (providerId === "torbox") {
+    if (!nonEmptyString(body.type)) {
+      return bridgeFailure(response, 400, "missing_cloud_type");
+    }
+    const path = TORBOX_CLOUD_LISTS[body.type.trim()];
+    if (!path) {
+      return bridgeFailure(response, 400, "invalid_cloud_type");
+    }
+    endpoint = `${PROVIDERS.torbox}${path}`;
+  } else if (providerId === "premiumize") {
+    endpoint = `${PROVIDERS.premiumize}/api/item/listall`;
+  } else {
+    return bridgeFailure(response, 404, "not_found");
+  }
+  const result = await providerRequest(
+    fetchImpl,
+    endpoint,
+    { method: "GET", headers: { Authorization: `Bearer ${credential}` } },
+    timeoutMs,
+    MAX_CLOUD_RESPONSE_BYTES
+  );
+  if (
+    result.status < 200 ||
+    result.status >= 300 ||
+    result.data?.success === false ||
+    String(result.data?.status || "").toLowerCase() === "error"
+  ) {
+    return bridgeFailure(response, result.status);
+  }
+  json(response, 200, result.data);
+}
+
+async function handlePremiumizeCloudDetails(request, response, fetchImpl, body, timeoutMs) {
+  const credential = bearerCredential(request);
+  if (!credential) {
+    return bridgeFailure(response, 401, "missing_provider_credential");
+  }
+  if (!nonEmptyString(body.itemId)) {
+    return bridgeFailure(response, 400, "missing_item_id");
+  }
+  const query = new URLSearchParams({ id: body.itemId.trim() });
+  const result = await providerRequest(
+    fetchImpl,
+    `${PROVIDERS.premiumize}/api/item/details?${query.toString()}`,
+    { method: "GET", headers: { Authorization: `Bearer ${credential}` } },
+    timeoutMs
+  );
+  if (
+    result.status < 200 ||
+    result.status >= 300 ||
+    String(result.data?.status || "").toLowerCase() === "error"
+  ) {
+    return bridgeFailure(response, result.status);
+  }
+  json(response, 200, result.data);
+}
+
 async function resolveTorrentioTorboxUrl(credential, body, fetchImpl, timeoutMs) {
   let stage = "addon",
     upstreamStatus = 0;
@@ -426,6 +514,21 @@ async function handleTorboxPlaybackAction(action, request, response, fetchImpl, 
       query.set("file_id", String(body.fileId).trim());
     endpoint = `${PROVIDERS.torbox}/v1/api/torrents/requestdl?${query.toString()}`;
     options = { ...options, method: "GET" };
+  } else if (action === "cloud/link") {
+    const config = TORBOX_CLOUD_LINKS[String(body.itemType || "").trim()];
+    if (!config) return bridgeFailure(response, 400, "invalid_cloud_type");
+    if (!nonEmptyString(body.itemId)) return bridgeFailure(response, 400, "missing_item_id");
+    const query = new URLSearchParams({
+      token: credential,
+      [config.idKey]: body.itemId.trim(),
+      zip_link: "false",
+      redirect: "false",
+      append_name: "false"
+    });
+    if (body.fileId != null && String(body.fileId).trim())
+      query.set("file_id", String(body.fileId).trim());
+    endpoint = `${PROVIDERS.torbox}${config.path}?${query.toString()}`;
+    options = { ...options, method: "GET" };
   } else {
     return bridgeFailure(response, 404, "not_found");
   }
@@ -449,7 +552,8 @@ export function createDebridApiBridgeHandler({
   downloadRelay,
   publicAddonRequest = requestPublicAddonHeaders,
   addonLookup,
-  requestTimeoutMs = REQUEST_TIMEOUT_MS
+  requestTimeoutMs = REQUEST_TIMEOUT_MS,
+  cloudRequestTimeoutMs = CLOUD_REQUEST_TIMEOUT_MS
 } = {}) {
   const pluginFetch = createPluginFetchHandler(pluginRelay);
   const mediaDownload = createMediaDownloadHandler(downloadRelay);
@@ -490,7 +594,7 @@ export function createDebridApiBridgeHandler({
       }
     }
     const match =
-      /^\/api\/debrid\/(torbox|premiumize)\/(device\/start|device\/redeem|account|cache\/check|torrent\/create|torrent\/lookup|link\/resolve|link\/from-addon)$/.exec(
+      /^\/api\/debrid\/(torbox|premiumize)\/(device\/start|device\/redeem|account|cache\/check|torrent\/create|torrent\/lookup|link\/resolve|link\/from-addon|cloud\/list|cloud\/link|cloud\/details)$/.exec(
         url.pathname
       );
     if (url.pathname === "/api/debrid/health" && request.method === "GET") {
@@ -506,6 +610,14 @@ export function createDebridApiBridgeHandler({
       bridgeFailure(response, 404, "not_enabled");
       return;
     }
+    if (action === "cloud/link" && providerId !== "torbox") {
+      bridgeFailure(response, 404, "not_found");
+      return;
+    }
+    if (action === "cloud/details" && providerId !== "premiumize") {
+      bridgeFailure(response, 404, "not_found");
+      return;
+    }
     const isTorboxPlaybackAction =
       providerId === "torbox" &&
       [
@@ -513,7 +625,8 @@ export function createDebridApiBridgeHandler({
         "torrent/create",
         "torrent/lookup",
         "link/resolve",
-        "link/from-addon"
+        "link/from-addon",
+        "cloud/link"
       ].includes(action);
     if (
       [
@@ -521,7 +634,8 @@ export function createDebridApiBridgeHandler({
         "torrent/create",
         "torrent/lookup",
         "link/resolve",
-        "link/from-addon"
+        "link/from-addon",
+        "cloud/link"
       ].includes(action) &&
       !isTorboxPlaybackAction
     ) {
@@ -538,7 +652,24 @@ export function createDebridApiBridgeHandler({
         await handleAccount(providerId, request, response, fetchImpl, requestTimeoutMs);
         return;
       }
-      const body = await readJsonBody(request, { allowEmpty: action === "device/start" });
+      const body = await readJsonBody(request, {
+        allowEmpty: action === "device/start" || action === "cloud/list"
+      });
+      if (action === "cloud/list") {
+        await handleCloudList(
+          providerId,
+          request,
+          response,
+          fetchImpl,
+          body,
+          cloudRequestTimeoutMs
+        );
+        return;
+      }
+      if (action === "cloud/details") {
+        await handlePremiumizeCloudDetails(request, response, fetchImpl, body, requestTimeoutMs);
+        return;
+      }
       if (isTorboxPlaybackAction) {
         await handleTorboxPlaybackAction(
           action,

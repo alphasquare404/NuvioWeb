@@ -231,7 +231,9 @@ test("bridge rejects unknown, arbitrary, invalid-method, oversized, redirect, an
       for (const path of [
         "/api/debrid/not-a-provider/device/start",
         "/api/debrid/torbox/proxy?url=https://example.invalid",
-        "/api/debrid/torbox/device/start/extra"
+        "/api/debrid/torbox/device/start/extra",
+        "/api/debrid/premiumize/cloud/link",
+        "/api/debrid/torbox/cloud/details"
       ]) {
         const response = await fetch(`${baseUrl}${path}`, { method: "POST" });
         assert.equal(response.status, 404);
@@ -314,6 +316,175 @@ test("TorBox cache checks use a fixed endpoint, forward credentials only upstrea
   assert.equal(calls[0].url.includes("credential-value"), false);
   assert.equal(calls[0].options.headers.Authorization, "Bearer credential-value");
   assert.deepEqual(JSON.parse(calls[0].options.body), { hashes: ["hashcached", "hashmissing"] });
+});
+
+test("TorBox cloud lists aggregate large lists through fixed endpoints", async () => {
+  const calls = [];
+  const rows = Array.from({ length: 1000 }, (_, index) => ({
+    id: String(index + 1),
+    name: `Movie.${index + 1}.mkv`,
+    files: [{ id: index + 1, name: `Movie.${index + 1}.mkv`, size: 1024 }]
+  }));
+  await withBridge(
+    {
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options });
+        return upstream({ success: true, data: rows });
+      }
+    },
+    async (baseUrl) => {
+      for (const type of ["Torrent", "Usenet", "WebDownload"]) {
+        const response = await fetch(`${baseUrl}/api/debrid/torbox/cloud/list`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer credential-value"
+          },
+          body: JSON.stringify({ type })
+        });
+        assert.equal(response.status, 200);
+        const body = await response.json();
+        assert.equal(body.success, true);
+        assert.equal(body.data.length, 1000);
+      }
+      const invalid = await fetch(`${baseUrl}/api/debrid/torbox/cloud/list`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer credential-value"
+        },
+        body: JSON.stringify({ type: "NotAProviderType" })
+      });
+      assert.equal(invalid.status, 400);
+      const missingCredential = await fetch(`${baseUrl}/api/debrid/torbox/cloud/list`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "Torrent" })
+      });
+      assert.equal(missingCredential.status, 401);
+    }
+  );
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [
+      "https://api.torbox.app/v1/api/torrents/mylist",
+      "https://api.torbox.app/v1/api/usenet/mylist",
+      "https://api.torbox.app/v1/api/webdl/mylist"
+    ]
+  );
+  assert.equal(
+    calls.every((call) => call.options.method === "GET"),
+    true
+  );
+  assert.equal(
+    calls.every((call) => call.options.headers.Authorization === "Bearer credential-value"),
+    true
+  );
+  assert.equal(
+    calls.some((call) => call.url.includes("credential-value")),
+    false
+  );
+  assert.ok(Buffer.byteLength(JSON.stringify({ success: true, data: rows })) > 64 * 1024);
+});
+
+test("TorBox cloud link resolution keeps credentials off same-origin URLs", async () => {
+  const calls = [];
+  await withBridge(
+    {
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options });
+        return upstream({ success: true, data: "https://provider.example/file" });
+      }
+    },
+    async (baseUrl) => {
+      for (const itemType of ["Torrent", "Usenet", "WebDownload"]) {
+        const response = await fetch(`${baseUrl}/api/debrid/torbox/cloud/link`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer credential-value"
+          },
+          body: JSON.stringify({ itemType, itemId: "42", fileId: 7 })
+        });
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), {
+          success: true,
+          data: "https://provider.example/file"
+        });
+      }
+    }
+  );
+  const byPath = new Map(calls.map((call) => [new URL(call.url).pathname, call]));
+  for (const [path, idKey] of [
+    ["/v1/api/torrents/requestdl", "torrent_id"],
+    ["/v1/api/usenet/requestdl", "usenet_id"],
+    ["/v1/api/webdl/requestdl", "web_id"]
+  ]) {
+    const call = byPath.get(path);
+    assert.ok(call, `expected ${path}`);
+    const url = new URL(call.url);
+    assert.equal(url.searchParams.get("token"), "credential-value");
+    assert.equal(url.searchParams.get(idKey), "42");
+    assert.equal(url.searchParams.get("file_id"), "7");
+    assert.equal(call.options.method, "GET");
+    assert.equal(call.options.headers.Authorization, "Bearer credential-value");
+  }
+});
+
+test("Premiumize cloud list and item details use fixed bridge routes", async () => {
+  const calls = [];
+  const rows = Array.from({ length: 1000 }, (_, index) => ({
+    id: `file-${index + 1}`,
+    name: `Movie.${index + 1}.mkv`,
+    path: `/Movie.${index + 1}.mkv`,
+    size: 1024,
+    mime_type: "video/x-matroska",
+    link: `https://provider.example/files/${index + 1}`
+  }));
+  await withBridge(
+    {
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options });
+        return url.includes("/api/item/details")
+          ? upstream({ status: "success", link: "https://provider.example/file" })
+          : upstream({ status: "success", files: rows });
+      }
+    },
+    async (baseUrl) => {
+      const list = await fetch(`${baseUrl}/api/debrid/premiumize/cloud/list`, {
+        method: "POST",
+        headers: { Authorization: "Bearer premiumize-credential" },
+        body: "{}"
+      });
+      assert.equal(list.status, 200);
+      assert.equal((await list.json()).files.length, 1000);
+      const details = await fetch(`${baseUrl}/api/debrid/premiumize/cloud/details`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer premiumize-credential"
+        },
+        body: JSON.stringify({ itemId: "file-7" })
+      });
+      assert.equal(details.status, 200);
+      assert.deepEqual(await details.json(), {
+        status: "success",
+        link: "https://provider.example/file"
+      });
+    }
+  );
+  assert.equal(calls[0].url, "https://www.premiumize.me/api/item/listall");
+  assert.equal(calls[0].options.method, "GET");
+  assert.equal(calls[1].url, "https://www.premiumize.me/api/item/details?id=file-7");
+  assert.equal(
+    calls.every((call) => call.options.headers.Authorization === "Bearer premiumize-credential"),
+    true
+  );
+  assert.equal(
+    calls.some((call) => call.url.includes("premiumize-credential")),
+    false
+  );
+  assert.ok(Buffer.byteLength(JSON.stringify({ status: "success", files: rows })) > 64 * 1024);
 });
 
 test("TorBox cached-only create preserves the provider envelope and makes no request for malformed inputs", async () => {

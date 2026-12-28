@@ -3,22 +3,49 @@ import test from "node:test";
 
 import { DebridApi } from "./debridApi.js";
 
-test("uncovered browser DebridApi cloud operations remain direct until the cloud bridge phase", async () => {
+test("browser cloud lists and playback links use fixed same-origin bridge routes", async () => {
   const originalFetch = globalThis.fetch;
   const requests = [];
-  globalThis.fetch = async (url, options) => {
+  globalThis.fetch = async (url, options = {}) => {
     requests.push({ url, options });
-    return new Response(JSON.stringify({ id: "torrent-1" }), { status: 200 });
+    return new Response(JSON.stringify({ success: true, status: "success", data: "ok" }), {
+      status: 200
+    });
   };
 
   try {
-    const result = await DebridApi.torboxListCloudItems("browser-key", "v1/api/torrents/mylist?id=torrent-1");
+    await DebridApi.torboxListCloudItems("torbox-credential", "Torrent");
+    await DebridApi.torboxRequestCloudDownloadLink("torbox-credential", "WebDownload", "item-1", 9);
+    await DebridApi.premiumizeListCloudItems("premiumize-credential");
+    await DebridApi.premiumizeCloudItemDetails("premiumize-credential", "file-1");
 
-    assert.equal(result.ok, true);
-    assert.equal(result.data.id, "torrent-1");
-    assert.equal(requests.length, 1);
-    assert.equal(requests[0].url, "https://api.torbox.app/v1/api/torrents/mylist?id=torrent-1");
-    assert.equal(requests[0].options.headers.Authorization, "Bearer browser-key");
+    assert.deepEqual(
+      requests.map((request) => request.url),
+      [
+        "/api/debrid/torbox/cloud/list",
+        "/api/debrid/torbox/cloud/link",
+        "/api/debrid/premiumize/cloud/list",
+        "/api/debrid/premiumize/cloud/details"
+      ]
+    );
+    assert.equal(
+      requests.every((request) => request.options.method === "POST"),
+      true
+    );
+    assert.equal(
+      requests.every((request) => !String(request.url).includes("credential")),
+      true
+    );
+    assert.deepEqual(JSON.parse(requests[0].options.body), { type: "Torrent" });
+    assert.deepEqual(JSON.parse(requests[1].options.body), {
+      itemType: "WebDownload",
+      itemId: "item-1",
+      fileId: "9"
+    });
+    assert.equal(requests[2].options.body, "{}");
+    assert.deepEqual(JSON.parse(requests[3].options.body), { itemId: "file-1" });
+    assert.equal(requests[0].options.headers.Authorization, "Bearer torbox-credential");
+    assert.equal(requests[2].options.headers.Authorization, "Bearer premiumize-credential");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -77,7 +104,14 @@ test("Premiumize browser auth uses same-origin routes and keeps the public clien
   globalThis.fetch = async (url, options = {}) => {
     requests.push({ url, options });
     if (String(url).endsWith("/device/start")) {
-      return new Response(JSON.stringify({ device_code: "device", user_code: "CODE", verification_uri: "https://premiumize.me/device" }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          device_code: "device",
+          user_code: "CODE",
+          verification_uri: "https://premiumize.me/device"
+        }),
+        { status: 200 }
+      );
     }
     if (String(url).endsWith("/device/redeem")) {
       return new Response(JSON.stringify({ access_token: "token" }), { status: 200 });
@@ -97,7 +131,10 @@ test("Premiumize browser auth uses same-origin routes and keeps the public clien
         "/api/debrid/premiumize/account"
       ]
     );
-    assert.equal(requests.every((request) => !String(request.url).includes("public-client-id")), true);
+    assert.equal(
+      requests.every((request) => !String(request.url).includes("public-client-id")),
+      true
+    );
     assert.equal(requests[0].options.body.includes("public-client-id"), true);
     assert.equal(requests[2].options.headers.Authorization, "Bearer provider-credential");
   } finally {
@@ -114,12 +151,16 @@ test("TorBox browser playback operations use fixed same-origin bridge routes", a
       return new Response(JSON.stringify({ success: true, data: { hash: {} } }), { status: 200 });
     }
     if (String(url).endsWith("/torrent/create")) {
-      return new Response(JSON.stringify({ success: true, data: { torrent_id: "torrent-id" } }), { status: 200 });
+      return new Response(JSON.stringify({ success: true, data: { torrent_id: "torrent-id" } }), {
+        status: 200
+      });
     }
     if (String(url).endsWith("/torrent/lookup")) {
       return new Response(JSON.stringify({ success: true, data: { files: [] } }), { status: 200 });
     }
-    return new Response(JSON.stringify({ success: true, data: "https://provider.example/file" }), { status: 200 });
+    return new Response(JSON.stringify({ success: true, data: "https://provider.example/file" }), {
+      status: 200
+    });
   };
 
   try {
@@ -136,8 +177,16 @@ test("TorBox browser playback operations use fixed same-origin bridge routes", a
         "/api/debrid/torbox/link/resolve"
       ]
     );
-    assert.equal(requests.every((request) => !String(request.url).includes("provider-credential")), true);
-    assert.equal(requests.every((request) => request.options.headers.Authorization === "Bearer provider-credential"), true);
+    assert.equal(
+      requests.every((request) => !String(request.url).includes("provider-credential")),
+      true
+    );
+    assert.equal(
+      requests.every(
+        (request) => request.options.headers.Authorization === "Bearer provider-credential"
+      ),
+      true
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }

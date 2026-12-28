@@ -1,4 +1,3 @@
-const TORBOX_BASE_URL = "https://api.torbox.app/";
 const PREMIUMIZE_BASE_URL = "https://www.premiumize.me/";
 const REAL_DEBRID_BASE_URL = "https://api.real-debrid.com/rest/1.0/";
 
@@ -174,28 +173,23 @@ export const DebridApi = {
     });
   },
 
-  async torboxListCloudItems(apiKey, path) {
-    return requestJson(TORBOX_BASE_URL, path, { headers: authHeaders(apiKey) });
+  async torboxListCloudItems(apiKey, type) {
+    return requestBridgeJson("/api/debrid/torbox/cloud/list", {
+      method: "POST",
+      headers: { ...authHeaders(apiKey), "Content-Type": "application/json" },
+      body: JSON.stringify({ type: String(type || "").trim() })
+    });
   },
 
   async torboxRequestCloudDownloadLink(apiKey, itemType, itemId, fileId) {
-    const type = String(itemType || "");
-    const config =
-      type === "Usenet"
-        ? { path: "v1/api/usenet/requestdl", idKey: "usenet_id" }
-        : type === "WebDownload"
-          ? { path: "v1/api/webdl/requestdl", idKey: "web_id" }
-          : { path: "v1/api/torrents/requestdl", idKey: "torrent_id" };
-    const query = new URLSearchParams({
-      token: String(apiKey || "").trim(),
-      [config.idKey]: String(itemId),
-      zip_link: "false",
-      redirect: "false",
-      append_name: "false"
-    });
-    if (fileId != null) query.set("file_id", String(fileId));
-    return requestJson(TORBOX_BASE_URL, `${config.path}?${query.toString()}`, {
-      headers: authHeaders(apiKey)
+    return requestBridgeJson("/api/debrid/torbox/cloud/link", {
+      method: "POST",
+      headers: { ...authHeaders(apiKey), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        itemType: String(itemType || "").trim(),
+        itemId: String(itemId || "").trim(),
+        ...(fileId != null ? { fileId: String(fileId) } : {})
+      })
     });
   },
 
@@ -225,15 +219,18 @@ export const DebridApi = {
   },
 
   async premiumizeListCloudItems(apiKey) {
-    return requestJson(PREMIUMIZE_BASE_URL, "api/item/listall", {
-      headers: authHeaders(apiKey)
+    return requestBridgeJson("/api/debrid/premiumize/cloud/list", {
+      method: "POST",
+      headers: { ...authHeaders(apiKey), "Content-Type": "application/json" },
+      body: "{}"
     });
   },
 
   async premiumizeCloudItemDetails(apiKey, itemId) {
-    const query = new URLSearchParams({ id: String(itemId || "") });
-    return requestJson(PREMIUMIZE_BASE_URL, `api/item/details?${query.toString()}`, {
-      headers: authHeaders(apiKey)
+    return requestBridgeJson("/api/debrid/premiumize/cloud/details", {
+      method: "POST",
+      headers: { ...authHeaders(apiKey), "Content-Type": "application/json" },
+      body: JSON.stringify({ itemId: String(itemId || "").trim() })
     });
   },
 

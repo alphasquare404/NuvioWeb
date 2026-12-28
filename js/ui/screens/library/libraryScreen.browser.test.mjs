@@ -393,6 +393,70 @@ test("Library Cloud and Servers reuse Saved's compact toolbar controls", async (
   );
 });
 
+test("Cloud items render as text-first list cards without poster artwork", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const file = { stableKey: "file-1", name: "Cliff.Booth.2026.2160p.NF.WEB-DL.FLUX.mkv" };
+  const item = {
+    stableKey: "torbox:Torrent:1",
+    name: "THE FURTHER MIS-ADVENTURES OF CLIFF BOOTH 2026 2160p FLUX",
+    providerName: "Torbox",
+    type: "Torrent",
+    status: "cached",
+    sizeBytes: 19500000000,
+    progressFraction: 1,
+    files: [file]
+  };
+  const screen = {
+    controller: { playableFilesForCloudItem: (target) => target.files },
+    formatCloudSize: LibraryScreen.formatCloudSize,
+    formatCloudStatus: LibraryScreen.formatCloudStatus,
+    formatCloudProgress: LibraryScreen.formatCloudProgress,
+    cloudTypeLabel: LibraryScreen.cloudTypeLabel
+  };
+
+  const html = LibraryScreen.renderCloudItemCard.call(screen, item, {
+    resolvingCloudFileKey: ""
+  });
+  assert.match(html, /class="library-grid-card library-cloud-list-card focusable"/);
+  assert.match(html, /library-cloud-list-title/);
+  assert.match(html, /Torbox.*Torrents.*Cliff\.Booth\.2026\.2160p\.NF\.WEB-DL\.FLUX\.mkv/);
+  assert.match(html, /Cached.*19\.5 GB.*100%/);
+  assert.match(html, /library-cloud-list-play/);
+  assert.match(html, /play_arrow/);
+  assert.doesNotMatch(html, /library-grid-poster|background-image|<img/);
+
+  const manyFilesHtml = LibraryScreen.renderCloudItemCard.call(
+    screen,
+    {
+      ...item,
+      stableKey: "torbox:Torrent:2",
+      files: Array.from({ length: 20 }, (_, index) => ({
+        stableKey: `file-${index + 1}`,
+        name: `Episode-${index + 1}.mkv`
+      }))
+    },
+    { resolvingCloudFileKey: "" }
+  );
+  assert.match(manyFilesHtml, /20 playable files/);
+  assert.doesNotMatch(manyFilesHtml, /library-grid-poster/);
+
+  const content = LibraryScreen.renderCloudLibraryContent.call(
+    { renderCloudItemCard: () => `<article data-cloud-row></article>` },
+    {
+      visibleCloudItems: [item],
+      cloudLibrary: {
+        isRefreshing: false,
+        isEnabled: true,
+        providers: [{}],
+        serverSources: []
+      }
+    }
+  );
+  assert.match(content, /class="library-grid library-cloud-list"/);
+  assert.match(content, /data-cloud-row/);
+  assert.doesNotMatch(content, /library-grid-poster/);
+});
+
 test("Library Saved filter panel lists five filters with their current values", async () => {
   const { LibraryScreen } = await loadLibraryScreen();
   const state = {

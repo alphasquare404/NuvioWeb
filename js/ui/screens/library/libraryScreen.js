@@ -1688,6 +1688,18 @@ export const LibraryScreen = {
     return t(key, {}, fallback);
   },
 
+  formatCloudStatus(status) {
+    const value = String(status || "").trim();
+    return value ? `${value.charAt(0).toUpperCase()}${value.slice(1)}` : "";
+  },
+
+  formatCloudProgress(progressFraction) {
+    if (progressFraction == null || progressFraction === "") return "";
+    const value = Number(progressFraction);
+    if (!Number.isFinite(value)) return "";
+    return `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%`;
+  },
+
   renderCloudLibraryContent(state) {
     if (state.cloudLibrary.isRefreshing && !state.visibleCloudItems.length) {
       return `<section class="library-empty-state">${renderLoadingIndicator({ size: "medium" })}<p class="library-empty-subtitle">${escapeHtml(t("library_syncing_library", {}, "Loading library"))}</p></section>`;
@@ -1725,40 +1737,52 @@ export const LibraryScreen = {
     }
     return `
       <section class="library-grid-wrap library-cloud-grid-wrap">
-        <div class="library-grid">
+        <div class="library-grid library-cloud-list">
           ${state.visibleCloudItems.map((item) => this.renderCloudItemCard(item, state)).join("")}
         </div>
       </section>
     `;
   },
 
-  // Server titles and debrid transfers share one grid, so a card carries the
-  // cover a Saved card does and the provider it came from underneath.
   renderCloudItemCard(item, state) {
     const playableFiles = this.controller.playableFilesForCloudItem(item);
+    const resolving = String(state.resolvingCloudFileKey || "").startsWith(item.stableKey);
     const kindLabel = item.libraryId
       ? item.kind === "series"
         ? "Series"
         : "Movie"
       : this.cloudTypeLabel(item.type);
-    const metadata = [
-      item.providerName,
-      kindLabel,
-      item.status || "",
+    const fileSummary =
+      playableFiles.length === 1
+        ? playableFiles[0]?.name || item.name || ""
+        : playableFiles.length > 1
+          ? t(
+              "cloud_library_playable_file_count",
+              [playableFiles.length],
+              `${playableFiles.length} playable files`
+            )
+          : t("cloud_library_no_playable_files", {}, "No playable files");
+    const sourceLine = resolving
+      ? t("cloud_library_opening", {}, "Opening…")
+      : [item.providerName, kindLabel, fileSummary].filter(Boolean).join(" • ");
+    const statusLine = [
+      this.formatCloudStatus(item.status),
       this.formatCloudSize(item.sizeBytes),
-      playableFiles.length ? "" : t("cloud_library_no_playable_files", {}, "No playable files")
+      this.formatCloudProgress(item.progressFraction)
     ]
       .filter(Boolean)
       .join(" • ");
-    const resolving = String(state.resolvingCloudFileKey || "").startsWith(item.stableKey);
     return `
-      <article class="library-grid-card focusable"
+      <article class="library-grid-card library-cloud-list-card focusable${playableFiles.length ? "" : " is-unplayable"}${resolving ? " is-resolving" : ""}"
                data-action="openCloudItem"
                data-cloud-item-key="${escapeHtml(item.stableKey)}"
                data-focus-key="cloud:${escapeHtml(item.stableKey)}">
-        <div class="library-grid-poster${item.poster ? "" : " placeholder"}"${item.poster ? ` style="background-image:url('${escapeHtml(item.poster)}')"` : ""}></div>
-        <div class="library-grid-title">${escapeHtml(item.name)}</div>
-        <div class="library-grid-meta">${escapeHtml(resolving ? t("cloud_library_opening", {}, "Opening…") : metadata)}</div>
+        <div class="library-cloud-list-copy">
+          <div class="library-cloud-list-title">${escapeHtml(item.name)}</div>
+          <div class="library-cloud-list-meta">${escapeHtml(sourceLine)}</div>
+          ${statusLine ? `<div class="library-cloud-list-status">${escapeHtml(statusLine)}</div>` : ""}
+        </div>
+        <span class="material-icons library-cloud-list-play" aria-hidden="true">${resolving ? "hourglass_top" : "play_arrow"}</span>
       </article>
     `;
   },
