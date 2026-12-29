@@ -57,7 +57,10 @@ function shouldShowNextEpisodeCard({
     return false;
   }
 
-  const outroSegments = getOutroSegments(skipIntervals);
+  // A segment that starts past the end belongs to a longer cut and never plays.
+  const outroSegments = getOutroSegments(skipIntervals).filter(
+    (interval) => interval.startTime < duration
+  );
   if (outroSegments.length) {
     const latestOutroEndSeconds = Math.max(...outroSegments.map((interval) => interval.endTime));
     const postOutroGapSeconds = duration - latestOutroEndSeconds;
