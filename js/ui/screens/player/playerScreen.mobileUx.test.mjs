@@ -1517,7 +1517,7 @@ test("default HTML subtitle positions bound downward translation to their bottom
   const desktop = readCss("../../../../css/desktop.css");
   assert.match(
     components,
-    /\.player-html-subtitle-default\s*\{[^}]*--player-html-subtitle-base-bottom:\s*8vh;[^}]*bottom:\s*max\(0px,\s*calc\(var\(--player-html-subtitle-base-bottom\)\s*-\s*var\(--player-subtitle-offset\)\)\)/
+    /\.player-html-subtitle-default\s*\{[^}]*--player-html-subtitle-base-bottom:\s*8vh;[^}]*bottom:\s*max\(\s*0px,\s*calc\(var\(--player-html-subtitle-base-bottom\)\s*-\s*var\(--player-subtitle-offset\)\),\s*var\(--player-html-subtitle-controls-clearance, 0px\)\s*\)/
   );
   assert.match(
     browser,
@@ -1527,23 +1527,59 @@ test("default HTML subtitle positions bound downward translation to their bottom
     desktop,
     /--player-html-subtitle-base-bottom:\s*calc\(68px \+ var\(--browser-safe-area-bottom\)\)/
   );
-  assert.match(
-    desktop,
-    /--player-html-subtitle-base-bottom:\s*max\(8vh, var\(--player-action-controls-open-bottom\)\)/
-  );
+  assert.doesNotMatch(desktop, /\.controls-visible \.player-html-subtitle-default\s*\{/);
 });
 
-test("handset portrait anchors picture subtitles to the video while preserving controls lift", () => {
+test("handset portrait anchors picture subtitles to the video", () => {
   const desktop = readFileSync(new URL("../../../../css/desktop.css", import.meta.url), "utf8");
   const portraitRule = desktop.match(
     /@media \(max-width: 600px\) and \(orientation: portrait\)\s*\{\s*\.desktop-browser #player \.player-picture-subtitles \.player-html-subtitle-default\s*\{\s*--player-html-subtitle-base-bottom:\s*5%;\s*\}\s*\}/
   );
   assert.ok(portraitRule, "portrait-only picture subtitle anchor");
-  const controlsRule = desktop.indexOf(
-    ".desktop-browser #player .controls-visible .player-html-subtitle-default",
-    portraitRule.index
-  );
-  assert.ok(controlsRule > portraitRule.index, "controls lift takes precedence in portrait");
+});
+
+test("HTML subtitles clear controls only where they overlap the visible picture", () => {
+  const clearance = method(
+    "getHtmlSubtitleControlsClearance(picture, root)"
+  ).getHtmlSubtitleControlsClearance;
+  const rect = (left, top, right, bottom) => ({ left, top, right, bottom });
+  const node = (bounds, orientation) => ({
+    getBoundingClientRect: () =>
+      orientation?.rotated
+        ? rect(
+            orientation.height - bounds.bottom,
+            bounds.left,
+            orientation.height - bounds.top,
+            bounds.right
+          )
+        : bounds
+  });
+  for (const orientation of [undefined, { rotated: true, width: 400, height: 800 }]) {
+    const root = rect(0, 0, 400, 800);
+    const picture = rect(50, 150, 350, 550);
+    const ctx = { controlsVisible: true, browserOrientation: orientation, uiRefs: {} };
+    ctx.uiRefs.controlsBottom = node(rect(0, 600, 400, 780), orientation);
+    assert.equal(clearance.call(ctx, picture, root), 0, "controls in black bar");
+    ctx.uiRefs.controlsBottom = node(rect(0, 500, 400, 700), orientation);
+    assert.equal(clearance.call(ctx, picture, root), 62, "controls overlap video");
+    ctx.controlsVisible = false;
+    assert.equal(clearance.call(ctx, picture, root), 0, "hidden controls reset clearance");
+    ctx.controlsVisible = true;
+    ctx.uiRefs.controlsBottom = node(rect(0, 500, 40, 700), orientation);
+    assert.equal(clearance.call(ctx, picture, root), 0, "no horizontal overlap");
+    ctx.uiRefs.controlsBottom = node(rect(0, 760, 400, 790), orientation);
+    assert.equal(
+      clearance.call(ctx, rect(0, -100, 400, 900), root),
+      152,
+      "cropped Fill uses overlay anchor"
+    );
+    ctx.uiRefs.controlsBottom = node(rect(0, 810, 400, 850), orientation);
+    assert.equal(
+      clearance.call(ctx, rect(0, -100, 400, 900), root),
+      0,
+      "offscreen overlap ignored"
+    );
+  }
 });
 
 test("read-only volume is detected before playback without assuming an iPhone user agent", () => {

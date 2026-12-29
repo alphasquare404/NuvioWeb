@@ -21425,7 +21425,6 @@ html[data-layout="mobile"]
     --player-html-subtitle-base-bottom: 5%;
   }
 }
-.desktop-browser #player .controls-visible .player-html-subtitle-default { --player-html-subtitle-base-bottom: max(8vh, var(--player-action-controls-open-bottom)); }
 .desktop-browser .nuvio-dialog-actions.desktop-external-player-actions { flex-wrap: nowrap; overflow-x: hidden; overflow-y: auto; min-height: 0; align-items: stretch; }
 .desktop-browser .desktop-external-player-dialog { box-sizing: border-box; overflow-x: hidden; max-width: calc(100vw - var(--browser-safe-area-left) - var(--browser-safe-area-right) - 24px) !important; }
 .desktop-browser .desktop-external-player-actions .nuvio-dialog-button { flex-shrink: 0; overflow-wrap: anywhere; }

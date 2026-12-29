@@ -10407,6 +10407,22 @@ export const PlayerScreen = {
     return { left, top, right, bottom, width: right - left, height: bottom - top };
   },
 
+  getHtmlSubtitleControlsClearance(picture, root) {
+    if (!this.controlsVisible || !picture || !root) return 0;
+    const controls = playerLocalRect(this.uiRefs?.controlsBottom, this.browserOrientation);
+    if (!controls) return 0;
+    const left = Math.max(picture.left, root.left);
+    const right = Math.min(picture.right, root.right);
+    const top = Math.max(picture.top, root.top);
+    const bottom = Math.min(picture.bottom, root.bottom);
+    if (
+      Math.max(left, controls.left) >= Math.min(right, controls.right) ||
+      Math.max(top, controls.top) >= Math.min(bottom, controls.bottom)
+    )
+      return 0;
+    return Math.max(0, picture.bottom - controls.top + 12);
+  },
+
   updateBrowserNativeSubtitleOffset() {
     if (!Environment.isBrowser()) return;
     const video = this.getDesktopPlaybackVideo();
@@ -10437,6 +10453,7 @@ export const PlayerScreen = {
       Math.min(0, -userOffset) - lift + "px"
     );
     const html = this.uiRefs?.htmlSubtitles;
+    let htmlControlsClearance = 0;
     if (html && this.usesPlaybackSubtitleOverlay()) {
       const surface = PlayerController.clientRemux?.canvas || video;
       const picture = playerLocalRect(surface, this.browserOrientation);
@@ -10463,12 +10480,21 @@ export const PlayerScreen = {
           offset.lineOffset * pictureFont * 1.28 + offset.residualOffset * picture.height * 0.02;
         html.style.setProperty("--player-subtitle-offset", -userOffset + "px");
         html.style.setProperty("--player-html-subtitle-font-size", pictureFont + "px");
+        htmlControlsClearance = this.getHtmlSubtitleControlsClearance(visiblePicture, root);
       }
     } else if (html?.classList.contains("player-picture-subtitles")) {
       html.classList.remove("player-picture-subtitles");
       html.style.removeProperty("inset");
       html.style.removeProperty("--player-subtitle-offset");
       html.style.removeProperty("--player-html-subtitle-font-size");
+    }
+    if (htmlControlsClearance > 0) {
+      html?.style.setProperty(
+        "--player-html-subtitle-controls-clearance",
+        htmlControlsClearance + "px"
+      );
+    } else {
+      html?.style.removeProperty("--player-html-subtitle-controls-clearance");
     }
     this.syncRotatedNativeSubtitles?.();
     return Boolean(crop);

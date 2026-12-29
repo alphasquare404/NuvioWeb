@@ -12190,7 +12190,11 @@ button:focus-visible {
 .player-html-subtitle-default {
   --player-html-subtitle-base-bottom: 8vh;
   right: 5vw;
-  bottom: max(0px, calc(var(--player-html-subtitle-base-bottom) - var(--player-subtitle-offset)));
+  bottom: max(
+    0px,
+    calc(var(--player-html-subtitle-base-bottom) - var(--player-subtitle-offset)),
+    var(--player-html-subtitle-controls-clearance, 0px)
+  );
   left: 5vw;
   align-items: center;
 }
