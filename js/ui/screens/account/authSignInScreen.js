@@ -252,9 +252,16 @@ export const AuthSignInScreen = {
     } catch (error) {
       console.error("SignIn failed", error);
       // Anything but a rejected request says nothing about what was typed.
-      this.desktopError = [400, 401, 403, 422].includes(error?.status)
-        ? t("auth_signin_error_credentials", "Sign-in failed. Check your email and password.")
-        : t("auth_signin_error_unavailable", "Service temporarily unavailable. Try again later.");
+      if (error?.authCode === "email_not_confirmed") {
+        this.desktopError = t(
+          "auth_signin_error_unconfirmed",
+          "Confirm your email using the link you received, then try signing in again."
+        );
+      } else if ([400, 401, 403, 422].includes(error?.authStatus)) {
+        this.desktopError = t("auth_signin_error_credentials", "Sign-in failed. Check your email and password.");
+      } else {
+        this.desktopError = t("auth_signin_error_unavailable", "Service temporarily unavailable. Try again later.");
+      }
     } finally {
       this.isDesktopSubmitting = false;
       if (Router.getCurrent() === "authSignIn") {

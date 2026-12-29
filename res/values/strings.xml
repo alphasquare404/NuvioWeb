@@ -2079,6 +2079,7 @@
     <string name="auth_signin_error_missing">Enter your email address and password.</string>
     <string name="auth_signin_error_credentials">Sign-in failed. Check your email and password.</string>
     <string name="auth_signin_error_unavailable">Service temporarily unavailable. Try again later.</string>
+    <string name="auth_signin_error_unconfirmed">Confirm your email using the link you received, then try signing in again.</string>
     <string name="account_generate_sync_desc">Create a code on this device so other devices can link to it.</string>
     <string name="account_enter_sync_desc">Link this device to another device using a sync code.</string>
     <string name="account_signed_in_as">Signed in as</string>

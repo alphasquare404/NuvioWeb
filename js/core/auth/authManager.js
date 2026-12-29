@@ -216,7 +216,14 @@ class AuthManagerClass {
       body: JSON.stringify({ email, password })
     });
 
-    if (!res.ok) throw Object.assign(new Error("Login failed"), { status: res.status });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      // `authStatus` marks a refusal of the sign-in itself, not a later session setup failure.
+      throw Object.assign(new Error("Login failed"), {
+        authStatus: res.status,
+        authCode: body?.error_code || body?.code
+      });
+    }
 
     const data = await res.json();
 
