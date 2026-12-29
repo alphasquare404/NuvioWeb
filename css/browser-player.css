@@ -135,9 +135,6 @@
   top: 225px;
   gap: 28px;
 }
-.desktop-browser #player #playerUiRoot.player-presentation.nv-mobile.nv-portrait .nv-center {
-  top: 50%;
-}
 .desktop-browser #player #playerUiRoot.player-presentation .nv-bottom {
   position: absolute;
   bottom: 12px;
@@ -1433,6 +1430,30 @@
 .desktop-browser #player #playerUiRoot.player-presentation .nv-center {
   left: calc(50% + (var(--nv-safe-left) - var(--nv-safe-right)) / 2);
 }
+.desktop-browser #player #playerUiRoot.player-presentation.nv-mobile .nv-center {
+  top: 50%;
+  left: 50%;
+}
+.desktop-browser #player #playerUiRoot.player-presentation.nv-mobile .nv-bottom .nv-progress {
+  margin-block: 0 1px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation.nv-mobile .nv-bottom .nv-labeled {
+  min-height: 44px;
+  gap: 1px;
+  padding-block: 2px;
+}
+.desktop-browser
+  #player
+  #playerUiRoot.player-presentation.nv-mobile.nv-portrait
+  .nv-portrait-summary {
+  margin-bottom: 10px;
+}
+.desktop-browser #player #playerUiRoot.player-presentation.nv-mobile .player-loading-spinner {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+}
 .desktop-browser #player #playerUiRoot.player-presentation .nv-panel {
   /* Both side insets stay out of the panel content: phones lose ~88px of
      usable width when the safe area is applied inside a 330px side panel. */
@@ -1562,14 +1583,6 @@
     opacity: 1;
     transform: none;
   }
-}
-
-/* Keep transport controls unobstructed; buffering itself continues normally. */
-.desktop-browser
-  #player
-  #playerUiRoot.player-presentation.controls-visible
-  #playerBufferingSpinner {
-  display: none;
 }
 
 /* Opacity alone leaves the loading Back button on top of the player Back. */
@@ -2337,10 +2350,6 @@
   }
 }
 @media (max-height: 440px) {
-  .desktop-browser #player #playerUiRoot.player-presentation.nv-mobile .nv-center,
-  .desktop-browser #player #playerUiRoot.player-presentation.nv-mobile.nv-portrait .nv-center {
-    top: 44%;
-  }
   .desktop-browser #player #playerUiRoot.player-presentation[data-error="true"] .nv-error {
     place-items: start center;
     padding-block: calc(48px + var(--nv-safe-top)) calc(12px + var(--nv-safe-bottom));

@@ -1510,6 +1510,20 @@ function closeTo(actual, expected) {
   assert.ok(Math.abs(actual - expected) < 0.01);
 }
 
+test("mobile transport and buffering spinner share the full player center", () => {
+  const css = readFileSync(new URL("../../../../css/browser-player.css", import.meta.url), "utf8");
+  assert.match(
+    css,
+    /\.player-presentation\.nv-mobile \.nv-center\s*\{\s*top:\s*50%;\s*left:\s*50%;\s*\}/
+  );
+  assert.match(
+    css,
+    /\.player-presentation\.nv-mobile \.player-loading-spinner\s*\{\s*position:\s*absolute;\s*inset:\s*0;\s*width:\s*auto;\s*height:\s*auto;\s*\}/
+  );
+  assert.doesNotMatch(css, /\.nv-mobile(?:\.nv-portrait)? \.nv-center\s*\{\s*top:\s*44%/);
+  assert.doesNotMatch(css, /\.controls-visible\s+#playerBufferingSpinner\s*\{[^}]*display:\s*none/);
+});
+
 test("default HTML subtitle positions bound downward translation to their bottom margin", () => {
   const readCss = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
   const components = readCss("../../../../css/components.css");
