@@ -421,7 +421,7 @@ function normalizePreferredSubtitleLanguageForAndroid(settings = {}) {
       settings.subtitleStyle?.secondaryPreferredLanguage ?? settings.secondarySubtitleLanguage,
       "off"
     );
-    return secondary && secondary !== "off" && secondary !== "forced" ? secondary : "en";
+    return secondary && secondary !== "off" && secondary !== "forced" ? secondary : "none";
   }
   return normalized === "off" ? "none" : normalized;
 }
@@ -1385,7 +1385,7 @@ const FEATURE_ADAPTERS = {
           secondarySubtitleLanguage !== "forced" &&
           secondarySubtitleLanguage !== "off"
             ? secondarySubtitleLanguage
-            : "en";
+            : "off";
         secondarySubtitleLanguage = "off";
       }
       if (secondarySubtitleLanguage === "forced") {

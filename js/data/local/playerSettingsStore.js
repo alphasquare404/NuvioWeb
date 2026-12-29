@@ -382,7 +382,7 @@ export function normalizePlayerSettings(settings = {}) {
       secondaryPreferredLanguage !== "forced" &&
       secondaryPreferredLanguage !== "off"
         ? secondaryPreferredLanguage
-        : "en";
+        : "off";
     secondaryPreferredLanguage = "off";
   }
   if (secondaryPreferredLanguage === "forced") {
