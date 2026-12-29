@@ -1462,6 +1462,19 @@ test("default HTML subtitle positions bound downward translation to their bottom
   );
 });
 
+test("handset portrait anchors picture subtitles to the video while preserving controls lift", () => {
+  const desktop = readFileSync(new URL("../../../../css/desktop.css", import.meta.url), "utf8");
+  const portraitRule = desktop.match(
+    /@media \(max-width: 600px\) and \(orientation: portrait\)\s*\{\s*\.desktop-browser #player \.player-picture-subtitles \.player-html-subtitle-default\s*\{\s*--player-html-subtitle-base-bottom:\s*5%;\s*\}\s*\}/
+  );
+  assert.ok(portraitRule, "portrait-only picture subtitle anchor");
+  const controlsRule = desktop.indexOf(
+    ".desktop-browser #player .controls-visible .player-html-subtitle-default",
+    portraitRule.index
+  );
+  assert.ok(controlsRule > portraitRule.index, "controls lift takes precedence in portrait");
+});
+
 test("read-only volume is detected before playback without assuming an iPhone user agent", () => {
   const run = method("detectDesktopSoftwareVolume()").detectDesktopSoftwareVolume;
   const readonly = {
