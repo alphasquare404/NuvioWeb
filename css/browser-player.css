@@ -2634,14 +2634,13 @@
 }
 
 .player-picture-subtitles .player-html-subtitle-default {
+  --player-html-subtitle-base-bottom: 5%;
   top: auto !important;
   right: 5%;
-  bottom: 5%;
   left: 5%;
   align-items: center;
   max-width: none;
   text-align: center;
-  transform: translateY(var(--player-subtitle-offset));
 }
 
 .player-picture-subtitles .player-html-subtitle-line {

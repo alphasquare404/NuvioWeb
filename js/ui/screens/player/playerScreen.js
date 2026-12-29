@@ -10403,9 +10403,14 @@ export const PlayerScreen = {
     const canvasHeight =
       this.browserOrientation?.height ||
       (typeof window !== "undefined" ? window.innerHeight : rect.height);
-    const pixels =
-      offset.lineOffset * fontPx * 1.28 + offset.residualOffset * 0.02 * canvasHeight + lift;
-    video.style.setProperty("--player-native-subtitle-offset", -pixels + "px");
+    const userOffset =
+      offset.lineOffset * fontPx * 1.28 + offset.residualOffset * 0.02 * canvasHeight;
+    // Native cue containers are clipped by the video. Keep their bottom at the
+    // normal cue position when the requested displacement would move it lower.
+    video.style.setProperty(
+      "--player-native-subtitle-offset",
+      Math.min(0, -userOffset) - lift + "px"
+    );
     const html = this.uiRefs?.htmlSubtitles;
     if (html && this.usesPlaybackSubtitleOverlay()) {
       const surface = PlayerController.clientRemux?.canvas || video;

@@ -10,6 +10,7 @@ import {
   getAuthoritativeAudioCodecValue
 } from "../../../core/player/audioTrackCodecMetadata.js";
 import { normalizeTrackLanguageCode } from "../../../core/player/trackLanguage.js";
+import { splitSubtitleVerticalOffset } from "../../../core/player/subtitleVerticalOffset.js";
 const source = readFileSync(new URL("./playerScreen.js", import.meta.url), "utf8");
 function method(signature, deps = {}) {
   deps = { playerLocalRect, playerLocalPoint, ...deps };
@@ -1406,6 +1407,59 @@ test("native subtitle lift moves its container only when the seekbar overlaps th
   ctx.controlsVisible = false;
   run.call(ctx);
   assert.equal(offset, "0px");
+});
+
+test("native subtitle position keeps the default bottom edge and still supports upward movement", () => {
+  let offset;
+  const video = {
+    style: { setProperty: (_key, value) => (offset = value) },
+    getBoundingClientRect: () => ({ bottom: 500, height: 300 })
+  };
+  const ctx = {
+    controlsVisible: false,
+    getDesktopPlaybackVideo: () => video,
+    uiRefs: { progressShell: { getBoundingClientRect: () => ({ top: 480 }) } },
+    subtitleStyleSettings: { fontSize: 100 }
+  };
+  const run = method("updateBrowserNativeSubtitleOffset()", {
+    Environment: { isBrowser: () => true },
+    splitSubtitleVerticalOffset
+  }).updateBrowserNativeSubtitleOffset;
+  for (const value of [5, 0, -20]) {
+    ctx.subtitleStyleSettings.verticalOffset = value;
+    run.call(ctx);
+    assert.equal(offset, "0px");
+  }
+  ctx.subtitleStyleSettings.verticalOffset = 20;
+  run.call(ctx);
+  assert.ok(parseFloat(offset) < 0);
+  ctx.controlsVisible = true;
+  ctx.subtitleStyleSettings.verticalOffset = -20;
+  run.call(ctx);
+  assert.equal(offset, "-32px");
+});
+
+test("default HTML subtitle positions bound downward translation to their bottom margin", () => {
+  const readCss = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const components = readCss("../../../../css/components.css");
+  const browser = readCss("../../../../css/browser-player.css");
+  const desktop = readCss("../../../../css/desktop.css");
+  assert.match(
+    components,
+    /\.player-html-subtitle-default\s*\{[^}]*--player-html-subtitle-base-bottom:\s*8vh;[^}]*bottom:\s*max\(0px,\s*calc\(var\(--player-html-subtitle-base-bottom\)\s*-\s*var\(--player-subtitle-offset\)\)\)/
+  );
+  assert.match(
+    browser,
+    /\.player-picture-subtitles \.player-html-subtitle-default\s*\{[^}]*--player-html-subtitle-base-bottom:\s*5%;/
+  );
+  assert.match(
+    desktop,
+    /--player-html-subtitle-base-bottom:\s*calc\(68px \+ var\(--browser-safe-area-bottom\)\)/
+  );
+  assert.match(
+    desktop,
+    /--player-html-subtitle-base-bottom:\s*max\(8vh, var\(--player-action-controls-open-bottom\)\)/
+  );
 });
 
 test("read-only volume is detected before playback without assuming an iPhone user agent", () => {
