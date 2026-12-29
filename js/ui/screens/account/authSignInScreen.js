@@ -99,6 +99,7 @@ export const AuthSignInScreen = {
       : "";
     const submitting = Boolean(this.isDesktopSubmitting);
     const passwordVisible = Boolean(this.desktopPasswordVisible);
+    const email = String(this.container.querySelector("#desktop-auth-email")?.value || "");
 
     this.container.innerHTML = `
       <main class="desktop-auth-shell">
@@ -119,6 +120,7 @@ export const AuthSignInScreen = {
               <span class="desktop-auth-input-wrap">
                 <span class="material-icons desktop-auth-input-icon" aria-hidden="true">mail_outline</span>
                 <input id="desktop-auth-email" class="desktop-auth-input" type="email" name="email"
+                  value="${escapeHtml(email)}"
                   placeholder="${escapeHtml(t("account_signin_email_placeholder", "you@example.com"))}"
                   autocomplete="email" inputmode="email" required ${submitting ? "disabled" : ""} />
               </span>
@@ -237,7 +239,7 @@ export const AuthSignInScreen = {
     const email = String(form?.elements?.email?.value || "").trim();
     const password = String(form?.elements?.password?.value || "");
     if (!email || !password) {
-      this.desktopError = "Enter your email address and password.";
+      this.desktopError = t("auth_signin_error_missing", "Enter your email address and password.");
       this.renderDesktopBrowser();
       return;
     }
@@ -253,7 +255,17 @@ export const AuthSignInScreen = {
       });
     } catch (error) {
       console.error("SignIn failed", error);
-      this.desktopError = "Sign-in failed. Check your email and password.";
+      // Anything but a rejected request says nothing about what was typed.
+      if (error?.authCode === "email_not_confirmed") {
+        this.desktopError = t(
+          "auth_signin_error_unconfirmed",
+          "Confirm your email using the link you received, then try signing in again."
+        );
+      } else if ([400, 401, 403, 422].includes(error?.authStatus)) {
+        this.desktopError = t("auth_signin_error_credentials", "Sign-in failed. Check your email and password.");
+      } else {
+        this.desktopError = t("auth_signin_error_unavailable", "Service temporarily unavailable. Try again later.");
+      }
     } finally {
       this.isDesktopSubmitting = false;
       if (Router.getCurrent() === "authSignIn") {
