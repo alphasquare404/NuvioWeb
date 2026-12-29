@@ -6,6 +6,11 @@ import {
   getCollectionFolderSources
 } from "../../../data/local/collectionsStore.js";
 import { addonRepository } from "../../../data/repository/addonRepository.js";
+import {
+  findAddonForSource,
+  findCatalogForSource,
+  getCatalogGenreExtra
+} from "../../../data/repository/collectionAddonCatalog.js";
 import { Router } from "../../navigation/router.js";
 import { ScreenUtils } from "../../navigation/screen.js";
 import { bindPageHeadingCollapse } from "../../components/pageHeadingCollapse.js";
@@ -67,6 +72,34 @@ function sourceLabel(source) {
   return [source.catalogName || source.title || "Catalog", source.type, source.addonName]
     .filter(Boolean)
     .join(" · ");
+}
+
+function genreOptions(catalog) {
+  return (getCatalogGenreExtra(catalog)?.options || [])
+    .map((option) => String(option ?? "").trim())
+    .filter((option) => option && option.toLowerCase() !== "none");
+}
+
+function renderGenreOptions(catalog, selected = null) {
+  const options = genreOptions(catalog);
+  if (selected && !options.includes(selected)) options.push(selected);
+  return [
+    `<option value="" ${!selected ? "selected" : ""}>All genres</option>`,
+    ...options.map(
+      (option) =>
+        `<option value="${escapeHtml(option)}" ${option === selected ? "selected" : ""}>${escapeHtml(option)}</option>`
+    )
+  ].join("");
+}
+
+function renderSourceGenrePicker(source, index, addons) {
+  if (source.provider !== "addon") return "";
+  const catalog = findCatalogForSource(source, findAddonForSource(source, addons));
+  if (!genreOptions(catalog).length) return "";
+  return `<label class="desktop-collection-editor-actions">Genre
+    <select data-source-genre="${index}" aria-label="Genre for ${escapeHtml(sourceLabel(source))}">
+      ${renderGenreOptions(catalog, source.genre)}
+    </select></label>`;
 }
 
 async function returnToEditorParent(route, params = {}) {
@@ -283,7 +316,7 @@ export const CollectionFolderEditorScreen = {
         (addon.catalogs || []).map((catalog) => ({ addon, catalog, type: catalog?.apiType }))
       )
       .filter(({ catalog, type }) => catalog?.id && type);
-    this.container.innerHTML = `<main class="desktop-collection-editor-shell">${renderMobileCollectionHeading({ title: "Edit Folder", subtitle: collection.title, backAttribute: "data-folder-mobile-back" })}<button class="desktop-collection-editor-back" type="button" data-folder-back aria-label="Back">${renderBackButtonIcon()}</button><header class="desktop-collection-editor-header"><p>${escapeHtml(collection.title)}</p><h1>Edit Folder</h1></header><section class="desktop-collection-editor-card"><label>Folder Name<input data-folder-field="title" value="${escapeHtml(folder.title)}" /></label><fieldset class="desktop-collection-segmented"><legend>Cover Type</legend><button type="button" data-cover-type="none" class="${!folder.coverImageUrl && !folder.coverEmoji ? "is-selected" : ""}">None</button><button type="button" data-cover-type="emoji" class="${folder.coverEmoji ? "is-selected" : ""}">Emoji</button><button type="button" data-cover-type="image" class="${folder.coverImageUrl ? "is-selected" : ""}">Image URL</button></fieldset><label data-cover-emoji ${folder.coverEmoji ? "" : "hidden"}>Emoji<input data-folder-field="coverEmoji" value="${escapeHtml(folder.coverEmoji || "")}" /></label><label data-cover-image ${folder.coverImageUrl ? "" : "hidden"}>Image URL<input data-folder-field="coverImageUrl" value="${escapeHtml(folder.coverImageUrl || "")}" placeholder="https://…" /></label><img class="desktop-collection-backdrop-preview" data-cover-preview alt="Cover preview" /><label>Animated GIF URL<input data-folder-field="focusGifUrl" value="${escapeHtml(folder.focusGifUrl || "")}" placeholder="https://…" /></label><label class="desktop-collection-editor-toggle-row"><strong>Show GIF when configured</strong><span class="desktop-collection-switch"><input type="checkbox" role="switch" data-folder-field="focusGifEnabled" ${folder.focusGifEnabled ? "checked" : ""}/><span aria-hidden="true"></span></span></label><fieldset class="desktop-collection-segmented"><legend>Tile Shape</legend>${["POSTER", "SQUARE", "LANDSCAPE"].map((shape) => `<button type="button" data-tile-shape="${shape}" class="${folder.tileShape === shape ? "is-selected" : ""}">${labelForShape(shape)}</button>`).join("")}</fieldset><label class="desktop-collection-editor-toggle-row"><strong>Hide Title</strong><span class="desktop-collection-switch"><input type="checkbox" role="switch" data-folder-field="hideTitle" ${folder.hideTitle ? "checked" : ""}/><span aria-hidden="true"></span></span></label></section><section class="desktop-collection-editor-section"><div class="desktop-collection-editor-section-heading"><div><h2>Catalog Sources</h2><p>Saved source order controls the folder tabs and rows.</p></div></div><div class="desktop-collection-source-add"><select data-source-kind><option value="addon">Addon catalog</option><option value="tmdb">TMDB discover</option><option value="trakt">Trakt list</option></select><select data-addon-source aria-label="Addon catalog" ${catalogOptions.length ? "" : "disabled"}>${catalogOptions.map(({ addon, catalog, type }, index) => `<option value="${index}">${escapeHtml([catalog.name || catalog.id, type, addon.displayName || addon.name].filter(Boolean).join(" · "))}</option>`).join("") || '<option value="">No enabled addon catalogs</option>'}</select><select data-tmdb-type hidden><option value="POPULAR">Popular</option><option value="TOP_RATED">Top Rated</option><option value="UPCOMING">Upcoming</option></select><select data-tmdb-media hidden><option value="MOVIE">Movies</option><option value="TV">Series</option></select><input data-tmdb-genre hidden placeholder="Genre filter (optional)" /><input data-trakt-list hidden type="number" min="1" placeholder="Trakt list ID" /><button type="button" data-add-source>Add Source</button></div><div class="desktop-collection-editor-list">${sources.length ? sources.map((source, index) => `<article class="desktop-collection-editor-row"><button type="button" class="desktop-collection-drag-handle" data-source-drag="${index}"><span class="material-icons">drag_indicator</span></button><div><h3>${escapeHtml(sourceLabel(source))}</h3><p>${escapeHtml(source.mediaType || source.type || "Movie")}${source.genre ? ` · ${escapeHtml(source.genre)}` : ""}</p></div><div class="desktop-collection-editor-actions"><button type="button" data-remove-source="${index}" class="is-danger">Remove</button></div></article>`).join("") : '<p class="desktop-collection-manager-empty">No catalog sources yet.</p>'}</div></section></main>`;
+    this.container.innerHTML = `<main class="desktop-collection-editor-shell">${renderMobileCollectionHeading({ title: "Edit Folder", subtitle: collection.title, backAttribute: "data-folder-mobile-back" })}<button class="desktop-collection-editor-back" type="button" data-folder-back aria-label="Back">${renderBackButtonIcon()}</button><header class="desktop-collection-editor-header"><p>${escapeHtml(collection.title)}</p><h1>Edit Folder</h1></header><section class="desktop-collection-editor-card"><label>Folder Name<input data-folder-field="title" value="${escapeHtml(folder.title)}" /></label><fieldset class="desktop-collection-segmented"><legend>Cover Type</legend><button type="button" data-cover-type="none" class="${!folder.coverImageUrl && !folder.coverEmoji ? "is-selected" : ""}">None</button><button type="button" data-cover-type="emoji" class="${folder.coverEmoji ? "is-selected" : ""}">Emoji</button><button type="button" data-cover-type="image" class="${folder.coverImageUrl ? "is-selected" : ""}">Image URL</button></fieldset><label data-cover-emoji ${folder.coverEmoji ? "" : "hidden"}>Emoji<input data-folder-field="coverEmoji" value="${escapeHtml(folder.coverEmoji || "")}" /></label><label data-cover-image ${folder.coverImageUrl ? "" : "hidden"}>Image URL<input data-folder-field="coverImageUrl" value="${escapeHtml(folder.coverImageUrl || "")}" placeholder="https://…" /></label><img class="desktop-collection-backdrop-preview" data-cover-preview alt="Cover preview" /><label>Animated GIF URL<input data-folder-field="focusGifUrl" value="${escapeHtml(folder.focusGifUrl || "")}" placeholder="https://…" /></label><label class="desktop-collection-editor-toggle-row"><strong>Show GIF when configured</strong><span class="desktop-collection-switch"><input type="checkbox" role="switch" data-folder-field="focusGifEnabled" ${folder.focusGifEnabled ? "checked" : ""}/><span aria-hidden="true"></span></span></label><fieldset class="desktop-collection-segmented"><legend>Tile Shape</legend>${["POSTER", "SQUARE", "LANDSCAPE"].map((shape) => `<button type="button" data-tile-shape="${shape}" class="${folder.tileShape === shape ? "is-selected" : ""}">${labelForShape(shape)}</button>`).join("")}</fieldset><label class="desktop-collection-editor-toggle-row"><strong>Hide Title</strong><span class="desktop-collection-switch"><input type="checkbox" role="switch" data-folder-field="hideTitle" ${folder.hideTitle ? "checked" : ""}/><span aria-hidden="true"></span></span></label></section><section class="desktop-collection-editor-section"><div class="desktop-collection-editor-section-heading"><div><h2>Catalog Sources</h2><p>Saved source order controls the folder tabs and rows.</p></div></div><div class="desktop-collection-source-add"><select data-source-kind><option value="addon">Addon catalog</option><option value="tmdb">TMDB discover</option><option value="trakt">Trakt list</option></select><select data-addon-source aria-label="Addon catalog" ${catalogOptions.length ? "" : "disabled"}>${catalogOptions.map(({ addon, catalog, type }, index) => `<option value="${index}">${escapeHtml([catalog.name || catalog.id, type, addon.displayName || addon.name].filter(Boolean).join(" · "))}</option>`).join("") || '<option value="">No enabled addon catalogs</option>'}</select><select data-new-addon-genre aria-label="Addon catalog genre" hidden></select><select data-tmdb-type hidden><option value="POPULAR">Popular</option><option value="TOP_RATED">Top Rated</option><option value="UPCOMING">Upcoming</option></select><select data-tmdb-media hidden><option value="MOVIE">Movies</option><option value="TV">Series</option></select><input data-tmdb-genre hidden placeholder="Genre filter (optional)" /><input data-trakt-list hidden type="number" min="1" placeholder="Trakt list ID" /><button type="button" data-add-source>Add Source</button></div><div class="desktop-collection-editor-list">${sources.length ? sources.map((source, index) => `<article class="desktop-collection-editor-row"><button type="button" class="desktop-collection-drag-handle" data-source-drag="${index}"><span class="material-icons">drag_indicator</span></button><div><h3>${escapeHtml(sourceLabel(source))}</h3><p>${escapeHtml(source.mediaType || source.type || "Movie")}${source.genre ? ` · ${escapeHtml(source.genre)}` : ""}</p></div>${renderSourceGenrePicker(source, index, addons)}<div class="desktop-collection-editor-actions"><button type="button" data-remove-source="${index}" class="is-danger">Remove</button></div></article>`).join("") : '<p class="desktop-collection-manager-empty">No catalog sources yet.</p>'}</div></section></main>`;
     bindMobileCollectionHeading(this);
     this.bind(collection, folder, catalogOptions);
   },
@@ -344,7 +377,15 @@ export const CollectionFolderEditorScreen = {
     );
     const sourceKind = this.container.querySelector("[data-source-kind]");
     const addonSource = this.container.querySelector("[data-addon-source]");
+    const newGenre = this.container.querySelector("[data-new-addon-genre]");
     const addSource = this.container.querySelector("[data-add-source]");
+    const updateNewGenre = () => {
+      const catalog = catalogOptions[addonSource.value]?.catalog;
+      const options = genreOptions(catalog);
+      newGenre.hidden = sourceKind.value !== "addon" || !options.length;
+      const selected = getCatalogGenreExtra(catalog)?.isRequired ? options[0] || null : null;
+      newGenre.innerHTML = renderGenreOptions(catalog, selected);
+    };
     const updateSourceFields = () => {
       const kind = sourceKind.value;
       addonSource.hidden = kind !== "addon";
@@ -355,8 +396,10 @@ export const CollectionFolderEditorScreen = {
           node.hidden = kind !== "tmdb";
         });
       this.container.querySelector("[data-trakt-list]").hidden = kind !== "trakt";
+      updateNewGenre();
     };
     sourceKind?.addEventListener("change", updateSourceFields);
+    addonSource.addEventListener("change", updateNewGenre);
     updateSourceFields();
     addSource.addEventListener("click", () => {
       const kind = sourceKind.value;
@@ -371,7 +414,8 @@ export const CollectionFolderEditorScreen = {
             addonName: entry.addon.displayName || entry.addon.name,
             type: entry.type,
             catalogId: entry.catalog.id,
-            catalogName: entry.catalog.name || entry.catalog.id
+            catalogName: entry.catalog.name || entry.catalog.id,
+            genre: newGenre.hidden ? null : newGenre.value || null
           };
       }
       if (kind === "tmdb") {
@@ -401,6 +445,16 @@ export const CollectionFolderEditorScreen = {
         void this.render();
       }
     });
+    this.container.querySelectorAll("[data-source-genre]").forEach((select) =>
+      select.addEventListener("change", () => {
+        const sources = getCollectionFolderSources(currentFolder);
+        const index = Number(select.dataset.sourceGenre);
+        if (sources[index]?.provider !== "addon") return;
+        sources[index] = { ...sources[index], genre: select.value || null };
+        updateFolder({ sources });
+        void this.render();
+      })
+    );
     this.container.querySelectorAll("[data-remove-source]").forEach((button) =>
       button.addEventListener("click", () => {
         const sources = getCollectionFolderSources(currentFolder);
