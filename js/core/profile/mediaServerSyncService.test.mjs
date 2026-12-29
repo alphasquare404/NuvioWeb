@@ -35,24 +35,25 @@ test("Emby and Jellyfin use the upstream shape and keep existing Web IDs", () =>
   assert.equal(emby.id, legacy.id);
   assert.deepEqual(emby.libraryIds, []);
   assert.equal(emby.useServerTranscoding, true);
-  assert.deepEqual(encodeMediaServer(emby), { ...record, use_server_transcoding: true });
+  assert.deepEqual(encodeMediaServer(emby), record);
   const jellyfin = { ...record, provider_id: "jellyfin", enabled: false };
-  assert.deepEqual(encodeMediaServer(decodeMediaServer(jellyfin)), {
-    ...jellyfin,
-    use_server_transcoding: true
-  });
+  assert.deepEqual(encodeMediaServer(decodeMediaServer(jellyfin)), jellyfin);
 });
 
-test("server transcoding round-trips per connection and legacy rows preserve the local setting", () => {
-  const first = decodeMediaServer({ ...record, use_server_transcoding: false });
+test("server transcoding stays local per connection and ignores old cloud values", () => {
+  const first = { ...decodeMediaServer(record), useServerTranscoding: false };
   const second = decodeMediaServer({ ...record, id: "other", remote_server_id: "other" });
   assert.equal(first.useServerTranscoding, false);
   assert.equal(second.useServerTranscoding, true);
-  assert.equal(encodeMediaServer(first).use_server_transcoding, false);
+  assert.equal("use_server_transcoding" in encodeMediaServer(first), false);
+  assert.equal(
+    decodeMediaServer({ ...record, use_server_transcoding: false }).useServerTranscoding,
+    true
+  );
   assert.equal(decodeMediaServer(record, [first]).useServerTranscoding, false);
   assert.equal(
     decodeMediaServer({ ...record, use_server_transcoding: true }, [first]).useServerTranscoding,
-    true
+    false
   );
 });
 
@@ -99,10 +100,16 @@ test("existing servers migrate through the official RPC, without touching Seerr"
   const seerr = { url: "https://seerr.example.test", userId: 5 };
   let cloud = [record];
   const pushes = [];
+  let pulls = 0;
+  let pendingPull;
   t.mock.method(SupabaseApi, "rpc", async (name, body, authenticated) => {
     assert.equal(body.p_profile_id, 2);
     assert.equal(authenticated, true);
-    if (name === "sync_pull_media_servers") return [{ servers_json: cloud }];
+    if (name === "sync_pull_media_servers") {
+      pulls++;
+      if (pendingPull) await pendingPull;
+      return [{ servers_json: cloud }];
+    }
     assert.equal(name, "sync_push_media_servers");
     assert.ok(body.p_origin_client_id);
     cloud = body.p_servers;
@@ -145,8 +152,9 @@ test("existing servers migrate through the official RPC, without touching Seerr"
     ["emby", "jellyfin"]
   );
   assert.equal(cloud[1].libraries[0].selected, false);
-  assert.equal(cloud[1].use_server_transcoding, false);
+  assert.equal("use_server_transcoding" in cloud[1], false);
   assert.equal(MediaConnectionsStore.getForProfile(2).servers[1].id, "media:legacy");
+  assert.equal(MediaConnectionsStore.getForProfile(2).servers[1].useServerTranscoding, false);
   assert.equal(await MediaServerSyncService.sync(2), false);
   assert.equal(pushes.length, 1);
 
@@ -168,7 +176,7 @@ test("existing servers migrate through the official RPC, without touching Seerr"
         kind: "jellyfin",
         url: "https://jellyfin.example.test",
         libraryIds: [],
-        useServerTranscoding: false
+        useServerTranscoding: true
       }
     ]
   );
@@ -194,4 +202,36 @@ test("existing servers migrate through the official RPC, without touching Seerr"
     ["media:legacy"]
   );
   assert.deepEqual(MediaConnectionsStore.getForProfile(2).seerr, seerr);
+
+  const updateServer = (id, patch) => {
+    const { servers } = MediaConnectionsStore.getForProfile(2);
+    MediaConnectionsStore.setForProfile(
+      2,
+      { servers: servers.map((server) => (server.id === id ? { ...server, ...patch } : server)) },
+      { silentSync: true }
+    );
+  };
+  const beforeToggle = pulls;
+  updateServer("media:legacy", { useServerTranscoding: true });
+  updateServer("media:legacy", { useServerTranscoding: false });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pulls, beforeToggle, "a local toggle must not enqueue a cloud sync");
+
+  let releasePull;
+  pendingPull = new Promise((resolve) => {
+    releasePull = resolve;
+  });
+  updateServer("media:legacy", { name: "Shared name", useServerTranscoding: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pulls, beforeToggle + 1, "a shared edit must still sync");
+  updateServer("media:legacy", { useServerTranscoding: false });
+  releasePull();
+  pendingPull = null;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(pulls, beforeToggle + 1);
+  const local = MediaConnectionsStore.getForProfile(2).servers[0];
+  assert.equal(local.name, "Shared name");
+  assert.equal(local.useServerTranscoding, false);
+  assert.equal(cloud[0].name, "Shared name");
+  assert.equal("use_server_transcoding" in cloud[0], false);
 });

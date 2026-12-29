@@ -24,6 +24,18 @@ const matches = (left, right) =>
     ? left.remoteServerId === right.remoteServerId
     : left.url === right.url);
 
+// Transcoding preferences belong to this browser and profile.
+function sharedServer(server) {
+  if (!server) return server;
+  const shared = { ...server };
+  delete shared.useServerTranscoding;
+  return shared;
+}
+
+function sharedServers(servers) {
+  return servers.map(sharedServer);
+}
+
 export function decodeMediaServer(row, localServers = []) {
   const kind = row?.provider_id;
   if (!supported(kind) || !row.remote_server_id || !row.remote_user_id || !row.token || !row.id) {
@@ -50,7 +62,7 @@ export function decodeMediaServer(row, localServers = []) {
     ...server,
     id: local?.id || server.id,
     importWatchState: server.importWatchState ?? local?.importWatchState,
-    useServerTranscoding: (row.use_server_transcoding ?? local?.useServerTranscoding) !== false,
+    useServerTranscoding: local?.useServerTranscoding !== false,
     libraryIds: server.libraries.length
       ? server.libraries.filter(({ selected }) => selected).map(({ id }) => id)
       : local?.libraryIds
@@ -77,7 +89,6 @@ export function encodeMediaServer(server) {
     })),
     enabled: server.enabled !== false,
     use_catalog_metadata: server.useCatalogMetadata === true,
-    use_server_transcoding: server.useServerTranscoding !== false,
     ...(typeof server.importWatchState === "boolean"
       ? { import_watch_state: server.importWatchState }
       : {})
@@ -124,7 +135,7 @@ MediaConnectionsStore.subscribe(({ profileId, previousValue, value, syncSource }
   const current = value.servers;
   const changes = current.filter((server) => {
     const old = previous.find(({ id }) => id === server.id);
-    return JSON.stringify(old) !== JSON.stringify(server);
+    return JSON.stringify(sharedServer(old)) !== JSON.stringify(sharedServer(server));
   });
   const removals = previous.filter((server) => !current.some(({ id }) => id === server.id));
   if (!changes.length && !removals.length) return;
@@ -151,8 +162,8 @@ async function synchronize(profileId, isCurrent) {
   const unchanged = () =>
     isCurrent() &&
     JSON.stringify(stateFor(profileId)) === JSON.stringify(state) &&
-    JSON.stringify(MediaConnectionsStore.getForProfile(profileId).servers) ===
-      JSON.stringify(local);
+    JSON.stringify(sharedServers(MediaConnectionsStore.getForProfile(profileId).servers)) ===
+      JSON.stringify(sharedServers(local));
   const rows = await SupabaseApi.rpc("sync_pull_media_servers", { p_profile_id: profileId }, true);
   if (!Array.isArray(rows) || (rows.length && !Array.isArray(rows[0]?.servers_json))) {
     throw new Error("Invalid media server sync response");
@@ -199,9 +210,20 @@ async function synchronize(profileId, isCurrent) {
     if (!unchanged()) return false;
   }
   const waiting = exported.filter((server) => !ready.includes(server));
-  const servers = [...payload.map((row) => decodeMediaServer(row, unique)), ...waiting];
+  const latest = MediaConnectionsStore.getForProfile(profileId).servers;
+  const servers = [...payload.map((row) => decodeMediaServer(row, unique)), ...waiting].map(
+    (server) => {
+      const current =
+        latest.find((entry) => entry.id === server.id) ||
+        latest.find((entry) => matches(entry, server));
+      return {
+        ...server,
+        useServerTranscoding: (current || server).useServerTranscoding !== false
+      };
+    }
+  );
   saveState(profileId, { known: unique.map(keyFor), changed: waiting.map(({ id }) => id) });
-  if (JSON.stringify(servers) === JSON.stringify(local)) return false;
+  if (JSON.stringify(servers) === JSON.stringify(latest)) return false;
   MediaConnectionsStore.setForProfile(
     profileId,
     { servers },
