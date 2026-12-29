@@ -268,6 +268,14 @@ function t(key, params = {}, fallback = key) {
   return I18n.t(key, params, { fallback });
 }
 
+function renderCatalogFailureNotice() {
+  return `
+    <section class="home-catalog-error" role="alert">
+      <p>${escapeHtml(t("home_catalogs_failed", {}, "The catalogs couldn’t be loaded."))}</p>
+      <button type="button" class="home-offline-downloads-action focusable" data-action="retryHomeCatalogs">${escapeHtml(t("action_retry", {}, "Retry"))}</button>
+    </section>`;
+}
+
 function getDirectionFromKeyCode(keyCode) {
   switch (Number(keyCode || 0)) {
     case 37:
@@ -8801,6 +8809,10 @@ export const HomeScreen = {
           Router.navigate("library", { initialTab: "downloaded" });
           return;
         }
+        if (action === "retryHomeCatalogs") {
+          void this.reloadHomeContent({ reason: "retry" });
+          return;
+        }
         if (action === "openDetail" || action === "openCollectionFolder") {
           this.openDetailFromNode(target);
           return;
@@ -9860,6 +9872,7 @@ export const HomeScreen = {
       this.render();
       return;
     }
+    this.failedCatalogCount = 0;
     if (Platform.isBrowser() && this.browserOfflineHome) {
       this.browserOfflineHome = false;
       this.browserOfflineHomeRecoverable = false;
@@ -10694,13 +10707,7 @@ export const HomeScreen = {
                 { status: "error", message: "timeout" }
               )
             );
-            if (result?.status !== "success") {
-              return null;
-            }
-            return {
-              ...row,
-              result
-            };
+            return result?.status === "success" ? { ...row, result } : null;
           })
         );
         if (token !== this.homeLoadToken || Router.getCurrent() !== "home") {
@@ -10712,7 +10719,17 @@ export const HomeScreen = {
         settled
           .filter((entry) => entry?.status === "rejected")
           .forEach((entry) => console.warn("Retry catalog row load failed", entry.reason));
-        if (updatedRows.length) {
+        // A catalog that failed twice leaves the screen instead of staying a skeleton.
+        const failedKeys = new Set(
+          batch
+            .filter((row, position) => !settled[position]?.value)
+            .map((row) => row.homeCatalogKey)
+        );
+        if (failedKeys.size) {
+          this.failedCatalogCount = Number(this.failedCatalogCount || 0) + failedKeys.size;
+          this.rows = (this.rows || []).filter((row) => !failedKeys.has(row.homeCatalogKey));
+        }
+        if (updatedRows.length || failedKeys.size) {
           const combinedByKey = new Map(
             (this.rows || []).map((entry) => [entry.homeCatalogKey, entry])
           );
@@ -10737,11 +10754,17 @@ export const HomeScreen = {
       if (hasBufferedUpdates && token === this.homeLoadToken && Router.getCurrent() === "home") {
         this.requestBackgroundRender();
       }
-    })().finally(() => {
-      if (token === this.homeLoadToken) {
-        this.catalogRetryInFlight = false;
-      }
-    });
+    })()
+      .finally(() => {
+        if (token === this.homeLoadToken) this.catalogRetryInFlight = false;
+      })
+      .then(() => {
+        // Rows that arrived while this pass was running still need their turn.
+        if (token === this.homeLoadToken && Router.getCurrent() === "home") {
+          this.retryPendingCatalogRows();
+        }
+      })
+      .catch((error) => console.warn("Retry catalog rows failed", error));
   },
 
   releaseStartupSplashIfReady() {
@@ -11005,6 +11028,14 @@ export const HomeScreen = {
         ${this.layoutMode === "grid" ? '<div class="home-grid-sticky" id="homeGridSticky"></div>' : ""}
         <section class="home-catalogs${this.layoutMode === "grid" ? " home-grid-catalogs" : ""}" id="homeCatalogRows">${legacyRowsPayload.markup}</section>
       `;
+    }
+
+    const catalogsFailed =
+      !this.isInitialHomeLoading &&
+      Boolean(this.failedCatalogCount) &&
+      !(this.rows || []).some((row) => row?.rowKind !== "collection");
+    if (catalogsFailed) {
+      mainContentMarkup += renderCatalogFailureNotice();
     }
 
     const routeEnterClass = this.homeRouteEnterPending
@@ -12980,6 +13011,11 @@ export const HomeScreen = {
     }
     if (action === "openOfflineDownloads") {
       Router.navigate("library", { initialTab: "downloaded" });
+      return;
+    }
+    if (action === "retryHomeCatalogs") {
+      event.preventDefault?.();
+      void this.reloadHomeContent({ reason: "retry" });
       return;
     }
     if (action === "openDetail" || action === "openCollectionFolder")

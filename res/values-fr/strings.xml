@@ -97,6 +97,7 @@
     <string name="auth_notice_nuvio_logged_out">Tu as été déconnecté de Nuvio. Reconnecte-toi.</string>
     <string name="auth_notice_trakt_logged_out">Tu as été déconnecté de Trakt. Reconnecte-toi.</string>
     <string name="error_generic">Une erreur est survenue</string>
+    <string name="home_catalogs_failed">Impossible de charger les catalogues.</string>
     <string name="action_retry">Réessayer</string>
     <string name="error_state_generic_issue">Une erreur est survenue.</string>
     <string name="error_state_possible_fix">Solution possible : %1$s</string>
