@@ -14,7 +14,7 @@ const MEDIA_SERVER_PROVIDERS = [
   { id: "emby", name: "Emby", logo: "assets/icons/emby_logo.svg" }
 ];
 
-const FLAG_KEYS = ["useCatalogMetadata", "importWatchState"];
+const FLAG_KEYS = ["useCatalogMetadata", "importWatchState", "useServerTranscoding"];
 const PROVIDER_NAMES = {
   jellyfin: "Jellyfin",
   emby: "Emby",
@@ -892,6 +892,16 @@ export function createDesktopMediaServersManager({ requestRender, t } = {}) {
                   data-media-server-flag="importWatchState">
             <span>${escapeHtml(
               translate("media_connection_import_watch_state", {}, "Import watch state")
+            )}</span>
+            <span class="media-servers-switch" aria-hidden="true"><span class="media-servers-switch-thumb"></span></span>
+          </button>
+          <button type="button"
+                  class="media-servers-option"
+                  role="switch"
+                  aria-checked="${server.useServerTranscoding !== false}"
+                  data-media-server-flag="useServerTranscoding">
+            <span>${escapeHtml(
+              translate("media_connection_server_transcoding", {}, "Use media server transcoding")
             )}</span>
             <span class="media-servers-switch" aria-hidden="true"><span class="media-servers-switch-thumb"></span></span>
           </button>

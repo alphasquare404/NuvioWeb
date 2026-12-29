@@ -722,3 +722,141 @@ test("transcode mode chooses audio and video locally, or uses only the server", 
   assert.equal(await prepareMeasuredTranscode({ ...options, mode: "none" }), null);
   assert.equal(await prepareMeasuredTranscode({ ...options, probe: null }), null);
 });
+
+test("OFF mode requires NuvioWeb processing and restricts relay access to the registered stream", async (t) => {
+  const { MediaConnectionsStore, mediaServerPlaybackUrl, resolveMediaServerPlayback } =
+    await import("../../../core/media/mediaConnections.js");
+  const { prepareMediaServerProcessing } =
+    await import("../../../core/player/selectedStreamDelivery.js");
+  const { buildTranscodeUrl } = await import("../../../core/player/transcodeSource.js");
+  const storage = new Map();
+  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key)
+    }
+  });
+  t.after(() => {
+    if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
+    else delete globalThis.localStorage;
+  });
+  const server = {
+    id: "registered",
+    kind: "jellyfin",
+    url: "http://192.168.25.2:8096",
+    userId: "user",
+    token: "jellyfin-token",
+    useServerTranscoding: false
+  };
+  const legacy = { ...server, id: "other", useServerTranscoding: undefined };
+  MediaConnectionsStore.set({ servers: [server, legacy] }, { silentSync: true });
+  assert.deepEqual(
+    MediaConnectionsStore.get().servers.map(({ useServerTranscoding }) => useServerTranscoding),
+    [false, true]
+  );
+  const mediaServer = { connectionId: server.id, itemId: "movie", mediaSourceId: "version" };
+  const raw = mediaServerPlaybackUrl(server, "movie", "version");
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    assert.fail("OFF must not request PlaybackInfo");
+  });
+  assert.equal((await resolveMediaServerPlayback(server, mediaServer)).url, raw);
+  const client = await prepareMediaServerProcessing(raw, mediaServer, {
+    mode: "client",
+    scope: {
+      isSecureContext: true,
+      MediaSource: { isTypeSupported: () => true },
+      navigator: { storage: { getDirectory() {} } },
+      Worker() {},
+      VideoEncoder() {}
+    }
+  });
+  assert.equal(client.url, raw);
+  assert.equal(client.plan.route, "client");
+  assert.equal(client.plan.method, "transcode");
+  const options = {
+    mode: "server",
+    endpoint: "https://relay.example.test/api/transcode",
+    token: "relay-token",
+    access: {
+      resolve: async () => ({ reachable: true, hls: true, fullVideo: true, mode: "token" })
+    }
+  };
+  const relay = new URL((await prepareMediaServerProcessing(raw, mediaServer, options)).url);
+  assert.equal(relay.pathname, "/api/transcode/hls/index.m3u8");
+  assert.equal(relay.searchParams.get("u"), raw);
+  assert.equal(relay.searchParams.get("token"), "relay-token");
+  assert.equal(buildTranscodeUrl(raw, options), "");
+  assert.equal(
+    buildTranscodeUrl(raw.replace("/movie/", "/other/"), { ...options, mediaServer }),
+    ""
+  );
+  assert.equal(buildTranscodeUrl("http://192.168.25.3/video.mp4", { ...options, mediaServer }), "");
+  assert.equal(
+    buildTranscodeUrl(raw, { ...options, mediaServer: { ...mediaServer, connectionId: "other" } }),
+    ""
+  );
+  await assert.rejects(
+    prepareMediaServerProcessing(raw, mediaServer, { mode: "none" }),
+    /Enable NuvioWeb/
+  );
+  await assert.rejects(
+    prepareMediaServerProcessing(raw, mediaServer, { mode: "client", scope: {} }),
+    /unsupported/
+  );
+  await assert.rejects(
+    prepareMediaServerProcessing(raw, mediaServer, { ...options, token: "" }),
+    /token access/
+  );
+  await assert.rejects(
+    prepareMediaServerProcessing(raw, mediaServer, {
+      ...options,
+      access: { resolve: async () => ({ reachable: false }) }
+    }),
+    /unreachable/
+  );
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("player progress stays with the active session, and stop cleans up before the first frame", async () => {
+  const reports = [];
+  const ctx = Object.assign(
+    methods(["markPlaybackProgress", "stopMediaServerSession"], {
+      PlayerController: {},
+      reportMediaServerSession: async (server, data) => reports.push([server.id, data])
+    }),
+    {
+      getPlaybackCurrentSeconds: () => 0,
+      scheduleBufferingSpinnerRefresh() {},
+      getCurrentStreamCandidate: () => ({ clientResolve: { mediaServer: { itemId: "new" } } }),
+      mediaServerPlaybackSession: {
+        server: { id: "server" },
+        itemId: "old",
+        mediaSourceId: "first",
+        playSessionId: "session-one",
+        playMethod: "Transcode"
+      }
+    }
+  );
+  ctx.markPlaybackProgress({ playing: true });
+  ctx.stopMediaServerSession();
+  ctx.mediaServerPlaybackSession = {
+    server: { id: "server" },
+    itemId: "old",
+    mediaSourceId: "second",
+    playSessionId: "session-two",
+    playMethod: "DirectStream"
+  };
+  ctx.markPlaybackProgress();
+  ctx.stopMediaServerSession();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(reports.map(([, data]) => [data.event, data.playSessionId]).sort(), [
+    ["start", "session-one"],
+    ["stop", "session-one"],
+    ["stop", "session-two"]
+  ]);
+  assert.equal(reports[0][1].itemId, "old");
+  assert.equal(reports[0][1].seconds, 0);
+});

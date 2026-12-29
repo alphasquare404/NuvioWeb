@@ -5,6 +5,30 @@ globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
 const { CatalogApi } = await import("../remote/api/catalogApi.js");
 const { catalogRepository } = await import("./catalogRepository.js");
 
+test("empty successful catalog pages retry and populated pages are cached", async () => {
+  const original = CatalogApi.getCatalog;
+  let calls = 0;
+  CatalogApi.getCatalog = async () => ({
+    metas: ++calls === 1 ? [] : [{ id: "tt1", name: "First" }]
+  });
+  const request = {
+    addonBaseUrl: "https://addon.example",
+    addonId: "retry",
+    catalogId: "top",
+    type: "movie"
+  };
+  try {
+    catalogRepository.catalogCache.clear();
+    assert.equal((await catalogRepository.getCatalog(request)).data.items.length, 0);
+    assert.equal((await catalogRepository.getCatalog(request)).data.items.length, 1);
+    assert.equal((await catalogRepository.getCatalog(request)).data.items.length, 1);
+    assert.equal(calls, 2);
+  } finally {
+    CatalogApi.getCatalog = original;
+    catalogRepository.catalogCache.clear();
+  }
+});
+
 test("catalog keeps valid entries when the add-on returns malformed metadata", async () => {
   const originalGetCatalog = CatalogApi.getCatalog;
   const request = {

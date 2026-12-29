@@ -42,6 +42,11 @@ function stringOrNull(value) {
   return normalized || null;
 }
 
+function optionalGenre(value) {
+  const genre = stringOrNull(value);
+  return genre?.toLowerCase() === "none" ? null : genre;
+}
+
 function normalizePosterShape(value) {
   const normalized = stringOrEmpty(value).toUpperCase();
   if (normalized === "LANDSCAPE" || normalized === "WIDE") {
@@ -168,7 +173,7 @@ function normalizeCollectionSource(source = {}) {
     catalogId,
     catalogName: stringOrNull(raw.catalogName || raw.catalog_name || raw.title || raw.name),
     title: stringOrEmpty(raw.title || raw.catalogName || raw.catalog_name || raw.name),
-    genre: stringOrNull(raw.genre)
+    genre: optionalGenre(raw.genre)
   };
 }
 

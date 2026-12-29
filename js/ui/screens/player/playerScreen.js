@@ -1,6 +1,7 @@
 import {
-  MediaConnectionsStore,
-  reportMediaServerSession
+  registeredMediaServer,
+  reportMediaServerSession,
+  resolveMediaServerPlayback
 } from "../../../core/media/mediaConnections.js";
 import {
   rememberableStreamCandidate,
@@ -36,6 +37,7 @@ import { PlayerStartupWatchdog } from "./playerStartupWatchdog.js";
 import { createPlayerPartyMethods } from "./playerParty.js";
 import {
   isTranscodeEnabled,
+  prepareMediaServerProcessing,
   prepareMeasuredTranscode,
   SelectedStreamDelivery
 } from "../../../core/player/selectedStreamDelivery.js";
@@ -2647,8 +2649,16 @@ export const PlayerScreen = {
       this.updateUiTick();
     }
 
-    if (params.prepareSelectedSource && !this.isExternalFrameMode()) {
-      const sourceCandidate = initialStreamCandidate || this.getCurrentStreamCandidate();
+    const sourceAtMount = this.getStreamCandidateByUrl(initialStreamUrl) || initialStreamCandidate;
+    const mediaServerAtMount = (sourceAtMount?.clientResolve || sourceAtMount?.raw?.clientResolve)
+      ?.mediaServer;
+    if (
+      (params.prepareSelectedSource || (mediaServerAtMount && !this.offlineObjectUrl)) &&
+      !this.isExternalFrameMode()
+    ) {
+      const sourceCandidate =
+        (mediaServerAtMount ? sourceAtMount : initialStreamCandidate) ||
+        this.getCurrentStreamCandidate();
       if (sourceCandidate)
         void this.playStreamCandidate(sourceCandidate, {
           preservePendingRestore: true,
@@ -7158,6 +7168,12 @@ export const PlayerScreen = {
     } = {}
   ) {
     this.traceSourceStartup?.("failed", { reason, engine: PlayerController.playbackEngine });
+    const session = this.mediaServerPlaybackSession;
+    const processingMediaServer =
+      session?.processLocally && (!playbackUrl || session.url === playbackUrl);
+    this.stopMediaServerSession?.();
+    if (processingMediaServer)
+      message = `NuvioWeb could not process this media server stream. ${message}`;
     this.endSourceWatch?.();
     const attempt = this.params?.unverifiedPlayback;
     if (
@@ -7180,6 +7196,7 @@ export const PlayerScreen = {
       interrupted && this.params?.automaticSourceSelection && !this.offlineDownloadId;
     if (
       !sourceAlternativesExhausted &&
+      !processingMediaServer &&
       !this.params?.cloudSessionToken &&
       !this.playerBackNavigationInProgress &&
       (recoverWithOtherSource ||
@@ -7856,15 +7873,23 @@ export const PlayerScreen = {
   startPlayerControllerPlayback(
     url,
     context = {},
-    { mountToken = null, sourceCandidate = null } = {}
+    { mountToken = null, sourceCandidate = null, mediaServerSession = null } = {}
   ) {
     const playbackUrl = String(url || "").trim();
     const playbackGeneration = this._playbackUrlGeneration;
+    if (mediaServerSession || this.mediaServerPlaybackSession?.url !== playbackUrl) {
+      this.stopMediaServerSession();
+    }
+    if (mediaServerSession) this.mediaServerPlaybackSession = mediaServerSession;
+    const serverSession = this.mediaServerPlaybackSession;
+    if (serverSession?.hls)
+      context = { ...context, mediaSourceType: "application/vnd.apple.mpegurl" };
     if (!this._sourceWatch)
       this.beginSourceWatch?.(sourceCandidate || this.getCurrentStreamCandidate?.());
     if (this._sourceWatch) this._sourceWatch.mediaStarted = true;
     this.disposeSeekThumbnails();
-    this.prepareAdaptivePlayback?.(playbackUrl, context.mediaSourceType, context.forceEngine);
+    if (!serverSession)
+      this.prepareAdaptivePlayback?.(playbackUrl, context.mediaSourceType, context.forceEngine);
     if (this.params?.playbackPlan?.sourceUrl === playbackUrl)
       context = { ...context, playbackPlan: this.params.playbackPlan };
     if (!playbackUrl) {
@@ -7895,7 +7920,8 @@ export const PlayerScreen = {
       this.params?.unverifiedPlayback?.sourceUrl === playbackUrl
         ? this.params.unverifiedPlayback.adaptiveKind
         : null;
-    const decode = !context.forceEngine && this.wantsDecodePlayback?.(playbackUrl);
+    const decode =
+      !serverSession && !context.forceEngine && this.wantsDecodePlayback?.(playbackUrl);
     if (decode)
       context = {
         ...context,
@@ -7906,16 +7932,6 @@ export const PlayerScreen = {
         }
       };
     PlayerController.video?.classList?.remove("player-awaiting-autoplay");
-    const activeCandidate = sourceCandidate || this.getCurrentStreamCandidate?.();
-    const mediaServer = (activeCandidate?.clientResolve || activeCandidate?.raw?.clientResolve)
-      ?.mediaServer;
-    const serverSession = this.mediaServerPlaybackSession;
-    if (
-      serverSession &&
-      (serverSession.itemId !== mediaServer?.itemId ||
-        serverSession.connectionId !== mediaServer?.connectionId)
-    )
-      this.stopMediaServerSession();
     this.startupReadiness = Environment.isBrowser()
       ? {
           url: playbackUrl,
@@ -10973,8 +10989,8 @@ export const PlayerScreen = {
       }
       this.lastPlaybackErrorAt = 0;
       this.sourcesError = "";
-      this.markPlaybackProgress();
       this.paused = false;
+      this.markPlaybackProgress({ playing: true });
       this.seekOverlaySuppressControlsUntil = 0;
       this.startupTrackPreferenceReady = true;
       this.dismissPauseOverlay();
@@ -11176,6 +11192,9 @@ export const PlayerScreen = {
       // same source the player was actually playing.
       const currentSourceCandidate =
         this.getStreamCandidateByUrl(this.activePlaybackUrl) || this.getCurrentStreamCandidate();
+      const diagnosticUrl = this.mediaServerPlaybackSession
+        ? traceHost(this.activePlaybackUrl)
+        : this.activePlaybackUrl;
       if (this.hasPresentedPlaybackFrame) this.notePlaybackInterruption();
       this.clearSeekLoading();
       if (
@@ -11224,7 +11243,7 @@ export const PlayerScreen = {
           this.sourcesError = null;
           this.updateLoadingVisibility();
           console.warn("Playback failed during startup; switching player engine", {
-            url: this.activePlaybackUrl,
+            url: diagnosticUrl,
             mediaErrorCode,
             from: PlayerController.playbackEngine,
             to: targetEngine
@@ -11254,7 +11273,7 @@ export const PlayerScreen = {
           reason: "startup-media-error"
         });
         console.warn("Playback failed during startup", {
-          url: this.activePlaybackUrl,
+          url: diagnosticUrl,
           mediaErrorCode
         });
         return;
@@ -11294,7 +11313,7 @@ export const PlayerScreen = {
       );
 
       console.warn("Playback failed", {
-        url: this.activePlaybackUrl,
+        url: diagnosticUrl,
         mediaErrorCode
       });
     };
@@ -13396,6 +13415,8 @@ export const PlayerScreen = {
       requestedAudioIndex = null,
       rememberRequestedAudio = true,
       sourceCandidate: explicitSourceCandidate = null,
+      mediaServerSession = null,
+      selectionIsCurrent = null,
       mountToken = null
     } = {}
   ) {
@@ -13410,14 +13431,21 @@ export const PlayerScreen = {
     }
 
     const urlGeneration = (this._playbackUrlGeneration = (this._playbackUrlGeneration || 0) + 1);
+    const serverPlayback =
+      mediaServerSession ||
+      (this.mediaServerPlaybackSession?.url === streamUrl ? this.mediaServerPlaybackSession : null);
     // A relayed source has to exist before it can produce a frame. Waiting here keeps
     // the spinner up and the stall guard unarmed: a server copying a film is not a
     // playback error, and eighteen seconds is not long enough to copy one.
-    if (!(await this.awaitRelayedSource(streamUrl, mountToken))) {
+    if (!serverPlayback && !(await this.awaitRelayedSource(streamUrl, mountToken))) {
       return;
     }
 
-    if (urlGeneration !== this._playbackUrlGeneration || this.playerBackNavigationInProgress)
+    if (
+      urlGeneration !== this._playbackUrlGeneration ||
+      this.playerBackNavigationInProgress ||
+      selectionIsCurrent?.() === false
+    )
       return;
     if (this.offlineObjectUrl && String(streamUrl) !== this.offlineObjectUrl) {
       this.releaseOfflineObjectUrl();
@@ -13455,15 +13483,17 @@ export const PlayerScreen = {
     if (sourceContext) {
       this.activePlaybackSourceContext = sourceContext;
     }
-    this.prepareAdaptivePlayback?.(
-      streamUrl,
-      this.resolvePlaybackMediaSourceType(sourceCandidate),
-      forceEngine
-    );
+    if (!serverPlayback)
+      this.prepareAdaptivePlayback?.(
+        streamUrl,
+        this.resolvePlaybackMediaSourceType(sourceCandidate),
+        forceEngine
+      );
     const allowPlaybackDuringStartupAudioGate = shouldAllowPlaybackDuringStartupAudioGate({
-      isHlsPlayback: this.isCurrentSourceLikelyHls(streamUrl, sourceCandidate),
+      isHlsPlayback:
+        serverPlayback?.hls || this.isCurrentSourceLikelyHls(streamUrl, sourceCandidate),
       isClientRemuxPlayback:
-        this.wantsDecodePlayback?.(streamUrl) ||
+        (!serverPlayback && this.wantsDecodePlayback?.(streamUrl)) ||
         (this.params?.playbackPlan?.route === "client" &&
           this.params.playbackPlan.sourceUrl === streamUrl)
     });
@@ -13566,7 +13596,8 @@ export const PlayerScreen = {
     if (startPlaybackBeforeAncillaryProbes) {
       this.startPlayerControllerPlayback(this.activePlaybackUrl, playbackContext, {
         mountToken,
-        sourceCandidate
+        sourceCandidate,
+        mediaServerSession
       });
     }
     this.loadSubtitles();
@@ -13581,7 +13612,8 @@ export const PlayerScreen = {
     if (!startPlaybackBeforeAncillaryProbes) {
       this.startPlayerControllerPlayback(this.activePlaybackUrl, playbackContext, {
         mountToken,
-        sourceCandidate
+        sourceCandidate,
+        mediaServerSession
       });
     }
     this.paused = false;
@@ -13697,7 +13729,33 @@ export const PlayerScreen = {
       /\.(?:m3u8|mpd)$/i.test(path) ||
       /\/api\/(?:remux|transcode)(?:\/|$)/.test(path);
     const serverStream = (candidate.clientResolve || candidate.raw?.clientResolve)?.mediaServer;
-    if (serverStream || readyDelivery || this.wantsDecodePlayback?.(sourceUrl)) {
+    if (serverStream) {
+      const server = registeredMediaServer(serverStream);
+      if (!server) throw new Error("This media server connection is no longer available.");
+      const resolved = await resolveMediaServerPlayback(server, serverStream, signal);
+      const delivery = resolved.processLocally
+        ? await prepareMediaServerProcessing(resolved.url, serverStream)
+        : { url: resolved.url, plan: null, hls: resolved.hls };
+      if (delivery.waitForPlaylist && active())
+        await selectedPlaybackTask(
+          (taskSignal) => this.prepareServerVideoPlaylist(delivery.url, taskSignal),
+          { signal, timeoutMs: 60000 }
+        );
+      return {
+        ...delivery,
+        mediaServerSession: {
+          server,
+          itemId: serverStream.itemId,
+          mediaSourceId: resolved.mediaSourceId,
+          playSessionId: resolved.playSessionId,
+          playMethod: resolved.playMethod,
+          processLocally: resolved.processLocally,
+          url: delivery.url,
+          hls: delivery.hls
+        }
+      };
+    }
+    if (readyDelivery || this.wantsDecodePlayback?.(sourceUrl)) {
       this.params.playbackPlan = null;
       this.params.unverifiedPlayback = null;
       return { url: sourceUrl, plan: null };
@@ -14219,6 +14277,8 @@ export const PlayerScreen = {
       );
     }
     let delivery;
+    const mediaServer = (streamCandidate.clientResolve || streamCandidate.raw?.clientResolve)
+      ?.mediaServer;
     this.recordSourceProgress?.("stream-link");
     this.startupLoadingStage = "opening";
     StartupLoadingOverlay.setStage?.("opening");
@@ -14235,19 +14295,32 @@ export const PlayerScreen = {
           error,
           reason: "resolved-source-prepare",
           playbackUrl: targetUrl,
-          streamCandidate
+          streamCandidate,
+          sourceAlternativesExhausted: Boolean(
+            mediaServer &&
+            (error?.code === "PROCESSING_UNAVAILABLE" ||
+              registeredMediaServer(mediaServer)?.useServerTranscoding === false)
+          )
         });
       return;
     }
     if (!delivery || !isCurrent()) return;
     targetUrl = delivery.url;
     this._preparingSelectedSource = false;
-    this.activePlaybackUrl = targetUrl;
+    const mediaServerSession = delivery.mediaServerSession;
+    if (mediaServerSession) {
+      this.params.playbackPlan = delivery.plan;
+      this.params.unverifiedPlayback = null;
+    } else {
+      this.activePlaybackUrl = targetUrl;
+    }
     try {
       await this.playStreamByUrl(targetUrl, {
         ...options,
         mountToken,
-        sourceCandidate: streamCandidate
+        sourceCandidate: streamCandidate,
+        mediaServerSession,
+        selectionIsCurrent: isCurrent
       });
     } catch (error) {
       if (!isCurrent()) return;
@@ -14365,60 +14438,33 @@ export const PlayerScreen = {
   stopMediaServerSession() {
     const session = this.mediaServerPlaybackSession;
     this.mediaServerPlaybackSession = null;
-    this.mediaServerProgressAt = 0;
-    if (!session) return;
-    void reportMediaServerSession(
-      MediaConnectionsStore.get().servers.find(({ id }) => id === session.connectionId),
-      {
+    if (!session || (!session.started && !session.playSessionId)) return;
+    void Promise.resolve(session.report).then(() =>
+      reportMediaServerSession(session.server, {
         ...session,
-        seconds: session.lastPositionSeconds ?? this.getPlaybackCurrentSeconds(),
+        seconds: session.lastPositionSeconds ?? 0,
         paused: true,
         event: "stop"
-      }
+      })
     );
   },
 
-  markPlaybackProgress() {
+  markPlaybackProgress({ playing = false } = {}) {
     const currentSeconds = this.getPlaybackCurrentSeconds();
-    const candidate = this.getCurrentStreamCandidate?.();
-    const server = (candidate?.clientResolve || candidate?.raw?.clientResolve)?.mediaServer;
-    const previous = this.mediaServerPlaybackSession;
-    if (
-      previous &&
-      (previous.connectionId !== server?.connectionId || previous.itemId !== server?.itemId)
-    ) {
-      this.stopMediaServerSession();
-    }
-    if (server && currentSeconds > 0) {
-      const session = this.mediaServerPlaybackSession;
-      if (
-        !session ||
-        session.connectionId !== server.connectionId ||
-        session.itemId !== server.itemId
-      ) {
-        this.mediaServerPlaybackSession = {
-          connectionId: server.connectionId,
-          itemId: server.itemId,
-          playSessionId:
-            globalThis.crypto?.randomUUID?.() ||
-            `nuvio-${Date.now()}-${Math.random().toString(16).slice(2)}`
-        };
-        void reportMediaServerSession(
-          MediaConnectionsStore.get().servers.find(({ id }) => id === server.connectionId),
-          { ...this.mediaServerPlaybackSession, event: "start" }
-        );
-      }
-      this.mediaServerPlaybackSession.lastPositionSeconds = currentSeconds;
-      if (Date.now() - (this.mediaServerProgressAt || 0) >= 10000) {
-        this.mediaServerProgressAt = Date.now();
-        void reportMediaServerSession(
-          MediaConnectionsStore.get().servers.find(({ id }) => id === server.connectionId),
-          {
-            ...this.mediaServerPlaybackSession,
-            seconds: currentSeconds,
-            paused: this.paused,
-            event: "progress"
-          }
+    const session = this.mediaServerPlaybackSession;
+    if (session && (session.started || playing)) {
+      session.lastPositionSeconds = currentSeconds;
+      const now = Date.now();
+      if (!session.started || now - session.reportedAt >= 10000) {
+        const event = session.started ? "progress" : "start";
+        session.playSessionId ||=
+          globalThis.crypto?.randomUUID?.() ||
+          `nuvio-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+        session.started = true;
+        session.reportedAt = now;
+        const report = { ...session, seconds: currentSeconds, paused: this.paused, event };
+        session.report = Promise.resolve(session.report).then(() =>
+          reportMediaServerSession(session.server, report)
         );
       }
     }
@@ -23932,6 +23978,8 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
 
   async handlePlaybackEnded() {
     if (PlayerController.isClientRemuxRestoring()) return;
+    this.markPlaybackProgress();
+    this.stopMediaServerSession();
     this.clearSeekLoading({ hideBuffering: true });
     const mountToken = this.playerMountToken;
     // Immediate scrobble stop (may trigger mark-as-watched)

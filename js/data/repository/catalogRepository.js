@@ -109,7 +109,7 @@ class CatalogRepository {
           supportsSkip
         };
 
-        this.catalogCache.set(cacheKey, row);
+        if (items.length) this.catalogCache.set(cacheKey, row);
         return row;
       })
     );

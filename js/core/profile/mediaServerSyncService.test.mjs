@@ -34,9 +34,26 @@ test("Emby and Jellyfin use the upstream shape and keep existing Web IDs", () =>
   const emby = decodeMediaServer(record, [legacy]);
   assert.equal(emby.id, legacy.id);
   assert.deepEqual(emby.libraryIds, []);
-  assert.deepEqual(encodeMediaServer(emby), record);
+  assert.equal(emby.useServerTranscoding, true);
+  assert.deepEqual(encodeMediaServer(emby), { ...record, use_server_transcoding: true });
   const jellyfin = { ...record, provider_id: "jellyfin", enabled: false };
-  assert.deepEqual(encodeMediaServer(decodeMediaServer(jellyfin)), jellyfin);
+  assert.deepEqual(encodeMediaServer(decodeMediaServer(jellyfin)), {
+    ...jellyfin,
+    use_server_transcoding: true
+  });
+});
+
+test("server transcoding round-trips per connection and legacy rows preserve the local setting", () => {
+  const first = decodeMediaServer({ ...record, use_server_transcoding: false });
+  const second = decodeMediaServer({ ...record, id: "other", remote_server_id: "other" });
+  assert.equal(first.useServerTranscoding, false);
+  assert.equal(second.useServerTranscoding, true);
+  assert.equal(encodeMediaServer(first).use_server_transcoding, false);
+  assert.equal(decodeMediaServer(record, [first]).useServerTranscoding, false);
+  assert.equal(
+    decodeMediaServer({ ...record, use_server_transcoding: true }, [first]).useServerTranscoding,
+    true
+  );
 });
 
 test("the first pull preserves local-only connections and merges edits by identity", () => {
@@ -113,6 +130,7 @@ test("existing servers migrate through the official RPC, without touching Seerr"
           url: "https://jellyfin.example.test",
           userId: "legacy-user",
           token: "legacy-token",
+          useServerTranscoding: false,
           libraryIds: []
         }
       ]
@@ -127,6 +145,7 @@ test("existing servers migrate through the official RPC, without touching Seerr"
     ["emby", "jellyfin"]
   );
   assert.equal(cloud[1].libraries[0].selected, false);
+  assert.equal(cloud[1].use_server_transcoding, false);
   assert.equal(MediaConnectionsStore.getForProfile(2).servers[1].id, "media:legacy");
   assert.equal(await MediaServerSyncService.sync(2), false);
   assert.equal(pushes.length, 1);
@@ -135,14 +154,22 @@ test("existing servers migrate through the official RPC, without touching Seerr"
   storage.clear();
   assert.equal(await MediaServerSyncService.sync(2), true);
   assert.deepEqual(
-    MediaConnectionsStore.getForProfile(2).servers.map(({ kind, url, libraryIds }) => ({
-      kind,
-      url,
-      libraryIds
-    })),
+    MediaConnectionsStore.getForProfile(2).servers.map(
+      ({ kind, url, libraryIds, useServerTranscoding }) => ({
+        kind,
+        url,
+        libraryIds,
+        useServerTranscoding
+      })
+    ),
     [
-      { kind: "emby", url: record.address + "/emby", libraryIds: [] },
-      { kind: "jellyfin", url: "https://jellyfin.example.test", libraryIds: [] }
+      { kind: "emby", url: record.address + "/emby", libraryIds: [], useServerTranscoding: true },
+      {
+        kind: "jellyfin",
+        url: "https://jellyfin.example.test",
+        libraryIds: [],
+        useServerTranscoding: false
+      }
     ]
   );
   assert.equal(MediaConnectionsStore.getForProfile(2).seerr, null);

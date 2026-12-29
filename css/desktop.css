@@ -10171,7 +10171,7 @@ html[data-nav-placement="bottom"].desktop-browser
 .desktop-browser .desktop-collection-manager { display: grid; gap: 14px; min-width: 0; }
 .desktop-browser .desktop-collection-manager-intro, .desktop-browser .desktop-collection-manager-empty { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.45; }
 .desktop-browser .desktop-collection-add-form, .desktop-browser .desktop-collection-editor-section-heading, .desktop-browser .desktop-collection-editor-row, .desktop-browser .desktop-collection-editor-toggle-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.desktop-browser .desktop-collection-add-form input, .desktop-browser .desktop-collection-editor-card input, .desktop-browser .desktop-collection-source-add select { min-width: 0; height: 42px; padding: 0 12px; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; background: rgba(0,0,0,.24); color: var(--text-color); font: inherit; box-sizing: border-box; }
+.desktop-browser .desktop-collection-add-form input, .desktop-browser .desktop-collection-editor-card input, .desktop-browser .desktop-collection-source-add select, .desktop-browser .desktop-collection-editor-actions select { min-width: 0; height: 42px; padding: 0 12px; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; background: rgba(0,0,0,.24); color: var(--text-color); font: inherit; box-sizing: border-box; }
 .desktop-browser .desktop-collection-add-form input { flex: 1 1 auto; }
 .desktop-browser .desktop-collection-add-form button, .desktop-browser .desktop-collection-editor-section-heading > button, .desktop-browser .desktop-collection-source-add button, .desktop-browser .desktop-collection-editor-actions button { min-height: 38px; padding: 0 13px; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; background: #f4f4f4; color: #151515; font: 600 13px/1 inherit; cursor: pointer; white-space: nowrap; }
 .desktop-browser .desktop-collection-manager-error { margin: -5px 0 0; color: #ff9daa; font-size: 13px; }
@@ -10221,7 +10221,8 @@ html[data-nav-placement="bottom"].desktop-browser
 .desktop-browser .desktop-folder-cover img { width: 100%; height: 100%; object-fit: cover; }
 .desktop-browser .desktop-collection-source-add { display: flex; gap: 10px; }
 .desktop-browser .desktop-collection-source-add select { flex: 1 1 0; color-scheme: dark; }
-.desktop-browser .desktop-collection-source-add select option { background: #242424; color: #f4f4f4; }
+.desktop-browser .desktop-collection-editor-actions select { color-scheme: dark; max-width: 180px; }
+.desktop-browser .desktop-collection-source-add select option, .desktop-browser .desktop-collection-editor-actions select option { background: #242424; color: #f4f4f4; }
 .desktop-browser .desktop-collection-source-add button:disabled { opacity: .5; cursor: default; }
 @media (max-width: 640px) { .desktop-browser .desktop-collection-source-add select { flex: auto; width: 100%; } }
 @media (hover:hover) and (pointer:fine) { .desktop-browser .desktop-collection-manager-row:hover, .desktop-browser .desktop-collection-editor-row:hover { border-color: rgba(255,255,255,.25); background: rgba(255,255,255,.075); } .desktop-browser .desktop-collection-editor-back:hover { background: rgba(255,255,255,.16); } }

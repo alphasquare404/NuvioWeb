@@ -6,7 +6,7 @@ import { test } from "node:test";
 // fail, which is what a full quota looks like to the store.
 function createFakeIndexedDb() {
   const stores = new Map();
-  const fake = { failWrites: false };
+  const fake = { failWrites: false, writes: 0 };
 
   const db = {
     objectStoreNames: {
@@ -23,6 +23,7 @@ function createFakeIndexedDb() {
       const transaction = { oncomplete: null, onerror: null, onabort: null, error: null };
       const store = {
         put(value, key) {
+          fake.writes++;
           operations.push(() => {
             if (fake.failWrites) throw new Error("The quota has been exceeded.");
             data.set(String(key), value);
@@ -173,4 +174,155 @@ test("a bare pre-profile array still belongs to the active profile only", async 
     ["Legacy"]
   );
   assert.deepEqual(CollectionsStore.getForProfile("1"), []);
+});
+
+test("legacy addon genres normalize through import, export and legacy catalogSources", () => {
+  const sources = ["none", "None", "  NONE  ", "  ", null, " Egypt "].map((genre, index) => ({
+    addonId: "addon",
+    type: "movie",
+    catalogId: String(index),
+    genre
+  }));
+  const input = [
+    {
+      id: "c",
+      title: "Collection",
+      folders: [{ id: "f", title: "Folder", catalogSources: sources }]
+    }
+  ];
+  const imported = CollectionsStore.importFromJson(JSON.stringify(input));
+  assert.deepEqual(
+    imported[0].folders[0].sources.map((source) => source.genre),
+    [null, null, null, null, null, "Egypt"]
+  );
+  assert.deepEqual(
+    JSON.parse(CollectionsStore.exportToJson(imported))[0].folders[0].catalogSources.map(
+      (source) => source.genre
+    ),
+    [null, null, null, null, null, "Egypt"]
+  );
+});
+
+test("large IndexedDB hydration normalizes in memory without writing", async () => {
+  const { CollectionsIdb } = await import("./collectionsIdb.js");
+  await CollectionsStore.resetAll();
+  const folders = Array.from({ length: 927 }, (_, index) => ({
+    id: `f${index}`,
+    title: `Folder ${index}`,
+    coverImageUrl: `https://images.example/${index}?token=${"a".repeat(2900)}`,
+    sources: [
+      { provider: "addon", addonId: "addon", type: "movie", catalogId: "top", genre: "none" }
+    ]
+  }));
+  const pack = [{ id: "k", title: "Kaptain", folders }];
+  assert.ok(JSON.stringify(pack).length > 2700000);
+  assert.equal(await CollectionsIdb.save("2", pack), true);
+  const writes = fakeDb.writes;
+  await hydrate();
+  assert.equal(fakeDb.writes, writes);
+  const loaded = CollectionsStore.getForProfile("2")[0];
+  assert.equal(loaded.folders.length, 927);
+  assert.equal(loaded.folders[926].coverImageUrl, folders[926].coverImageUrl);
+  assert.equal(loaded.folders[926].sources[0].genre, null);
+  assert.equal((await CollectionsIdb.loadAll())["2"][0].folders[926].sources[0].genre, "none");
+  assert.equal(fakeDb.writes, writes);
+});
+
+test("folder genre controls use manifest options and persist edits through IndexedDB", async () => {
+  await import("../../ui/navigation/router.js");
+  const { CollectionFolderEditorScreen } =
+    await import("../../ui/screens/collection/collectionEditorScreen.js");
+  const { ProfileManager } = await import("../../core/profile/profileManager.js");
+  const { CollectionsIdb } = await import("./collectionsIdb.js");
+  const profile = String(ProfileManager.getActiveProfileId() || "1");
+  const source = {
+    provider: "addon",
+    addonId: "addon",
+    type: "movie",
+    catalogId: "optional",
+    title: "Keep title"
+  };
+  const folder = { id: "f", title: "Folder", sources: [source] };
+  const collection = { id: "c", title: "Collection", folders: [folder] };
+  CollectionsStore.replaceForProfile(profile, [collection], { silentSync: true });
+  await CollectionsStore.flush();
+  function control(value = "", dataset = {}) {
+    const listeners = {};
+    return {
+      value,
+      dataset,
+      hidden: false,
+      addEventListener(type, fn) {
+        listeners[type] = fn;
+      },
+      fire(type) {
+        listeners[type]?.();
+      },
+      set innerHTML(html) {
+        this.html = html;
+        const selected = html.match(/<option value="([^"]*)" selected>/);
+        this.value = selected?.[1] || "";
+      }
+    };
+  }
+  const kind = control("addon");
+  const addon = control("0");
+  const genre = control();
+  const add = control();
+  const existing = control("Egypt", { sourceGenre: "0" });
+  const nodes = {
+    "[data-source-kind]": kind,
+    "[data-addon-source]": addon,
+    "[data-new-addon-genre]": genre,
+    "[data-add-source]": add,
+    "[data-trakt-list]": control()
+  };
+  const container = {
+    querySelector(selector) {
+      return nodes[selector] || null;
+    },
+    querySelectorAll(selector) {
+      return selector === "[data-source-genre]" ? [existing] : [];
+    }
+  };
+  const addonEntry = { id: "addon", baseUrl: "https://addon.example" };
+  const options = [
+    {
+      addon: addonEntry,
+      type: "movie",
+      catalog: {
+        id: "optional",
+        extra: [{ name: "genre", options: ["Egypt", "Drama"], isRequired: false }]
+      }
+    },
+    {
+      addon: addonEntry,
+      type: "movie",
+      catalog: {
+        id: "required",
+        extra: [{ name: "genre", options: ["Comedy", "Drama"], isRequired: true }]
+      }
+    }
+  ];
+  const screen = { container, render() {}, bindSourceDrag() {} };
+  CollectionFolderEditorScreen.bind.call(screen, collection, folder, options, [addonEntry]);
+  assert.match(genre.html, /Egypt/);
+  assert.equal(genre.value, "", "optional genre starts at All genres");
+  existing.fire("change");
+  await CollectionsStore.flush();
+  let stored = (await CollectionsIdb.loadAll())[profile][0].folders[0].sources[0];
+  assert.equal(stored.genre, "Egypt");
+  assert.equal(stored.title, "Keep title");
+  existing.value = "";
+  existing.fire("change");
+  await CollectionsStore.flush();
+  stored = (await CollectionsIdb.loadAll())[profile][0].folders[0].sources[0];
+  assert.equal(stored.genre, null);
+  addon.value = "1";
+  addon.fire("change");
+  assert.equal(genre.value, "Comedy");
+  add.fire("click");
+  await CollectionsStore.flush();
+  stored = (await CollectionsIdb.loadAll())[profile][0].folders[0].sources[1];
+  assert.equal(stored.genre, "Comedy");
 });

@@ -4,6 +4,12 @@ import { Environment } from "../../../platform/environment.js";
 import { Platform } from "../../../platform/index.js";
 import { renderBackButtonIcon } from "../../components/backButtonIcon.js";
 import { addonRepository } from "../../../data/repository/addonRepository.js";
+import {
+  findAddonForSource,
+  findCatalogForSource,
+  getCatalogGenreExtra,
+  getCollectionGenreArgs
+} from "../../../data/repository/collectionAddonCatalog.js";
 import { catalogRepository } from "../../../data/repository/catalogRepository.js";
 import { loadMediaServerCollectionPage } from "../../../data/repository/mediaServerCatalogRepository.js";
 import { watchedItemsRepository } from "../../../data/repository/watchedItemsRepository.js";
@@ -398,12 +404,7 @@ function roundRobinMerge(lists = []) {
 
 function buildAddonTabLabel(source = {}, addons = []) {
   const addon = findAddonForSource(source, addons);
-  const catalog =
-    addon?.catalogs?.find(
-      (entry) =>
-        String(entry?.id || "") === String(source.catalogId || "") &&
-        String(entry?.apiType || "") === String(source.type || "")
-    ) || null;
+  const catalog = findCatalogForSource(source, addon);
   const baseName = firstNonEmpty(
     catalog?.name,
     source.catalogName,
@@ -411,23 +412,6 @@ function buildAddonTabLabel(source = {}, addons = []) {
     source.catalogId || source.type || "Catalog"
   );
   return source.genre ? `${baseName} · ${source.genre}` : baseName;
-}
-
-function sameAddonUrl(left = "", right = "") {
-  const leftUrl = String(left || "").trim();
-  const rightUrl = String(right || "").trim();
-  if (!leftUrl || !rightUrl) {
-    return false;
-  }
-  return addonRepository.canonicalizeUrl(leftUrl) === addonRepository.canonicalizeUrl(rightUrl);
-}
-
-function findAddonForSource(source = {}, addons = []) {
-  return (
-    addons.find((entry) => String(entry?.id || "") === String(source.addonId || "")) ||
-    addons.find((entry) => sameAddonUrl(entry?.baseUrl, source.addonBaseUrl)) ||
-    null
-  );
 }
 
 function buildTmdbTabLabel(source = {}) {
@@ -490,7 +474,7 @@ async function fetchAddonSourceItems(source = {}, page = 1) {
   if (!addonBaseUrl) {
     throw new Error("Addon not found");
   }
-  const extraArgs = source.genre ? { genre: source.genre } : {};
+  const extraArgs = getCollectionGenreArgs(source, findCatalogForSource(source, addon));
   const result = await catalogRepository.getCatalog({
     addonBaseUrl,
     addonId: firstNonEmpty(addon?.id, source.addonId, addonBaseUrl),
@@ -843,6 +827,19 @@ async function fetchSourceItems(source = {}, page = 1) {
 
 const COLLECTION_POSTER_HOLD_DELAY_MS = 650;
 
+export function getFolderRowsPresentation(tabs = []) {
+  const rows = tabs
+    .map((tab, index) => ({ tab, index }))
+    .filter(({ tab }) => !(tab.loaded && !tab.loading && !tab.error && !tab.items?.length));
+  const allEmpty = rows.length === 0;
+  return {
+    rows,
+    emptyMessage: allEmpty
+      ? tabs.find((tab) => tab.emptyHint)?.emptyHint || "No items available in this folder."
+      : null
+  };
+}
+
 export const FolderDetailScreen = {
   getRouteStateKey(params = {}) {
     const collectionId = String(params?.collectionId || "").trim();
@@ -955,6 +952,7 @@ export const FolderDetailScreen = {
             hasMore: Boolean(restored.hasMore),
             page: Math.max(1, Number(restored.page || 1)),
             loading: false,
+            loaded: Boolean(restored.loaded ?? (!restored.restoreNeedsReload && !restored.error)),
             error: String(restored.error || ""),
             restoreNeedsReload: Boolean(restored.restoreNeedsReload)
           }
@@ -1055,6 +1053,14 @@ export const FolderDetailScreen = {
             ? buildTraktTabLabel(source)
             : buildAddonTabLabel(source, addons),
       source,
+      emptyHint:
+        source.provider !== "tmdb" &&
+        source.provider !== "trakt" &&
+        !source.genre &&
+        getCatalogGenreExtra(findCatalogForSource(source, findAddonForSource(source, addons)))
+          ?.options?.length
+          ? "No items available. You can select a genre in Edit Folder."
+          : "",
       items: [],
       hasMore: false,
       page: 1,
@@ -1164,6 +1170,7 @@ export const FolderDetailScreen = {
         hasMore: Boolean(result.hasMore && incoming.length),
         page: Number(result.page || nextPage),
         loading: false,
+        loaded: true,
         error: ""
       };
       if (!this.heroItem) {
@@ -1667,16 +1674,21 @@ export const FolderDetailScreen = {
         `
           )
           .join("")
-      : `<div class="seeall-empty">${escapeFolderHtml(selectedTab?.error || "No items available.")}</div>`;
+      : `<div class="seeall-empty">${escapeFolderHtml(selectedTab?.error || (!selectedTab?.loading && selectedTab?.loaded && selectedTab?.emptyHint) || "No items available.")}</div>`;
 
-    const rowsMarkup = sourceRows
-      .map((tab, index) => {
-        const mediaTypeLabel = sourceType(tab.source || {}) === "series" ? "Series" : "Movie";
-        const rowTitle =
-          tab.label !== mediaTypeLabel ? `${tab.label} - ${mediaTypeLabel}` : tab.label;
-        const rowCards = (tab.items || [])
-          .map(
-            (item, itemIndex) => `
+    const rowsPresentation =
+      this.viewMode === "ROWS"
+        ? getFolderRowsPresentation(sourceRows)
+        : { rows: sourceRows.map((tab, index) => ({ tab, index })), emptyMessage: null };
+    const rowsMarkup =
+      rowsPresentation.rows
+        .map(({ tab, index }) => {
+          const mediaTypeLabel = sourceType(tab.source || {}) === "series" ? "Series" : "Movie";
+          const rowTitle =
+            tab.label !== mediaTypeLabel ? `${tab.label} - ${mediaTypeLabel}` : tab.label;
+          const rowCards = (tab.items || [])
+            .map(
+              (item, itemIndex) => `
         <article class="seeall-card focusable"
                  data-action="openDetail"
                  data-item-id="${escapeHtml(item.id || "")}" 
@@ -1711,21 +1723,23 @@ export const FolderDetailScreen = {
           }
         </article>
       `
-          )
-          .join("");
-        const loading = tab.loading
-          ? `
+            )
+            .join("");
+          const loading = tab.loading
+            ? `
           <div class="seeall-loading folder-row-loading">
             ${renderLoadingIndicator()}
             <span>Loading...</span>
           </div>
         `
-          : "";
-        const error =
-          tab.error && !tab.loading
-            ? `<div class="seeall-empty">${escapeHtml(tab.error)}</div>`
             : "";
-        return `
+          const error =
+            tab.error && !tab.loading
+              ? `<div class="seeall-empty">${escapeHtml(tab.error)}</div>`
+              : !tab.loading && tab.loaded && !tab.items?.length && tab.emptyHint
+                ? `<div class="seeall-empty">${escapeHtml(tab.emptyHint)}</div>`
+                : "";
+          return `
         <section class="folder-detail-row">
           <h2 class="folder-detail-row-title">${escapeHtml(rowTitle)}</h2>
           <div class="folder-row-track" data-row-key="${escapeHtml(tab.key)}">
@@ -1735,8 +1749,11 @@ export const FolderDetailScreen = {
           ${loading}
         </section>
       `;
-      })
-      .join("");
+        })
+        .join("") +
+      (rowsPresentation.emptyMessage
+        ? `<div class="seeall-empty" role="status">${escapeHtml(rowsPresentation.emptyMessage)}</div>`
+        : "");
 
     const desktopHeaderMeta = this.getDesktopHeaderMetadata();
     const desktopHeaderLogo = String(this.folder?.titleLogoUrl || "").trim();
@@ -1837,7 +1854,7 @@ export const FolderDetailScreen = {
               : `<section class="folder-detail-rows desktop-folder-detail-rows">${rowsMarkup}</section>`
           }
           ${
-            selectedTab?.loading
+            this.viewMode === "TABBED_GRID" && selectedTab?.loading
               ? `
             <div class="seeall-loading">
               ${renderLoadingIndicator()}

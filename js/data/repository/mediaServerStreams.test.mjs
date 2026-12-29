@@ -91,6 +91,129 @@ test("a Jellyfin episode returns its native stream and queries add-ons with publ
   );
 });
 
+test("media server cards keep each source's file name and render its stream details", async (t) => {
+  const movie = {
+    Id: "movie",
+    Type: "Movie",
+    Name: "Film",
+    Container: "mkv",
+    UserData: { PlaybackPositionTicks: 10000000 },
+    MediaSources: [
+      {
+        Id: "bluray",
+        Name: "1080p",
+        Path: "D:\\Movies\\Film.2024.1080p.BluRay.mkv",
+        Container: "mkv",
+        Size: 1024,
+        MediaStreams: [
+          { Type: "Video", DisplayTitle: "1080p HEVC" },
+          { Type: "Audio", DisplayTitle: "DTS-HD MA 5.1" }
+        ]
+      },
+      {
+        Id: "web",
+        Path: "/media/Film.2024.2160p.WEB-DL.mp4",
+        Container: "mp4",
+        Size: "2048",
+        MediaStreams: [
+          { Type: "Video", DisplayTitle: "2160p HEVC" },
+          { Type: "Audio", DisplayTitle: "English AAC - Stereo" }
+        ]
+      }
+    ]
+  };
+  t.mock.method(MediaConnectionsStore, "get", () => ({ servers: [server] }));
+  t.mock.method(addonRepository, "getInstalledAddons", async () => []);
+  t.mock.method(streamRepository, "getPluginStreams", async () => []);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const { pathname, searchParams } = new URL(url);
+    assert.equal(pathname, "/Users/user/Items/movie");
+    assert.ok(searchParams.get("Fields")?.includes("MediaSources"));
+    return Response.json(movie);
+  });
+  const result = await streamRepository.getStreamsFromAllAddons(
+    "movie",
+    mediaTitleId(server, "movie"),
+    {}
+  );
+  const group = result.data.find(({ sourceProviderId }) => sourceProviderId === server.id);
+  assert.equal(group.streams.length, 2);
+  const [first, second] = group.streams;
+  assert.equal(first.id, "media:test:movie:bluray");
+  assert.equal(first.name, "Jellyfin");
+  assert.equal(first.title, "1080p");
+  assert.equal(first.description, "1080p HEVC • DTS-HD MA 5.1 • MKV");
+  assert.deepEqual(first.behaviorHints, {
+    filename: "Film.2024.1080p.BluRay.mkv",
+    videoSize: 1024
+  });
+  assert.equal(first.clientResolve.mediaServer.mediaSourceId, "bluray");
+  assert.equal(first.clientResolve.mediaServer.resumePositionMs, 1000);
+  const firstUrl = new URL(first.url);
+  assert.equal(firstUrl.pathname, "/Videos/movie/stream");
+  assert.equal(firstUrl.searchParams.get("mediaSourceId"), "bluray");
+  assert.equal(second.title, "2160p HEVC");
+  assert.equal(second.description, "2160p HEVC • English AAC - Stereo • MP4");
+  assert.equal(second.behaviorHints.filename, "Film.2024.2160p.WEB-DL.mp4");
+  assert.equal(second.behaviorHints.videoSize, 2048);
+  assert.equal(new URL(second.url).searchParams.get("mediaSourceId"), "web");
+
+  const { normalizeSourceForDisplay } =
+    await import("../../ui/components/browserStreamSourceCard.js");
+  const card = normalizeSourceForDisplay(first, {
+    streamBadgesEnabled: false,
+    badgeSettings: {
+      showPlaybackLabels: false,
+      showFileSizeBadges: false,
+      showAddonLogo: false,
+      badgePlacement: "BOTTOM",
+      rules: { imports: [] }
+    }
+  });
+  assert.equal(card.headline, "Jellyfin");
+  assert.deepEqual(card.descriptionLines, ["1080p HEVC • DTS-HD MA 5.1 • MKV"]);
+});
+
+test("a Jellyfin title-index movie loads its media sources for the card", async (t) => {
+  const movieServer = {
+    ...server,
+    id: "media:title-index-movie",
+    libraryIds: ["movies"]
+  };
+  const detail = {
+    Id: "movie",
+    Type: "Movie",
+    Name: "Film",
+    Container: "mkv",
+    MediaSources: [
+      {
+        Id: "source",
+        Path: "/media/Film.2024.mkv",
+        Container: "mkv"
+      }
+    ]
+  };
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === "/Users/user/Items/movie") {
+      assert.ok(searchParams.get("Fields")?.includes("MediaSources"));
+      return Response.json(detail);
+    }
+    if (searchParams.get("Fields") === "ProviderIds") {
+      return Response.json({
+        Items: [{ Id: "movie", ProviderIds: { Imdb: "tt12345" } }]
+      });
+    }
+    return Response.json({ Items: [] });
+  });
+  const { findMediaServerStreams } = await import("../../core/media/mediaConnections.js");
+  const rows = await findMediaServerStreams(movieServer, "movie", "tt12345", {
+    title: "Film"
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].MediaSources[0].Path, "/media/Film.2024.mkv");
+});
+
 test("the Jellyfin library index finds translated titles beyond the first page by TVDB", async (t) => {
   const { findMediaServerStreams } = await import("../../core/media/mediaConnections.js");
   const indexedServer = { ...server, id: "media:index", libraryIds: ["shows"] };

@@ -2,8 +2,8 @@ import { secureMediaUrl } from "../../core/streams/secureMediaUrl.js";
 import {
   MediaConnectionsStore,
   findMediaServerStreams,
-  mediaItemFilename,
   mediaServerPlaybackUrl,
+  mediaServerStreamEntries,
   mediaTitleRef,
   readMediaTitleIdentity
 } from "../../core/media/mediaConnections.js";
@@ -361,28 +361,35 @@ class StreamRepository {
             },
             streams: items
               .filter((item) => item.Id)
-              .map((item) => ({
-                id: `${server.id}:${item.Id}`,
-                name: server.name,
-                title: mediaItemFilename(item),
-                url: mediaServerPlaybackUrl(server, item.Id),
-                behaviorHints: { filename: mediaItemFilename(item) },
-                streamOrigin: {
-                  kind: "mediaServer",
-                  addonId: server.id,
-                  sourceProviderId: server.id,
-                  addonName: server.name
-                },
-                clientResolve: {
-                  mediaServer: {
-                    connectionId: server.id,
-                    itemId: item.Id,
-                    resumePositionMs: Math.floor(
-                      (Number(item.UserData?.PlaybackPositionTicks) || 0) / 10000
-                    )
+              .flatMap((item) =>
+                mediaServerStreamEntries(item).map((entry) => ({
+                  id: `${server.id}:${item.Id}${entry.sourceId ? `:${entry.sourceId}` : ""}`,
+                  name: server.name,
+                  title: entry.title,
+                  description: entry.description,
+                  url: mediaServerPlaybackUrl(server, item.Id, entry.sourceId),
+                  behaviorHints: {
+                    filename: entry.filename,
+                    ...(entry.videoSize == null ? {} : { videoSize: entry.videoSize })
+                  },
+                  streamOrigin: {
+                    kind: "mediaServer",
+                    addonId: server.id,
+                    sourceProviderId: server.id,
+                    addonName: server.name
+                  },
+                  clientResolve: {
+                    mediaServer: {
+                      connectionId: server.id,
+                      itemId: item.Id,
+                      ...(entry.sourceId ? { mediaSourceId: entry.sourceId } : {}),
+                      resumePositionMs: Math.floor(
+                        (Number(item.UserData?.PlaybackPositionTicks) || 0) / 10000
+                      )
+                    }
                   }
-                }
-              }))
+                }))
+              )
           };
           notifyChunk(group);
           return group;
