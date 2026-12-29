@@ -10385,15 +10385,40 @@ export const PlayerScreen = {
     }
   },
 
+  getPortraitSubtitleCrop(videoRect) {
+    const layout = this.getProposalLayout?.();
+    if (!layout?.portrait || layout.desktop || !videoRect?.width || !videoRect.height) return null;
+    const root = playerLocalRect(this.uiRefs?.root, this.browserOrientation);
+    if (!root) return null;
+    const left = Math.max(videoRect.left, root.left);
+    const top = Math.max(videoRect.top, root.top);
+    const right = Math.min(videoRect.right, root.right);
+    const bottom = Math.min(videoRect.bottom, root.bottom);
+    if (
+      right <= left ||
+      bottom <= top ||
+      (left === videoRect.left &&
+        top === videoRect.top &&
+        right === videoRect.right &&
+        bottom === videoRect.bottom)
+    ) {
+      return null;
+    }
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
+  },
+
   updateBrowserNativeSubtitleOffset() {
     if (!Environment.isBrowser()) return;
     const video = this.getDesktopPlaybackVideo();
     if (!video?.style) return;
     const rect = playerLocalRect(video, this.browserOrientation);
+    const crop = this.getPortraitSubtitleCrop?.(rect) || null;
+    this.portraitSubtitleCropActive = Boolean(crop);
+    const visible = crop || rect;
     const progress = this.uiRefs?.progressShell;
     const lift =
       this.controlsVisible && progress
-        ? Math.max(0, rect.bottom - playerLocalRect(progress, this.browserOrientation).top + 12)
+        ? Math.max(0, visible.bottom - playerLocalRect(progress, this.browserOrientation).top + 12)
         : 0;
     const offset = splitSubtitleVerticalOffset(this.subtitleStyleSettings?.verticalOffset);
     const fontPx = Math.max(
@@ -10418,11 +10443,13 @@ export const PlayerScreen = {
       const root = playerLocalRect(this.uiRefs.root, this.browserOrientation);
       if (picture?.width > 0 && picture.height > 0 && root) {
         html.classList.add("player-picture-subtitles");
+        const crop = this.getPortraitSubtitleCrop(picture);
+        const visiblePicture = crop || picture;
         html.style.inset = [
-          picture.top - root.top,
-          root.right - picture.right,
-          root.bottom - picture.bottom,
-          picture.left - root.left
+          visiblePicture.top - root.top,
+          root.right - visiblePicture.right,
+          root.bottom - visiblePicture.bottom,
+          visiblePicture.left - root.left
         ]
           .map((edge) => edge + "px")
           .join(" ");
@@ -10444,6 +10471,7 @@ export const PlayerScreen = {
       html.style.removeProperty("--player-html-subtitle-font-size");
     }
     this.syncRotatedNativeSubtitles?.();
+    return Boolean(crop);
   },
 
   applySubtitleCueVerticalOffset(cue, snapshot, offset) {
@@ -10641,7 +10669,8 @@ export const PlayerScreen = {
       this.getTextTracks().find(
         (entry) => entry.mode === "showing" && this.isBrowserNativeSubtitleTrack(entry)
       );
-    const rect = track ? playerLocalRect(video, this.browserOrientation) : null;
+    const videoRect = track ? playerLocalRect(video, this.browserOrientation) : null;
+    const rect = this.getPortraitSubtitleCrop?.(videoRect) || videoRect;
     const useOverlay = Boolean(track && lines && rect?.width > 0 && rect?.height > 0);
     video.classList.toggle("player-native-subtitles-mirrored", useOverlay);
     node.classList.toggle("hidden", !useOverlay);
@@ -10673,6 +10702,53 @@ export const PlayerScreen = {
     lines.style.bottom = Math.max(0, rect.height * 0.05 - offset) + "px";
   },
 
+  applyCroppedSubtitleCueLayout(cue, videoRect, crop, { defaultOnly = false } = {}) {
+    if (!cue) return;
+    if (!crop && !this.croppedSubtitleCueLayouts) return;
+    const saved = (this.croppedSubtitleCueLayouts ||= new WeakMap());
+    let original = saved.get(cue);
+    if (!crop) {
+      if (!original) return;
+      for (const [key, value] of Object.entries(original)) {
+        try {
+          cue[key] = value;
+        } catch (_) {
+          // Native cue layout can be read-only.
+        }
+      }
+      saved.delete(cue);
+      return;
+    }
+    if (!videoRect?.width || !videoRect.height) return;
+    if (!original) {
+      if (defaultOnly && (cue.line !== "auto" || cue.position !== "auto")) return;
+      original = Object.fromEntries(
+        ["line", "lineAlign", "snapToLines", "position", "positionAlign", "size"]
+          .filter((key) => key in cue)
+          .map((key) => [key, cue[key]])
+      );
+      saved.set(cue, original);
+    }
+    const layout = {
+      snapToLines: false,
+      line: ((crop.top - videoRect.top + crop.height * 0.95) / videoRect.height) * 100,
+      lineAlign: "end",
+      position: ((crop.left - videoRect.left + crop.width / 2) / videoRect.width) * 100,
+      positionAlign: "center",
+      size: Math.min(
+        Number.isFinite(original.size) ? original.size : 100,
+        (crop.width / videoRect.width) * 90
+      )
+    };
+    for (const [key, value] of Object.entries(layout)) {
+      try {
+        if (key in cue && cue[key] !== value) cue[key] = value;
+      } catch (_) {
+        // Native cue layout can be read-only.
+      }
+    }
+  },
+
   applyBrowserNativeSubtitleLayout(track) {
     if (!this.isBrowserNativeSubtitleTrack(track)) return false;
     // Browser native subtitles use a stable default layout; keep native timing owned by the demuxer.
@@ -10684,6 +10760,9 @@ export const PlayerScreen = {
       positionAlign: "center",
       align: "center"
     };
+    const video = this.getDesktopPlaybackVideo?.();
+    const videoRect = video ? playerLocalRect(video, this.browserOrientation) : null;
+    const crop = this.getPortraitSubtitleCrop?.(videoRect) || null;
     this.getSubtitleCueArray(track.activeCues).forEach((cue) => {
       Object.entries(layout).forEach(([key, value]) => {
         try {
@@ -10692,6 +10771,7 @@ export const PlayerScreen = {
           // Native cues may expose only part of the writable WebVTT layout API.
         }
       });
+      this.applyCroppedSubtitleCueLayout?.(cue, videoRect, crop);
     });
     return true;
   },
@@ -10764,6 +10844,17 @@ export const PlayerScreen = {
       return false;
     }
     const nativePresentation = this.applyBrowserNativeSubtitleLayout?.(track) === true;
+    if (
+      !nativePresentation &&
+      (this.externalTrackNodes || []).some((node) => node.track === track)
+    ) {
+      const video = this.getDesktopPlaybackVideo?.();
+      const videoRect = video ? playerLocalRect(video, this.browserOrientation) : null;
+      const crop = this.getPortraitSubtitleCrop?.(videoRect) || null;
+      this.getSubtitleCueArray(track.activeCues).forEach((cue) =>
+        this.applyCroppedSubtitleCueLayout(cue, videoRect, crop, { defaultOnly: true })
+      );
+    }
     this.reportNativeSubtitleLayout?.(track);
     this.updateBrowserNativeSubtitleOffset?.();
     const subtitleTextChanged = this.sanitizeSubtitleCuesForTrack(track);
@@ -20586,7 +20677,9 @@ export const PlayerScreen = {
           height: video.style.height
         });
     }
-    this.updateBrowserNativeSubtitleOffset();
+    const hadPortraitCrop = this.portraitSubtitleCropActive === true;
+    const hasPortraitCrop = this.updateBrowserNativeSubtitleOffset();
+    if (hadPortraitCrop || hasPortraitCrop) this.refreshSubtitleCueStyles?.();
     this.positionAssSubtitleCanvas?.();
     if (showToast) {
       this.showAspectToast(mode.label);
@@ -20620,17 +20713,13 @@ export const PlayerScreen = {
     const viewportWidth = this.browserOrientation?.mobile
       ? this.browserOrientation.width
       : viewport.width;
-    const portraitBand = this.getProposalLayout?.().portrait && !this.getProposalLayout?.().desktop;
-    const videoTop = portraitBand ? 120 : 0;
-    const viewportHeight = portraitBand
-      ? 210
-      : this.browserOrientation?.mobile
-        ? this.browserOrientation.height
-        : viewport.height;
+    const viewportHeight = this.browserOrientation?.mobile
+      ? this.browserOrientation.height
+      : viewport.height;
     if (objectFit === "fill") {
       return {
         x: 0,
-        y: videoTop,
+        y: 0,
         width: viewportWidth,
         height: viewportHeight,
         displayMethod: "PLAYER_DISPLAY_MODE_FULL_SCREEN"
@@ -20648,7 +20737,7 @@ export const PlayerScreen = {
 
     return {
       x: (viewportWidth - width) / 2,
-      y: videoTop + (viewportHeight - height) / 2,
+      y: (viewportHeight - height) / 2,
       width,
       height,
       displayMethod: shouldCover

@@ -1439,6 +1439,77 @@ test("native subtitle position keeps the default bottom edge and still supports 
   assert.equal(offset, "-32px");
 });
 
+test("portrait aspect modes center video in the full logical viewport", () => {
+  const video = { videoWidth: 1920, videoHeight: 1080 };
+  const calculate = method(
+    'calculateAspectRect(objectFit = "contain", video = PlayerController.video)',
+    {
+      PlayerController: { video, getPlayerViewportSize: () => ({ width: 800, height: 400 }) }
+    }
+  ).calculateAspectRect;
+  const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.01);
+  const portrait = { browserOrientation: { mobile: true, width: 400, height: 800 } };
+  const fit = calculate.call(portrait, "contain", video);
+  close(fit.x, 0);
+  close(fit.y, 287.5);
+  close(fit.width, 400);
+  close(fit.height, 225);
+  const fill = calculate.call(portrait, "cover", video);
+  close(fill.x, (400 - (800 * 16) / 9) / 2);
+  close(fill.y, 0);
+  close(fill.width, (800 * 16) / 9);
+  close(fill.height, 800);
+  assert.deepEqual(calculate.call(portrait, "fill", video), {
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 800,
+    displayMethod: "PLAYER_DISPLAY_MODE_FULL_SCREEN"
+  });
+  const landscape = calculate.call({}, "contain", video);
+  close(landscape.x, (800 - (400 * 16) / 9) / 2);
+  close(landscape.y, 0);
+  close(landscape.width, (400 * 16) / 9);
+  close(landscape.height, 400);
+});
+
+test("portrait crop maps default native cues into visible video and restores their layout", () => {
+  const cropRect = method("getPortraitSubtitleCrop(videoRect)").getPortraitSubtitleCrop;
+  const root = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 800 }) };
+  const ctx = { getProposalLayout: () => ({ portrait: true, desktop: false }), uiRefs: { root } };
+  const video = { left: -500, top: -100, right: 900, bottom: 900, width: 1400, height: 1000 };
+  const crop = cropRect.call(ctx, video);
+  assert.deepEqual(crop, { left: 0, top: 0, right: 400, bottom: 800, width: 400, height: 800 });
+  ctx.getProposalLayout = () => ({ portrait: false, desktop: false });
+  assert.equal(cropRect.call(ctx, video), null);
+  const apply = method(
+    "applyCroppedSubtitleCueLayout(cue, videoRect, crop, { defaultOnly = false } = {})"
+  ).applyCroppedSubtitleCueLayout;
+  const cue = {
+    line: "auto",
+    position: "auto",
+    snapToLines: true,
+    lineAlign: "start",
+    positionAlign: "auto",
+    size: 100
+  };
+  const original = { ...cue };
+  apply.call(ctx, cue, video, crop, { defaultOnly: true });
+  assert.equal(cue.line, 86);
+  closeTo(cue.position, 50);
+  closeTo(cue.size, (400 / 1400) * 90);
+  apply.call(ctx, cue, video, null, { defaultOnly: true });
+  assert.deepEqual(cue, original);
+  const authored = { ...original, line: 30, position: 25, size: 20 };
+  const authoredOriginal = { ...authored };
+  apply.call(ctx, authored, video, crop, { defaultOnly: true });
+  assert.deepEqual(authored, authoredOriginal);
+});
+
+function closeTo(actual, expected) {
+  assert.ok(Math.abs(actual - expected) < 0.01);
+}
+
 test("default HTML subtitle positions bound downward translation to their bottom margin", () => {
   const readCss = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
   const components = readCss("../../../../css/components.css");

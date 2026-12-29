@@ -135,6 +135,9 @@
   top: 225px;
   gap: 28px;
 }
+.desktop-browser #player #playerUiRoot.player-presentation.nv-mobile.nv-portrait .nv-center {
+  top: 50%;
+}
 .desktop-browser #player #playerUiRoot.player-presentation .nv-bottom {
   position: absolute;
   bottom: 12px;
