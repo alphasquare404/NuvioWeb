@@ -252,6 +252,7 @@ import {
 } from "../../../core/offline/browserOfflineDownloads.js";
 import {
   createBrowserOfflinePlayback,
+  isCompletedConvertedMp4,
   releaseBrowserOfflinePlayback
 } from "../../../core/offline/browserOfflinePlayback.js";
 import {
@@ -2257,10 +2258,15 @@ export const PlayerScreen = {
       const offlineSettings = PlayerSettingsStore.get();
       const processMode =
         offlineSettings.mediabunnyEnabled !== false && offlineSettings.mediabunnyMode !== "decode";
-      if (processMode && clientRemuxAvailable()) {
+      if (processMode) {
+        const remuxAvailable = clientRemuxAvailable();
         const offline = await getBrowserOfflineFile(this.offlineDownloadId).catch(() => null);
         if (!this.isActiveMountToken(mountToken)) return;
-        if (offline?.file) {
+        if (isCompletedConvertedMp4(offline?.download)) {
+          this.offlineSourceFile = offline?.file || null;
+          this.params.playbackPlan = null;
+          this.offlineLocalPlan = { method: "direct" };
+        } else if (remuxAvailable && offline?.file) {
           this.offlineSourceFile = offline.file;
           this.params.playbackPlan = {
             sourceUrl: this.offlineObjectUrl,
@@ -2270,11 +2276,10 @@ export const PlayerScreen = {
             audioIndex: 0
           };
           this.offlineLocalPlan = this.params.playbackPlan;
+        } else if (!remuxAvailable && canUseDecodePlayback()) {
+          // An original file still needs processing when local remux is unavailable.
+          this._forceOfflineDecode = true;
         }
-      } else if (processMode && canUseDecodePlayback()) {
-        // A browser that cannot run the local remux worker still has the
-        // decode fallback; do not hand an MKV straight to the native element.
-        this._forceOfflineDecode = true;
       }
       if (!this.offlineLocalPlan && this.params.playbackPlan?.sourceUrl === this.offlineObjectUrl) {
         this.params.playbackPlan = null;
@@ -7683,22 +7688,25 @@ export const PlayerScreen = {
     const method = String(
       this.params?.playbackPlan?.method || this.offlineLocalPlan.method || "remux"
     );
-    const next =
-      method === "remux"
-        ? "transcode"
-        : method === "transcode" && canUseDecodePlayback()
-          ? "decode"
-          : "";
+    let next = "";
+    if (method === "direct") {
+      if (this.offlineSourceFile && clientRemuxAvailable()) next = "remux";
+      else if (canUseDecodePlayback()) next = "decode";
+    } else if (method === "remux") {
+      next = "transcode";
+    } else if (method === "transcode" && canUseDecodePlayback()) {
+      next = "decode";
+    }
     if (!next) return false;
     this.offlineLocalRecoveryInFlight = true;
     this.lastPlaybackErrorAt = 0;
     this.traceSourceStartup?.("fallback", { from: method, to: next, reason });
     try {
-      if (next === "transcode") {
+      if (next === "remux" || next === "transcode") {
         this.params.playbackPlan = {
           sourceUrl: this.offlineObjectUrl,
           route: "client",
-          method: "transcode",
+          method: next,
           delivery: "mse",
           audioIndex: 0
         };
@@ -11294,7 +11302,6 @@ export const PlayerScreen = {
       if (
         !this.hasPresentedPlaybackFrame &&
         this.offlineLocalPlan &&
-        this.params?.playbackPlan?.route === "client" &&
         (await this.retryOfflineLocalPlayback({ reason: eventDetail.reason }))
       )
         return;

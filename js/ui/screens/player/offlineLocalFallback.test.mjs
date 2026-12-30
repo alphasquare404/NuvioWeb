@@ -12,6 +12,7 @@ const method = source.slice(start, end + 5);
 function offlineContext(plan) {
   return {
     offlineObjectUrl: "blob:offline-local",
+    offlineSourceFile: new Blob(["source"]),
     offlineLocalPlan: plan,
     offlineLocalRecoveryInFlight: false,
     hasPresentedPlaybackFrame: false,
@@ -28,12 +29,35 @@ function offlineContext(plan) {
   };
 }
 
-function retry(plan, canDecode = true) {
-  const methods = new Function("canUseDecodePlayback", "return ({" + method + "});")(
-    () => canDecode
+function retry(plan, canDecode = true, canRemux = true) {
+  const methods = new Function(
+    "canUseDecodePlayback",
+    "clientRemuxAvailable",
+    "return ({" + method + "});"
+  )(
+    () => canDecode,
+    () => canRemux
   );
   return methods.retryOfflineLocalPlayback;
 }
+
+test("converted native startup can fall back to remux or decode once", async () => {
+  const context = offlineContext({ method: "direct" });
+  context.params.playbackPlan = null;
+  assert.equal(await retry(null).call(context), true);
+  assert.equal(context.offlineLocalPlan.method, "remux");
+  assert.equal(context.params.playbackPlan.sourceUrl, context.offlineObjectUrl);
+  const decode = offlineContext({ method: "direct" });
+  decode.params.playbackPlan = null;
+  assert.equal(await retry(null, true, false).call(decode), true);
+  assert.equal(decode._forceOfflineDecode, true);
+  assert.equal(await retry(null).call(decode), false);
+  const missing = offlineContext({ method: "direct" });
+  missing.params.playbackPlan = null;
+  missing.offlineSourceFile = null;
+  assert.equal(await retry(null).call(missing), true);
+  assert.equal(missing._forceOfflineDecode, true);
+});
 
 test("local remux failure retries the same stored file through full transcode", async () => {
   const plan = {
