@@ -381,7 +381,10 @@ test("About uses section headings and cards without a wrapping group card", asyn
   const brand = block.indexOf('class="settings-about-brand"');
   assert.ok(brand >= 0 && brand < project && project < community && community < developer);
   assert.ok(block.includes("about:source"));
-  assert.ok(block.includes("about:checkUpdates"));
+  assert.doesNotMatch(
+    block,
+    /about:checkUpdates|aboutUpdateStatus|about_check_updates|Check for updates/
+  );
   assert.ok(block.includes("about:supporters:toggle"));
   assert.ok(block.includes("about:licenses:toggle"));
   assert.ok(block.includes("about:debugConsole"));

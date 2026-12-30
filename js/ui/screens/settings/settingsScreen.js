@@ -202,8 +202,6 @@ import { createDesktopPluginManager } from "../../components/desktopPluginManage
 import { createDesktopHomeCatalogManager } from "../../components/desktopHomeCatalogManager.js";
 import { createDesktopCollectionManager } from "../../components/desktopCollectionManager.js";
 import { renderLoadingIndicator } from "../../components/loadingIndicator.js";
-import { getLatestAppUpdate } from "../../../core/update/appUpdateService.js";
-import { showAppUpdatePrompt } from "../../components/appUpdatePrompt.js";
 import { DONATIONS_BASE_URL, TRANSCODE_ENDPOINT } from "../../../config.js";
 import {
   normalizeDonationProgress,
@@ -238,7 +236,6 @@ const SETTINGS_RAIL_SCROLL_TARGET_RATIO = 0.42;
 const SETTINGS_RAIL_SCROLL_STIFFNESS = 180;
 const SETTINGS_RAIL_SCROLL_DAMPING_RATIO = 0.95;
 const SETTINGS_MARQUEE_VELOCITY_PX_PER_SECOND = 90; // ATV 45dp/s -> 90px/s
-const CURRENT_APP_VERSION = APP_IDENTITY.version;
 const PRIVACY_URL = "https://nuvio.tv/privacy-policy";
 
 function isDesktopSettingsBrowser() {
@@ -11420,20 +11417,6 @@ export const SettingsScreen = {
       this.actionMap.set("about:supporters", () => Router.navigate("supportersContributors"));
       this.actionMap.set("about:licenses", () => Router.navigate("licensesAttributions"));
     }
-    this.actionMap.set("about:checkUpdates", async () => {
-      this.aboutUpdateStatus = t("update_checking", {}, "Checking for updates…");
-      await this.render({ refreshModel: false });
-      try {
-        const update = await getLatestAppUpdate({ currentVersion: CURRENT_APP_VERSION });
-        this.aboutUpdateStatus = update
-          ? String(update.tag || "")
-          : t("update_up_to_date", {}, "System is up to date.");
-        if (update) showAppUpdatePrompt(update);
-      } catch (_) {
-        this.aboutUpdateStatus = t("update_error_check_failed", {}, "Update check failed");
-      }
-      await this.render({ refreshModel: false });
-    });
     this.actionMap.set("about:debugConsole", () => Router.navigate("debugConsole"));
 
     return `
@@ -11460,17 +11443,6 @@ export const SettingsScreen = {
           ${this.renderActionRow({ focusKey: "about:issues", title: "Report an Issue", subtitle: "Open an issue for this community fork.", external: true })}
           ${this.renderActionRow({ focusKey: "about:upstream", title: "Upstream Project", subtitle: `Upstream base version ${APP_IDENTITY.upstreamVersion}`, external: true })}
           ${this.renderActionRow({ focusKey: "about:license", title: "View License", subtitle: "NuvioWeb is licensed under the GNU General Public License v3.0.", external: true })}
-          ${this.renderActionRow({
-            focusKey: "about:checkUpdates",
-            title: t("about_check_updates", {}, "Check for updates"),
-            subtitle:
-              this.aboutUpdateStatus ||
-              t(
-                "about_check_updates_subtitle",
-                {},
-                "Check the latest release for manual installation"
-              )
-          })}
           ${this.renderActionRow({
             focusKey: "about:privacy",
             title: t("settings.about.privacyPolicy.title"),
