@@ -2187,7 +2187,7 @@ export const StreamScreen = {
     rowOffset = 0
   ) {
     const card = (stream, index) =>
-      this.renderStreamCard(stream, index + rowOffset, streamBadgesEnabled, badgeSettings, false);
+      this.renderStreamCard(stream, index + rowOffset, streamBadgesEnabled, badgeSettings);
     if (this.addonFilter !== "all") {
       return streams.map((stream, index) => card(stream, index)).join("");
     }
@@ -2455,15 +2455,6 @@ export const StreamScreen = {
         percent: null
       };
     }
-    if (status === "completed") {
-      return {
-        status,
-        tone: "offline",
-        icon: "⬇",
-        text: "Downloaded · available offline",
-        percent: null
-      };
-    }
     if (["paused", "interrupted", "failed"].includes(status)) {
       return {
         status,
@@ -2572,6 +2563,7 @@ export const StreamScreen = {
     if (!downloadId) return "";
     const download = this.offlineDownloadMetadata?.get(downloadId) || null;
     const status = String(download?.status || "idle");
+    if (status === "completed") return "";
     const button = (action, icon, label, className = "") =>
       this.renderOfflineButton(action, icon, label, stream.id, className);
     const statusLine = (tone, icon, text) => this.renderOfflineDownloadStatus(tone, icon, text);
@@ -2588,9 +2580,6 @@ export const StreamScreen = {
     }
     if (status === "queued") {
       return `${line}<div class="stream-route-offline-actions">${button("cancel", "×", "Cancel", "secondary")}</div>`;
-    }
-    if (status === "completed") {
-      return `${line}<div class="stream-route-offline-actions">${button("playOffline", "▶", "Play Offline")}${this.renderOfflineSubtitleButton(downloadId, stream.id)}${button("deleteOffline", "⌫", "Delete Offline", "secondary")}</div>`;
     }
     if (["paused", "interrupted", "failed"].includes(status)) {
       return `${line}<div class="stream-route-offline-actions">${button("resume", "▶", status === "failed" ? "Retry" : "Resume", "download")}${button("cancel", "×", "Delete", "secondary")}</div>`;
@@ -2682,7 +2671,7 @@ export const StreamScreen = {
     if (!downloadId) {
       return "";
     }
-    return `<div class="stream-route-offline-actions">${this.renderOfflineSubtitleButton(downloadId, downloadId, { icon: true, className: "stream-route-downloaded-action" })}${this.renderOfflineIconButton("deleteOfflineCopy", "delete", "Delete Offline", downloadId, "stream-route-downloaded-action")}</div>`;
+    return `<div class="stream-route-offline-actions">${this.renderOfflineSubtitleButton(downloadId)}${this.renderOfflineIconButton("deleteOfflineCopy", "delete", "Delete Offline", downloadId, "stream-route-downloaded-action")}</div>`;
   },
 
   renderDownloadedStreamCard(
@@ -2727,42 +2716,23 @@ export const StreamScreen = {
     }
     if (lastUsedStream) {
       html += this.renderStreamSectionHeading(t("stream_section_last_used", {}, "Last Used"));
-      html += this.renderStreamCard(
-        lastUsedStream,
-        rowIndex,
-        streamBadgesEnabled,
-        badgeSettings,
-        true
-      );
+      html += this.renderStreamCard(lastUsedStream, rowIndex, streamBadgesEnabled, badgeSettings);
       rowIndex += 1;
     }
     return { html, rowCount: rowIndex, lastUsedStream };
   },
 
-  renderOfflineSubtitleButton(
-    downloadId,
-    streamId,
-    { icon = false, className = "secondary" } = {}
-  ) {
+  renderOfflineSubtitleButton(downloadId) {
     // The player fetches its own subtitles online, but a downloaded film is
     // watched offline -- where the only subtitle available is the one on disk.
     const subtitles = this.offlineSubtitleByDownload?.get(String(downloadId || "")) || [];
     if (!canOfferOfflineSubtitleHandoff(subtitles)) return "";
-    if (icon) {
-      return this.renderOfflineIconButton(
-        "sendOfflineSubtitle",
-        "subtitles",
-        "Send Subtitle To Another App",
-        streamId,
-        className
-      );
-    }
-    return this.renderOfflineButton(
+    return this.renderOfflineIconButton(
       "sendOfflineSubtitle",
-      "CC",
+      "subtitles",
       "Send Subtitle To Another App",
-      streamId,
-      className
+      downloadId,
+      "stream-route-downloaded-action"
     );
   },
 
@@ -2788,13 +2758,7 @@ export const StreamScreen = {
     return `<button type="button" class="stream-route-offline-action ${className}" data-offline-action="${action}" data-stream-id="${escapeHtml(streamId)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"><span class="material-icons" aria-hidden="true">${escapeHtml(icon)}</span></button>`;
   },
 
-  renderStreamCard(
-    stream,
-    index,
-    streamBadgesEnabled = true,
-    badgeSettings = null,
-    lastUsed = false
-  ) {
+  renderStreamCard(stream, index, streamBadgesEnabled = true, badgeSettings = null) {
     if (Platform.isBrowser()) {
       return renderBrowserStreamCard(stream, {
         badgeSettings,
@@ -2803,8 +2767,6 @@ export const StreamScreen = {
         classes: `focusable${this.isCardActionFocused(index, "play") ? " focused" : ""}`,
         attributes: `style="position: relative;" data-action="playStream" data-card-action="play" data-stream-id="${escapeHtml(stream.id)}" data-stream-row="${index}"`,
         rowAttributes: `data-stream-row="${index}" data-stream-list-key="stream:${escapeHtml(stream.id)}"`,
-        lastUsed,
-        lastUsedLabel: t("stream_last_used", {}, "Last used"),
         afterContent: this.renderOfflineDownloadActions(stream)
       });
     }
@@ -2856,7 +2818,6 @@ export const StreamScreen = {
             ${bottomBadges || ""}
           </div>
           ${addonIdentity}
-          ${lastUsed ? `<div class="stream-route-last-used" role="note">${escapeHtml(t("stream_last_used", {}, "Last used"))}</div>` : ""}
           ${this.renderOfflineDownloadActions(stream)}
         </article>
       </div>
@@ -3435,12 +3396,6 @@ export const StreamScreen = {
     this.openOfflineDownloadOptions(stream);
   },
 
-  async playOfflineDownload(streamId) {
-    const stream = this.streams.find((entry) => entry.id === streamId);
-    if (!stream) return;
-    return this.playOfflineDownloadById(this.getOfflineDownloadId(stream), stream);
-  },
-
   async playOfflineDownloadById(downloadId, stream = null) {
     return startOfflinePlayback({
       downloadId,
@@ -3473,10 +3428,7 @@ export const StreamScreen = {
 
   async handleOfflineDownloadAction(action, streamId) {
     if (action === "sendOfflineSubtitle") {
-      const stream = this.streams.find((entry) => entry.id === streamId);
-      return this.sendOfflineSubtitleForDownload(
-        stream ? this.getOfflineDownloadId(stream) : streamId
-      );
+      return this.sendOfflineSubtitleForDownload(streamId);
     }
     if (action === "playOfflineCopy") return this.playOfflineDownloadById(streamId);
     if (action === "deleteOfflineCopy") return deleteBrowserOfflineDownload(streamId);
@@ -3488,8 +3440,6 @@ export const StreamScreen = {
       return resumeQueuedBrowserOfflineDownload(downloadId, this.getOfflineDownloadContext(stream));
     if (action === "pause") return pauseQueuedBrowserOfflineDownload(downloadId);
     if (action === "cancel") return cancelQueuedBrowserOfflineDownload(downloadId);
-    if (action === "playOffline") return this.playOfflineDownload(streamId);
-    if (action === "deleteOffline") return deleteBrowserOfflineDownload(downloadId);
   },
 
   async routeSelectedStream(selected, context = {}) {

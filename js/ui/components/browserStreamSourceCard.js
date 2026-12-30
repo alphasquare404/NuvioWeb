@@ -253,8 +253,6 @@ export function renderBrowserStreamCard(
     classes = "",
     attributes = "",
     rowAttributes = "",
-    lastUsed = false,
-    lastUsedLabel = "",
     afterContent = ""
   } = {}
 ) {
@@ -274,9 +272,5 @@ export function renderBrowserStreamCard(
       display.bottomBadges = placement === "BOTTOM" ? display.badges : "";
     }
   }
-  const lastUsedBadge =
-    lastUsed && lastUsedLabel
-      ? `<div class="stream-route-last-used" role="note">${escapeHtml(lastUsedLabel)}</div>`
-      : "";
-  return `<div class="stream-route-card-row"${rowAttributes ? ` ${rowAttributes}` : ""}><article class="stream-route-card stream-route-card-action${classes ? ` ${classes}` : ""}"${attributes ? ` ${attributes}` : ""}>${renderBrowserSourceCardContent(display)}${afterContent}${lastUsedBadge}</article></div>`;
+  return `<div class="stream-route-card-row"${rowAttributes ? ` ${rowAttributes}` : ""}><article class="stream-route-card stream-route-card-action${classes ? ` ${classes}` : ""}"${attributes ? ` ${attributes}` : ""}>${renderBrowserSourceCardContent(display)}${afterContent}</article></div>`;
 }

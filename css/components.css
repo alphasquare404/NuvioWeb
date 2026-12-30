@@ -24454,25 +24454,6 @@ html[data-card-depth="true"][data-card-depth-trailers="true"] .detail-trailer-ca
   white-space: nowrap;
 }
 
-/* Marks the saved last-used source. */
-.stream-route-last-used {
-  position: absolute;
-  top: 14px;
-  right: 18px;
-  z-index: 2;
-  padding: 4px 10px;
-  border: 1px solid rgb(var(--focus-color-rgb) / 0.32);
-  border-radius: 999px;
-  background: rgb(var(--focus-color-rgb) / 0.16);
-  color: var(--text-color);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 16px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  pointer-events: none;
-}
-
 /* Personal ratings: hero chip, episode card button, rating panel and the touch
    context-menu stars. */
 .detail-rating-item.detail-rating-rate {

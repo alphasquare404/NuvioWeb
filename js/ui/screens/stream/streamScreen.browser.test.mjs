@@ -616,7 +616,7 @@ test("the stream page moves the saved last stream into a top Last Used section",
     assert.equal(top.rowCount, 1);
     assert.equal(top.lastUsedStream, streams[1]);
     assert.match(top.html, /Last Used/);
-    assert.equal((top.html.match(/stream-route-last-used/g) || []).length, 1);
+    assert.doesNotMatch(top.html, /stream-route-last-used|Last used/);
     assert.match(top.html, /data-stream-id="remembered"/);
     assert.match(top.html, /data-stream-row="0"/);
 
@@ -654,7 +654,7 @@ test("the stream page moves the saved last stream into a top Last Used section",
       streamBadgesEnabled: false,
       badgeSettings: { showAddonLogo: false }
     });
-    assert.match(serverTop.html, /stream-route-last-used/);
+    assert.doesNotMatch(serverTop.html, /stream-route-last-used|Last used/);
     assert.equal(serverTop.lastUsedStream, server);
 
     globalThis.__NUVIO_TEST_STREAM_ENTRY__ = { streamId: "old-url-id", bingeGroup: "plugin-group" };
@@ -756,7 +756,7 @@ test("downloaded copies get full top cards from their saved source snapshot", as
     );
     assert.match(top.html, /data-stream-id="remembered"/);
     assert.match(top.html, /data-stream-row="2"/);
-    assert.match(top.html, /stream-route-last-used/);
+    assert.doesNotMatch(top.html, /stream-route-last-used|Last used/);
 
     const normalHtml = StreamScreen.renderStreamListCards(
       [streams[0]],
@@ -772,7 +772,7 @@ test("downloaded copies get full top cards from their saved source snapshot", as
     );
     assert.doesNotMatch(source, /offlineLabel/);
     assert.doesNotMatch(css, /stream-route-offline-label/);
-    assert.match(css, /\.stream-route-last-used\s*\{/);
+    assert.doesNotMatch(css, /\.stream-route-last-used\s*\{/);
   } finally {
     delete globalThis.__NUVIO_TEST_STREAM_ENTRY__;
   }
@@ -840,6 +840,50 @@ test("a downloaded card keeps the online card's source content", async () => {
   assert.doesNotMatch(top.html, /stream-route-offline-label/);
   assert.equal(top.rowCount, 1);
   assert.equal(top.lastUsedStream, null);
+});
+
+test("completed copies expose offline actions only in Downloaded", async () => {
+  const { StreamScreen: screen } = await loadStreamScreen();
+  screen.params = { itemId: "tt-completed", itemType: "movie" };
+  screen.offlineDownloadsSupported = true;
+  screen.addonLogoLookup = {};
+  screen.focusState = { zone: "filter", index: 0 };
+  screen.offlineSubtitleByDownload = new Map();
+  const stream = {
+    id: "online",
+    title: "Online",
+    addonName: "Addon",
+    infoHash: "fixture-hash",
+    url: "https://example.test/movie.mp4"
+  };
+  screen.streams = [stream];
+  const downloadId = screen.getOfflineDownloadId(stream);
+  const download = {
+    downloadId,
+    status: "completed",
+    streamCard: createOfflineStreamCardSnapshot(stream)
+  };
+  screen.offlineDownloadMetadata = new Map([[downloadId, download]]);
+  screen.offlineLocalCopies = [download];
+  globalThis.__NUVIO_TEST_STREAM_ENTRY__ = { streamId: stream.id };
+  try {
+    const top = screen.renderStreamTopSections([stream], { streamBadgesEnabled: false });
+    const online = screen.renderStreamCard(stream, 0, false);
+    const lastUsed =
+      top.html.match(/<article[^>]*data-action="playStream"[\s\S]*?<\/article>/)?.[0] || "";
+    for (const html of [online, lastUsed]) {
+      assert.match(html, /data-action="playStream"/);
+      assert.doesNotMatch(html, /data-offline-action|available offline|stream-route-last-used/);
+    }
+    assert.match(top.html, /data-action="playOfflineCopy"/);
+    assert.match(top.html, /data-offline-action="deleteOfflineCopy"/);
+    for (const status of ["downloading", "queued", "paused", "interrupted", "failed"]) {
+      screen.offlineDownloadMetadata.set(downloadId, { ...download, status });
+      assert.match(screen.renderOfflineDownloadActions(stream), /data-offline-action=/, status);
+    }
+  } finally {
+    delete globalThis.__NUVIO_TEST_STREAM_ENTRY__;
+  }
 });
 
 test("legacy downloads without a saved card still render in the Downloaded section", async () => {
