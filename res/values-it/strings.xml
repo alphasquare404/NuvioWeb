@@ -2,6 +2,7 @@
     <string name="app_name">Nuvio</string>
     <string name="type_movie">Film</string>
     <string name="type_series">Serie TV</string>
+    <string name="type_channel">Canali</string>
     <string name="type_unknown">Sconosciuto</string>
     <string name="web_manage_addons_title">Gestisci Addon</string>
     <string name="web_manage_addons_subtitle">Gestisci addon, cataloghi e collezioni</string>

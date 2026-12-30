@@ -2,6 +2,7 @@
     <string name="app_name">Nuvio</string>
     <string name="type_movie">Filmas</string>
     <string name="type_series">Serialas</string>
+    <string name="type_channel">Kanalai</string>
     <string name="type_unknown">Nežinoma</string>
     <string name="home_no_addons">Nėra įdiegtų priedų. Pridėkite vieną, kad pradėtumėte.</string>
     <string name="home_no_catalog_addons">Nėra įdiegtų katalogo priedų. Įdiekite katalogo priedą, kad matytumėte turinį.</string>

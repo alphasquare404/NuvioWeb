@@ -1,6 +1,7 @@
 <resources>
     <string name="type_movie">Film</string>
     <string name="type_series">Serial</string>
+    <string name="type_channel">Kanały</string>
     <string name="home_no_addons">Brak zainstalowanych dodatków. Dodaj jeden, aby zacząć.</string>
     <string name="home_no_catalog_addons">Brak dodatków katalogowych. Zainstaluj dodatek katalogowy, aby zobaczyć treści.</string>
     <string name="error_generic">Wystąpił błąd</string>

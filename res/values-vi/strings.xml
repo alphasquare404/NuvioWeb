@@ -2,6 +2,7 @@
     <string name="app_name">Nuvio</string>
     <string name="type_movie">Phim</string>
     <string name="type_series">Chương trình TV</string>
+    <string name="type_channel">Kênh</string>
     <string name="type_unknown">Không xác định</string>
     <string name="home_no_addons">Chưa cài addon nào. Thêm một addon để bắt đầu.</string>
     <string name="home_no_catalog_addons">Chưa cài addon danh mục nào. Cài addon danh mục để xem nội dung.</string>

@@ -2,6 +2,7 @@
     <string name="app_name">Nuvio</string>
     <string name="type_movie">Film</string>
     <string name="type_series">Sorozat</string>
+    <string name="type_channel">Csatornák</string>
     <string name="type_unknown">Ismeretlen</string>
 	
     <!-- HomeScreen -->

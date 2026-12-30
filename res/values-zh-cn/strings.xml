@@ -4,6 +4,7 @@
     <string name="type_movie">电影</string>
     <string name="type_movies">电影</string>
     <string name="type_series">剧集</string>
+    <string name="type_channel">频道</string>
     <string name="type_series_plural">剧集</string>
     <string name="type_unknown">未知</string>
     <string name="web_manage_addons_title">管理插件</string>

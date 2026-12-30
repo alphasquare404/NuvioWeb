@@ -2,6 +2,7 @@
     <string name="app_name">Nuvio</string>
     <string name="type_movie">फ़िल्म</string>
     <string name="type_series">सीरीज़</string>
+    <string name="type_channel">चैनल</string>
     <string name="type_unknown">अज्ञात</string>
     <string name="home_no_addons">कोई ऐडऑन इंस्टॉल नहीं है। शुरू करने के लिए एक ऐडऑन जोड़ें।</string>
     <string name="home_no_catalog_addons">कोई कैटलॉग ऐडऑन इंस्टॉल नहीं है। कंटेंट देखने के लिए एक कैटलॉग ऐडऑन इंस्टॉल करें।</string>
