@@ -212,3 +212,21 @@ test("Home hero buttons expose tooltips and update them with state", () => {
   );
   assert.match(carouselSync, /aria-label="Show [^"]*" title="Show [^"]*"/);
 });
+
+test("Home hero View Details uses the Detail primary button treatment", () => {
+  const detailsBinding = sliceBetween(
+    homeSource,
+    "bindDesktopHeroDetailsButton() {",
+    "bindHeroOrientationWatch() {"
+  );
+  assert.ok(detailsBinding.includes('button.textContent = t("home_view_details"'));
+  assert.ok(!detailsBinding.includes("desktop-hero-details-icon"));
+
+  const rule = /\.desktop-browser \.desktop-hero-details-button \{([^}]*)\}/.exec(css);
+  assert.ok(rule, "Home hero View Details style should exist");
+  assert.match(rule[1], /height:\s*46px;/);
+  assert.match(rule[1], /padding:\s*0 20px;/);
+  assert.match(rule[1], /border-radius:\s*23px;/);
+  assert.match(rule[1], /font-size:\s*16px;/);
+  assert.match(rule[1], /font-weight:\s*600;/);
+});

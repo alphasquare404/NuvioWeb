@@ -12691,9 +12691,9 @@ export const HomeScreen = {
       button = document.createElement("button");
       button.className = "desktop-hero-details-button";
       button.type = "button";
-      button.textContent = t("home_view_details", {}, "View Details");
       heroCopy.append(button);
     }
+    button.textContent = t("home_view_details", {}, "View Details");
     button.setAttribute("title", t("home_view_details", {}, "View Details"));
 
     button.onclick = (event) => {

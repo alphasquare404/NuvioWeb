@@ -215,14 +215,25 @@
   outline-offset: 3px;
 }
 .desktop-browser .desktop-hero-details-button {
-  min-height: 44px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 12px;
-  background: #fafafa;
-  color: #151515;
-  font: 700 14px/1 sans-serif;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 46px;
+  min-height: 46px;
+  padding: 0 20px;
+  border: 1px solid transparent;
+  border-radius: 23px;
+  background: #fff;
+  color: #000;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
   cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .desktop-browser .desktop-hero-details-button:hover {
+    background: rgba(255, 255, 255, 0.9);
+  }
 }
 .desktop-browser .home-layout-modern .home-hero-indicators {
   display: none;

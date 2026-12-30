@@ -123,9 +123,10 @@ test("hover preview actions copy the Detail hero primary and circle buttons", as
   assert.ok(actionsLine, "could not find the hover preview actions markup");
   assert.ok(
     actionsLine.includes(
-      'data-hover-preview-details><span class="material-icons" aria-hidden="true">info</span>${escapeHtml(t("common.viewDetails", {}, "View Details"))}</button>'
+      'data-hover-preview-details>${escapeHtml(t("common.viewDetails", {}, "View Details"))}</button>'
     )
   );
+  assert.ok(!actionsLine.includes(">info<"));
   assert.ok(
     actionsLine.includes(
       'data-hover-preview-trailer aria-label="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}" title="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}"><img class="desktop-media-hover-preview-action-icon" src="assets/icons/trailer_play_button.svg" alt="" aria-hidden="true" /></button>'
