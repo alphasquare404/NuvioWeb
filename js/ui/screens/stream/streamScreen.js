@@ -710,6 +710,7 @@ export const StreamScreen = {
       params: this.params ? { ...this.params } : {},
       loading: Boolean(this.loading),
       error: String(this.error || ""),
+      sourceError: Boolean(this.sourceError),
       streams: Array.isArray(this.streams) ? this.streams.map((stream) => ({ ...stream })) : [],
       addonFilter: String(this.addonFilter || "all"),
       focusState: this.focusState ? { ...this.focusState } : { zone: "filter", index: 0 },
@@ -866,6 +867,7 @@ export const StreamScreen = {
     if (restored) {
       this.loading = Boolean(restored.loading);
       this.error = String(restored.error || "");
+      this.sourceError = Boolean(restored.sourceError);
       this.streams = Array.isArray(restored.streams)
         ? restored.streams.map((stream) => ({ ...stream }))
         : [];
@@ -1146,6 +1148,7 @@ export const StreamScreen = {
 
     this.loading = true;
     this.error = "";
+    this.sourceError = false;
     this.streams = [];
     this.offlineDownloadMetadata = new Map();
     this.offlineLocalCopies = [];
@@ -1377,6 +1380,7 @@ export const StreamScreen = {
         chip.status === "loading" ? { ...chip, status: chip.plugin ? "empty" : "error" } : chip
       );
       this.loading = false;
+      this.sourceError = !this.streams.length && Boolean(streamResult?.failedAddons);
       if (this.streams.length) {
         const visibleStreams = this.getFilteredStreams();
         const maxCardIndex = Math.max(0, visibleStreams.length - 1);
@@ -1397,7 +1401,7 @@ export const StreamScreen = {
           action: String(this.focusState?.action || "play")
         };
       } else {
-        this.focusState = { zone: "filter", index: 0 };
+        this.focusState = { zone: this.sourceError ? "retry" : "filter", index: 0 };
       }
       this.requestRender();
       this.scheduleErrorChipCleanup();
@@ -1411,6 +1415,7 @@ export const StreamScreen = {
       this.loading = false;
       this.autoResumeUiActive = false;
       this.error = error?.message || "Failed to load streams.";
+      this.focusState = { zone: "retry", index: 0 };
       this.sourceChips = this.sourceChips.map((chip) =>
         chip.status === "loading" ? { ...chip, status: chip.plugin ? "empty" : "error" } : chip
       );
@@ -2062,6 +2067,11 @@ export const StreamScreen = {
 
   applyFocus() {
     const { chips, rows } = this.getFocusLists();
+    const retry = this.container?.querySelector?.(".stream-route-retry");
+    if (this.focusState?.zone === "retry" && retry) {
+      this.focusElement(retry);
+      return;
+    }
     if (!chips.length && !rows.length) {
       return;
     }
@@ -2961,11 +2971,15 @@ export const StreamScreen = {
       body = this.renderLoadingCards(Math.min(3, filtered.length));
     } else if ((this.loading && !hasAnyStreams) || hasPendingForFilter) {
       body = this.renderLoadingCards();
-    } else if (this.error) {
-      body = `<div class="stream-route-empty">${escapeHtml(this.error)}</div>`;
+    } else if (this.error || this.sourceError) {
+      body = `<div class="stream-route-empty">${escapeHtml(
+        this.error || t("stream_source_unavailable", {}, "The source isn’t responding.")
+      )}<button type="button" class="stream-route-retry focusable" data-action="retrySources">${escapeHtml(t("action_retry", {}, "Retry"))}</button></div>`;
     } else if (!filtered.length) {
       body = `<div class="stream-route-empty">${escapeHtml(
-        t("stream_empty_filter", {}, "No sources found for this filter.")
+        this.addonFilter === "all"
+          ? t("stream_empty_title", {}, "No sources found for this title.")
+          : t("stream_empty_filter", {}, "No sources found for this filter.")
       )}</div>`;
     }
     body = `${topSections.html}${body}`;
@@ -4051,6 +4065,10 @@ export const StreamScreen = {
       );
       return true;
     }
+    if (action === "retrySources") {
+      void this.loadStreams();
+      return true;
+    }
     return false;
   },
 
@@ -4095,7 +4113,20 @@ export const StreamScreen = {
       let index = Number(this.focusState?.index || 0);
       event?.preventDefault?.();
 
+      if (zone === "retry") {
+        if (direction === "up") {
+          this.focusState = { zone: "filter", index: 0 };
+          this.applyFocus();
+        }
+        return;
+      }
+
       if (zone === "filter") {
+        if (direction === "down" && !rows.length && this.container.querySelector(".stream-route-retry")) {
+          this.focusState = { zone: "retry", index: 0 };
+          this.applyFocus();
+          return;
+        }
         if (direction === "left") {
           if (chips.length) {
             const ordered = ["all", ...this.getOrderedFilterNames()];
@@ -4225,6 +4256,10 @@ export const StreamScreen = {
         String(current.dataset.downloadId || current.dataset.streamId || "")
       );
       return;
+    }
+    if (action === "retrySources") {
+      event.preventDefault?.();
+      void this.loadStreams();
     }
   },
 

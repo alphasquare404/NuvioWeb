@@ -2695,4 +2695,7 @@
     <string name="library_empty_simkl_subtitle">Utilise + sur une fiche pour déplacer des titres entre les statuts Simkl</string>
     <string name="collections_editor_no_catalogs">Aucun catalogue d’addon activé</string>
     <string name="collections_editor_remove_source_confirm">Retirer %1$s ?</string>
+    <string name="stream_empty_title">Aucune version disponible pour ce titre.</string>
+    <string name="stream_source_unavailable">La source ne répond pas.</string>
+    <string name="stream_empty_filter">Aucune version pour ce filtre.</string>
 </resources>
