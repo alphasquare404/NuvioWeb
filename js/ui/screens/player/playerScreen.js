@@ -271,6 +271,9 @@ import {
 } from "./playerNextEpisodeRules.js";
 import { normalizePlaybackDisplayLineBreaks } from "./playbackDisplayText.js";
 import {
+  findSameToolbarButton,
+  handleTvPanelKey,
+  isTvBrowser,
   resolveBrowserPlayerShortcutRoute,
   shouldBlurBrowserPlayerToolbarAfterPointer
 } from "./playerBrowserShortcutRouting.js";
@@ -287,6 +290,7 @@ import {
   splitSubtitleVerticalOffset
 } from "../../../core/player/subtitleVerticalOffset.js";
 
+const TV_TOOLBAR_BUTTONS = ".player-control-btn[data-action], button[data-player-desktop-action]";
 const CLOCK_FORMATTER_CACHE = new Map();
 const LANGUAGE_DISPLAY_NAME_CACHE = new Map();
 const STARTUP_PLAYBACK_ADVANCE_EPSILON_SECONDS = 0.001;
@@ -11775,7 +11779,14 @@ export const PlayerScreen = {
     const controls = this.getControlDefinitions();
     const controlRenderSignature = this.getControlRenderSignature(controls);
     if (Environment.isBrowser() && this.renderProposalControls) {
+      const focused = isTvBrowser() ? this.getTvToolbarFocus() : null;
       this.renderProposalControls(controls);
+      if (focused && !focused.isConnected) {
+        findSameToolbarButton(
+          focused,
+          this.container?.querySelectorAll(TV_TOOLBAR_BUTTONS)
+        )?.focus();
+      }
       return;
     }
     if (
@@ -23309,7 +23320,42 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     return this.navigateBackToStreamScreen();
   },
 
+  getTvPanel() {
+    if (this.subtitleDialogVisible) return this.uiRefs?.subtitleDialog;
+    if (this.audioDialogVisible) return this.uiRefs?.audioDialog;
+    if (this.sourcesPanelVisible || this.episodePanelVisible || this.speedDialogVisible) {
+      return null;
+    }
+    return this.moreActionsVisible ? this.uiRefs?.mobileMorePanel : null;
+  },
+
+  handleTvPanel(event) {
+    const panel = this.getTvPanel();
+    const result = handleTvPanelKey(panel, Number(event?.keyCode || 0), this.tvPanelIndex);
+    if (!result) return false;
+    this.tvPanelIndex = result.index;
+    this.container.dataset.tvRemote = "true";
+    if (result.pressed) {
+      result.pressed.click();
+      this.restoreTvPanelFocus(panel);
+    }
+    return true;
+  },
+
+  // Choosing an entry redraws the panel, sometimes after the player has
+  // switched tracks, and that drops the focus.
+  restoreTvPanelFocus(panel) {
+    setTimeout(() => {
+      if (this.getTvPanel() === panel && !panel.contains(globalThis.document?.activeElement)) {
+        handleTvPanelKey(panel, 40, this.tvPanelIndex);
+      }
+    }, 300);
+  },
+
   async handleBrowserDialogKey(event) {
+    if (isTvBrowser() && this.handleTvPanel(event)) {
+      return true;
+    }
     if (this.episodePanelVisible && this.handleEpisodePanelKey(event)) {
       return true;
     }
@@ -23328,8 +23374,41 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     return false;
   },
 
+  getTvToolbarFocus() {
+    const focused = globalThis.document?.activeElement;
+    return focused?.matches?.(TV_TOOLBAR_BUTTONS) && this.container?.contains(focused)
+      ? focused
+      : null;
+  },
+
+  // Down or up enters the buttons, left and right move along them, up leaves.
+  moveTvToolbarFocus(keyCode) {
+    const focused = this.getTvToolbarFocus();
+    this.revealDesktopPlayerControls();
+    if (focused && keyCode === 38) {
+      focused.blur();
+      return;
+    }
+    const buttons = Array.from(this.container?.querySelectorAll(TV_TOOLBAR_BUTTONS) || [])
+      .filter((button) => !button.disabled && button.getClientRects().length)
+      .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+    const index = buttons.indexOf(focused);
+    const next =
+      index < 0
+        ? buttons.find((button) => button.dataset.action === "playPause") || buttons[0]
+        : buttons[index + (keyCode === 39 ? 1 : keyCode === 37 ? -1 : 0)];
+    if (!next) return;
+    this.container.dataset.tvRemote = "true";
+    next.focus();
+  },
+
   async handleBrowserKeyDown(event) {
     if (this.handleSubtitleDialogueKey?.(event)) return true;
+    const tv = isTvBrowser();
+    // OK must not press a button that was hidden along with the controls.
+    if (tv && !this.controlsVisible) this.getTvToolbarFocus()?.blur();
+    // Each panel starts from its first entry.
+    if (tv && !this.isDialogOpen()) this.tvPanelIndex = 0;
     const keyCode = Number(event?.keyCode || 0);
     const isBackKey = isBackEvent(event);
     const eventTarget = event?.target instanceof Element ? event.target : document.activeElement;
@@ -23343,7 +23422,9 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       editable:
         this.isDesktopEditableTarget(eventTarget) || this.isDesktopEditableTarget(activeTarget),
       pauseOverlayVisible: this.pauseOverlayVisible,
-      dialogOpen: this.isDialogOpen()
+      dialogOpen: this.isDialogOpen(),
+      tv,
+      toolbarFocused: tv && Boolean(this.getTvToolbarFocus())
     });
 
     // Escape belongs to the browser while fullscreen is active. The native
@@ -23370,7 +23451,9 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     ) {
       event?.preventDefault?.();
       event?.stopPropagation?.();
+      const tvPanel = tv ? this.getTvPanel() : null;
       if (!event?.repeat) await this.onPointerActivate(focusedAction, event);
+      if (tvPanel) this.restoreTvPanelFocus(tvPanel);
       return true;
     }
     if (this.isStartupErrorVisible()) {
@@ -23459,6 +23542,12 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       await this.handleBrowserDialogKey(event);
       event?.preventDefault?.();
       event?.stopPropagation?.();
+      return true;
+    }
+
+    if (shortcutRoute === "toolbar") {
+      event?.preventDefault?.();
+      this.moveTvToolbarFocus(keyCode);
       return true;
     }
 

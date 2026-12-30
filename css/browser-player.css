@@ -2697,3 +2697,20 @@
     background: var(--player-secondary, var(--secondary-color));
   }
 }
+
+/* Remote control focus, also in the phone layout that some TV browsers get. */
+#player[data-tv-remote] :is(button, summary, select, input):focus {
+  outline: 3px solid #fff !important;
+  outline-offset: 2px;
+}
+
+/* Panel lists clip their rows, so the ring is drawn inside them. */
+#player[data-tv-remote] .nv-panel :is(button, summary, select, input):focus {
+  outline-offset: -3px;
+}
+
+/* The source list moves its own highlight, which has no rule on TV browsers. */
+#player[data-tv-remote] .player-source-card.focused {
+  outline: 3px solid #fff !important;
+  outline-offset: -3px;
+}
