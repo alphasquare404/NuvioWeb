@@ -4,6 +4,7 @@
     <string name="type_movie">திரைப்படம்</string>
     <string name="type_movies">திரைப்படங்கள்</string>
     <string name="type_series">தொடர்</string>
+    <string name="type_channel">சேனல்கள்</string>
     <string name="type_series_plural">தொடர்கள்</string>
     <string name="type_unknown">தெரியாதது</string>
     <string name="web_manage_addons_title">ஆடான்களை நிர்வகிக்கவும்</string>

@@ -865,6 +865,49 @@ function bindNavigationRailDismiss() {
   // Pressing elsewhere closes it, and so does going anywhere.
 }
 
+// While the search field is open, screens hold back their own redraws. A click
+// elsewhere in the page is the end of searching: it does what it was meant to
+// do first, then the field closes and the held redraw goes through.
+let searchDismissBound = false;
+
+function isNavigationSearchArea(target) {
+  return Boolean(
+    target?.closest?.(".desktop-navigation") ||
+    target?.closest?.("[data-desktop-navigation-reveal]") ||
+    target?.closest?.("[data-desktop-navigation-suggestions]")
+  );
+}
+
+function bindNavigationSearchDismiss() {
+  if (searchDismissBound || typeof document === "undefined") return;
+  searchDismissBound = true;
+  // Selecting the typed text and releasing outside still ends in a click there.
+  let pressedInSearch = false;
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      pressedInSearch = isNavigationSearchArea(event.target);
+    },
+    true
+  );
+  document.addEventListener(
+    "click",
+    (event) => {
+      const startedInSearch = pressedInSearch;
+      pressedInSearch = false;
+      const search = activeSearch;
+      if (!search?.form.isConnected || Router.getCurrent() === "search") return;
+      const target = event.target;
+      if (typeof target?.closest !== "function") return;
+      if (startedInSearch || isNavigationSearchArea(target)) return;
+      setTimeout(() => {
+        if (activeSearch === search && Router.getCurrent() !== "search") closeNavigationSearch();
+      }, 0);
+    },
+    true
+  );
+}
+
 // The persistent Sidebar expands while the pointer is over its icon rail and
 // folds back to that rail as soon as the pointer leaves it. There is no toggle
 // button; those are the only two transitions.
@@ -943,6 +986,7 @@ function navigateTo(route) {
 
 export function bindDesktopNavigationEvents(container) {
   bindNavigationRailDismiss();
+  bindNavigationSearchDismiss();
   bindBottomNavigationScroll();
   // Every screen opens with the bar at its full size, whatever the last one
   // was left at.

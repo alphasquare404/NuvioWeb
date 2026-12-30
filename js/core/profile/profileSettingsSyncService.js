@@ -1616,12 +1616,14 @@ const FEATURE_ADAPTERS = {
   },
   tmdb_settings: {
     export(profileId) {
-      const settings = TmdbSettingsStore.getForProfile(profileId);
+      const settings = TmdbSettingsStore.getStoredForProfile(profileId);
       return {
         tmdb_enabled: Boolean(settings.enabled),
         tmdb_modern_home_enabled: Boolean(settings.modernHomeEnabled),
         tmdb_enrich_continue_watching: settings.enrichContinueWatching !== false,
-        tmdb_language: normalizeTmdbLanguageForAndroid(settings.language),
+        ...(settings.language
+          ? { tmdb_language: normalizeTmdbLanguageForAndroid(settings.language) }
+          : {}),
         tmdb_use_artwork: settings.useArtwork !== false,
         tmdb_use_basic_info: settings.useBasicInfo !== false,
         tmdb_use_details: settings.useDetails !== false,

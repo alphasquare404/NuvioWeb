@@ -4,6 +4,7 @@
     <string name="type_movie">Film</string>
     <string name="type_movies">Film</string>
     <string name="type_series">Serial</string>
+    <string name="type_channel">Saluran</string>
     <string name="type_series_plural">Serial</string>
     <string name="type_unknown">Tidak Diketahui</string>
     <string name="web_manage_addons_title">Kelola Addon</string>

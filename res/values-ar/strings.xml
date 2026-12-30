@@ -2,6 +2,7 @@
     <string name="app_name">Nuvio</string>
     <string name="type_movie">فيلم</string>
     <string name="type_series">مسلسل</string>
+    <string name="type_channel">القنوات</string>
     <string name="type_unknown">غير معروف</string>
     <string name="web_manage_addons_title">إدارة الإضافات</string>
     <string name="web_manage_addons_subtitle">إدارة الإضافات، والقوائم، والمجموعات</string>

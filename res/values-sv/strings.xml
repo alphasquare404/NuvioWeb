@@ -1,6 +1,7 @@
 <resources>
     <string name="type_movie">Film</string>
     <string name="type_series">Serier</string>
+    <string name="type_channel">Kanaler</string>
     <string name="type_unknown">Okänd</string>
     <string name="home_no_addons">Inga tillägg installerade. Lägg till ett tillägg för att komma igång.</string>
     <string name="home_no_catalog_addons">Inga tillägg med kataloger installerade. Installera ett katalogtillägg för att se innehåll.</string>

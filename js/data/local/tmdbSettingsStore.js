@@ -1,5 +1,6 @@
 import { createProfileScopedStore } from "./profileScopedStore.js";
 import { TMDB_API_KEY } from "../../config.js";
+import { I18n } from "../../i18n/index.js";
 
 const KEY = "tmdbSettings";
 
@@ -50,7 +51,8 @@ export function normalizeTmdbSettings(value = {}, { hasDeploymentKey = HAS_DEPLO
     modernHomeEnabled: Boolean(source.modernHomeEnabled),
     enrichContinueWatching: source.enrichContinueWatching !== false,
     searchSuggestions: source.searchSuggestions !== false,
-    language: normalizeTmdbLanguageCode(source.language),
+    // Empty means nobody chose one: it follows the interface language when read.
+    language: source.language ? normalizeTmdbLanguageCode(source.language) : "",
     useArtwork: source.useArtwork !== false,
     useBasicInfo: source.useBasicInfo !== false,
     useDetails: source.useDetails !== false,
@@ -70,6 +72,12 @@ const store = createProfileScopedStore({
   normalize: normalizeTmdbSettings
 });
 
+function withInterfaceLanguage(settings) {
+  return settings.language
+    ? settings
+    : { ...settings, language: normalizeTmdbLanguageCode(I18n.getLocale()) };
+}
+
 function queueProviderCredentialPush(profileId) {
   void import("../../core/profile/providerCredentialSyncService.js")
     .then(({ ProviderCredentialSyncService }) => ProviderCredentialSyncService.queuePush(profileId))
@@ -87,11 +95,16 @@ function queueIfCredentialChanged(profileId, previous, next, options = {}) {
 
 export const TmdbSettingsStore = {
   getForProfile(profileId) {
+    return withInterfaceLanguage(store.getForProfile(profileId));
+  },
+
+  // For sync: an unset language must not reach the account as a choice.
+  getStoredForProfile(profileId) {
     return store.getForProfile(profileId);
   },
 
   get() {
-    return store.get();
+    return withInterfaceLanguage(store.get());
   },
 
   replaceForProfile(profileId, nextValue, options = {}) {
