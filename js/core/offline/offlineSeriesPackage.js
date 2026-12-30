@@ -18,6 +18,8 @@ const SERIES_SNAPSHOT_KEYS = [
   "country",
   "language",
   "poster",
+  "textlessPoster",
+  "textlessPosterChecked",
   "backdrop",
   "logo"
 ];
@@ -30,11 +32,17 @@ const SERIES_DOWNLOAD_FIELDS = [
   "year",
   "backdrop",
   "localSeriesPosterFile",
+  "localTextlessPosterFile",
   "localBackdropFile",
   "localLogoFile"
 ];
 
-const SERIES_PACKAGE_FILE_FIELDS = ["localSeriesPosterFile", "localBackdropFile", "localLogoFile"];
+const SERIES_PACKAGE_FILE_FIELDS = [
+  "localSeriesPosterFile",
+  "localTextlessPosterFile",
+  "localBackdropFile",
+  "localLogoFile"
+];
 
 const SERIES_METADATA_FIELDS = SERIES_SNAPSHOT_KEYS.filter(
   (key) => !SERIES_PACKAGE_FILE_FIELDS.includes(key)
@@ -116,6 +124,8 @@ function seriesSnapshotFromPackage(series = {}) {
     country: text(series.country),
     language: text(series.language),
     poster: text(series.poster),
+    textlessPoster: text(series.textlessPoster),
+    ...(series.textlessPosterChecked === true ? { textlessPosterChecked: true } : {}),
     backdrop: text(series.backdrop),
     logo: text(series.logo)
   };
@@ -145,9 +155,12 @@ export function seriesPackageFromDownload(download = {}) {
     country: text(snapshot.country),
     language: text(snapshot.language),
     poster: text(snapshot.poster),
+    textlessPoster: text(snapshot.textlessPoster),
+    ...(snapshot.textlessPosterChecked === true ? { textlessPosterChecked: true } : {}),
     backdrop: first(snapshot.backdrop, download.backdrop),
     logo: text(snapshot.logo),
     localSeriesPosterFile: text(download.localSeriesPosterFile),
+    localTextlessPosterFile: text(download.localTextlessPosterFile),
     localBackdropFile: text(download.localBackdropFile),
     localLogoFile: text(download.localLogoFile)
   };
@@ -227,6 +240,7 @@ export function hydrateEpisodeDownload(raw = {}, series = null) {
     backdrop: first(series.backdrop, raw.backdrop),
     poster: first(raw.poster, series.poster),
     localSeriesPosterFile: first(series.localSeriesPosterFile, raw.localSeriesPosterFile),
+    localTextlessPosterFile: first(series.localTextlessPosterFile, raw.localTextlessPosterFile),
     localBackdropFile: first(series.localBackdropFile, raw.localBackdropFile),
     localLogoFile: first(series.localLogoFile, raw.localLogoFile),
     displaySnapshot: {

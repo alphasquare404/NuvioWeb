@@ -4018,17 +4018,19 @@ export const MetaDetailsScreen = {
 
   async getOfflineDetailArtwork(download) {
     const resolver = this.offlineArtworkResolver;
-    const [poster, backdrop, logo] = await Promise.all([
+    const [poster, textlessPoster, backdrop, logo] = await Promise.all([
       resolver?.resolve(
         download?.downloadId,
         download?.contentType === "episode" ? "seriesPoster" : "poster"
       ),
+      resolver?.resolve(download?.downloadId, "textlessPoster"),
       resolver?.resolve(download?.downloadId, "backdrop"),
       resolver?.resolve(download?.downloadId, "logo")
     ]);
     const heroPoster = poster || (await resolver?.resolve(download?.downloadId, "poster"));
     return {
       poster: heroPoster || "",
+      textlessPoster: textlessPoster || "",
       backdrop: backdrop || "",
       logo: logo || ""
     };

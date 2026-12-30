@@ -64,6 +64,7 @@ test("episode downloads enrich only their own season and select the correct epis
       metadata: {
         fetchEnrichment: async () => ({
           poster: "series-poster",
+          textlessPoster: "series-plate",
           backdrop: "series-backdrop",
           logo: "logo",
           runtime: "43 min"
@@ -88,10 +89,63 @@ test("episode downloads enrich only their own season and select the correct epis
   );
   assert.deepEqual(seasons, [2]);
   assert.equal(snapshot.poster, "series-poster");
+  assert.equal(snapshot.textlessPoster, "series-plate");
   assert.equal(snapshot.runtimeMinutes, 43);
   assert.equal(snapshot.episode.title, "Localized episode");
   assert.equal(snapshot.episode.still, "still");
   assert.equal(snapshot.episode.released, "2026-01-01");
+});
+
+test("an older enriched series without a plate can discover it when artwork is enabled", async () => {
+  const snapshot = await fetchOfflineDisplaySnapshot(
+    {
+      contentType: "episode",
+      seriesId: "tt2",
+      seriesPackageId: "series-1",
+      seasonNumber: 1,
+      episodeNumber: 2,
+      displaySnapshot: { episode: { title: "Episode Two" } }
+    },
+    {
+      settings: { enabled: true, useArtwork: true },
+      readSeries: async () => ({ metadataEnriched: true, title: "Series" }),
+      repository: {
+        getMetaFromAllAddons: async () => ({ status: "success", data: { name: "Series" } })
+      },
+      tmdb: { ensureTmdbId: async () => "123" },
+      metadata: { fetchEnrichment: async () => ({ poster: "poster", textlessPoster: "plate" }) }
+    }
+  );
+  assert.equal(snapshot.poster, "poster");
+  assert.equal(snapshot.textlessPoster, "plate");
+});
+
+test("a series already checked for textless artwork reuses its no-plate result", async () => {
+  let fetches = 0;
+  const snapshot = await fetchOfflineDisplaySnapshot(
+    {
+      contentType: "episode",
+      seriesId: "tt2",
+      seriesPackageId: "series-1",
+      displaySnapshot: { episode: { title: "Episode Two" } }
+    },
+    {
+      settings: { enabled: true, useArtwork: true },
+      readSeries: async () => ({
+        metadataEnriched: true,
+        textlessPosterChecked: true,
+        title: "Series"
+      }),
+      repository: {
+        getMetaFromAllAddons: async () => {
+          fetches++;
+          return null;
+        }
+      }
+    }
+  );
+  assert.equal(fetches, 0);
+  assert.equal(snapshot.textlessPosterChecked, true);
 });
 
 test("a later episode reuses enriched series metadata instead of fetching it again", async () => {

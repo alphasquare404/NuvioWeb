@@ -2337,6 +2337,7 @@ export const StreamScreen = {
         : this.params?.itemTitle || this.params?.playerTitle || "",
       year: this.params?.year || this.params?.releaseYear || this.params?.releaseInfo || "",
       poster: this.params?.poster || this.params?.posterUrl || "",
+      textlessPoster: this.params?.textlessPoster || "",
       backdrop: this.getBackdropUrl() || "",
       description: this.params?.description || this.params?.overview || "",
       genres: this.params?.genres || [],

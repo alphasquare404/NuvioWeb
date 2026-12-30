@@ -29,7 +29,16 @@ export async function fetchOfflineDisplaySnapshot(
   if (series && download.seriesPackageId) {
     const seriesPackage = await readSeries(download.seriesPackageId).catch(() => null);
     const episode = download.displaySnapshot?.episode;
-    if (seriesPackage?.metadataEnriched === true && episode && (episode.title || episode.still)) {
+    if (
+      seriesPackage?.metadataEnriched === true &&
+      episode &&
+      (episode.title || episode.still) &&
+      (!settings.enabled ||
+        !settings.useArtwork ||
+        seriesPackage.textlessPosterChecked === true ||
+        seriesPackage.textlessPoster ||
+        download.displaySnapshot?.textlessPoster)
+    ) {
       return createOfflineDisplaySnapshot({
         ...offlineSeriesDisplaySnapshot(seriesPackage),
         episode
@@ -67,6 +76,8 @@ export async function fetchOfflineDisplaySnapshot(
             ...(settings.useArtwork
               ? {
                   poster: enriched.poster || meta?.poster,
+                  textlessPoster: enriched.textlessPoster || meta?.textlessPoster,
+                  textlessPosterChecked: true,
                   background: enriched.backdrop || meta?.background,
                   logo: enriched.logo || meta?.logo
                 }

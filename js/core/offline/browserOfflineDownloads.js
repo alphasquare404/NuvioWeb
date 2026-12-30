@@ -418,6 +418,10 @@ function offlineArtworkTargets(download = {}) {
       : snapshot.poster || download.poster,
     backdrop: snapshot.backdrop || download.backdrop,
     seriesPoster: episode ? snapshot.poster : "",
+    textlessPoster:
+      snapshot.textlessPoster !== (episode ? snapshot.poster : snapshot.poster || download.poster)
+        ? snapshot.textlessPoster
+        : "",
     logo: snapshot.logo
   };
 }
@@ -434,6 +438,7 @@ export function offlineArtworkNeedsCapture(download = {}) {
     (!download.localPosterFile && artworkUrl(targets.poster)) ||
     (!download.localBackdropFile && artworkUrl(targets.backdrop)) ||
     (!download.localSeriesPosterFile && artworkUrl(targets.seriesPoster)) ||
+    (!download.localTextlessPosterFile && artworkUrl(targets.textlessPoster)) ||
     (!download.localLogoFile && artworkUrl(targets.logo))
   );
 }
@@ -514,9 +519,16 @@ async function captureOfflineArtworkFiles(download) {
       cacheArtwork(download, "poster", targets.poster),
       cacheArtwork(download, "backdrop", targets.backdrop),
       cacheArtwork(download, "series-poster", targets.seriesPoster),
-      cacheArtwork(download, "logo", targets.logo)
+      cacheArtwork(download, "logo", targets.logo),
+      cacheArtwork(download, "textless-poster", targets.textlessPoster)
     ]);
-    const keys = ["localPosterFile", "localBackdropFile", "localSeriesPosterFile", "localLogoFile"];
+    const keys = [
+      "localPosterFile",
+      "localBackdropFile",
+      "localSeriesPosterFile",
+      "localLogoFile",
+      "localTextlessPosterFile"
+    ];
     const patch = Object.fromEntries(
       results.flatMap((result, index) =>
         result.status === "fulfilled" && result.value ? [[keys[index], result.value]] : []
@@ -535,9 +547,11 @@ export async function getBrowserOfflineArtwork(downloadId, kind = "poster") {
       ? download?.localBackdropFile
       : kind === "seriesPoster"
         ? download?.localSeriesPosterFile
-        : kind === "logo"
-          ? download?.localLogoFile
-          : download?.localPosterFile;
+        : kind === "textlessPoster"
+          ? download?.localTextlessPosterFile
+          : kind === "logo"
+            ? download?.localLogoFile
+            : download?.localPosterFile;
   if (download?.status !== "completed" || !fileName) return null;
   try {
     const file = await (
@@ -836,6 +850,7 @@ function queuedRequestForInput(input = {}) {
     title: text(input.title),
     year: episode ? "" : text(input.year),
     poster: text(input.poster),
+    textlessPoster: text(input.textlessPoster),
     backdrop: episode ? "" : text(input.backdrop),
     sourceName: text(input.sourceName),
     filename: text(input.filename),
@@ -1688,6 +1703,7 @@ async function cleanupUnusedSeriesPackage(seriesId) {
   if (series) {
     await Promise.all([
       removeArtworkFile(series.localSeriesPosterFile),
+      removeArtworkFile(series.localTextlessPosterFile),
       removeArtworkFile(series.localBackdropFile),
       removeArtworkFile(series.localLogoFile)
     ]);
@@ -1712,6 +1728,7 @@ export async function deleteBrowserOfflineDownload(downloadId) {
     removeArtworkFile(download?.localPosterFile),
     removeArtworkFile(download?.localBackdropFile),
     removeArtworkFile(download?.localSeriesPosterFile),
+    removeArtworkFile(download?.localTextlessPosterFile),
     removeArtworkFile(download?.localLogoFile)
   ]);
   await removeMetadata(downloadId);

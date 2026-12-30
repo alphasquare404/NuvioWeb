@@ -56,6 +56,34 @@ test("an episode needs its still, series poster, backdrop and logo", () => {
   );
 });
 
+test("a distinct textless plate is captured independently of ordinary artwork", () => {
+  const download = {
+    status: "completed",
+    contentType: "episode",
+    localPosterFile: "still.image",
+    localSeriesPosterFile: "poster.image",
+    localBackdropFile: "backdrop.image",
+    localLogoFile: "logo.image",
+    displaySnapshot: {
+      poster: image("poster"),
+      textlessPoster: image("plate"),
+      episode: { still: image("still") }
+    }
+  };
+  assert.equal(offlineArtworkNeedsCapture(download), true);
+  assert.equal(
+    offlineArtworkNeedsCapture({ ...download, localTextlessPosterFile: "plate.image" }),
+    false
+  );
+  assert.equal(
+    offlineArtworkNeedsCapture({
+      ...download,
+      displaySnapshot: { ...download.displaySnapshot, textlessPoster: image("poster") }
+    }),
+    false
+  );
+});
+
 test("artwork fetch bypasses an image already cached without CORS approval", async () => {
   const source = await readFile(new URL("./browserOfflineDownloads.js", import.meta.url), "utf8");
   assert.match(source, /fetch\(url,\s*\{[^}]*cache:\s*"reload"[^}]*\}\)/s);

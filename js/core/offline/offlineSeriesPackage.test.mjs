@@ -48,6 +48,21 @@ function episodeRecord(overrides = {}) {
   };
 }
 
+test("textless series art round-trips once while the episode retains its still", () => {
+  const original = episodeRecord();
+  original.displaySnapshot.textlessPoster = "https://images.example/plate.jpg";
+  original.localTextlessPosterFile = "series-plate.image";
+  const series = seriesPackageFromDownload(original);
+  const stored = stripSeriesFromEpisode(original);
+  assert.equal(stored.displaySnapshot.textlessPoster, undefined);
+  assert.equal(stored.localTextlessPosterFile, undefined);
+  assert.equal(stored.localPosterFile, "still.image");
+  const hydrated = hydrateEpisodeDownload(stored, series);
+  assert.equal(hydrated.displaySnapshot.textlessPoster, original.displaySnapshot.textlessPoster);
+  assert.equal(hydrated.localTextlessPosterFile, "series-plate.image");
+  assert.equal(hydrated.localSeriesPosterFile, "old-series-poster.image");
+});
+
 test("series metadata and artwork are extracted from the first episode record", () => {
   const series = seriesPackageFromDownload(episodeRecord());
 

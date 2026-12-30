@@ -153,3 +153,22 @@ test("late enrichment cannot replace downloaded hero artwork", () => {
   assert.equal(kept.textlessBackdrop, "blob:local-backdrop");
   assert.equal(kept.offlineArtwork, true);
 });
+
+test("a local textless plate is preferred only for the detail portrait", () => {
+  const meta = applyOfflineDetailArtwork(
+    {},
+    {
+      poster: "blob:poster",
+      textlessPoster: "blob:plate",
+      backdrop: "blob:backdrop"
+    },
+    { offline: true }
+  );
+  assert.equal(meta.poster, "blob:poster");
+  assert.equal(meta.textlessPoster, "blob:plate");
+  assert.equal(meta.background, "blob:backdrop");
+  assert.equal(
+    applyOfflineDetailArtwork({}, { poster: "blob:poster" }, { offline: true }).textlessPoster,
+    "blob:poster"
+  );
+});

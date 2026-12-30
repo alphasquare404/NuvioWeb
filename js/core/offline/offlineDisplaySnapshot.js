@@ -26,6 +26,8 @@ export function createOfflineDisplaySnapshot(input = {}) {
     country: first(input.country, input.countryCode),
     language: first(input.language, input.originalLanguage),
     poster: first(input.poster, input.posterUrl),
+    textlessPoster: first(input.textlessPoster),
+    ...(input.textlessPosterChecked === true ? { textlessPosterChecked: true } : {}),
     backdrop: first(input.background, input.backdrop, input.backdropUrl),
     logo: first(input.logo, input.logoUrl),
     episode: episode
@@ -98,21 +100,23 @@ export function applyOfflineDisplaySnapshot(
  */
 export function applyOfflineDetailArtwork(meta = {}, artwork = {}, { offline = false } = {}) {
   const localPoster = text(artwork.poster);
+  const localTextlessPoster = text(artwork.textlessPoster);
   const localBackdrop = text(artwork.backdrop);
   const localLogo = text(artwork.logo);
-  const hasHeroArtwork = Boolean(localPoster || localBackdrop || offline);
+  const hasHeroArtwork = Boolean(localPoster || localTextlessPoster || localBackdrop || offline);
   return {
     ...meta,
     poster: localPoster || (offline ? null : meta.poster) || null,
     background:
       localBackdrop ||
       localPoster ||
+      localTextlessPoster ||
       (offline ? null : first(meta.background, meta.poster)) ||
       null,
     logo: localLogo || (offline ? null : meta.logo) || null,
     ...(hasHeroArtwork
       ? {
-          textlessPoster: localPoster || null,
+          textlessPoster: localTextlessPoster || localPoster || null,
           textlessBackdrop: localBackdrop || null,
           landscapePoster: null,
           offlineArtwork: true
