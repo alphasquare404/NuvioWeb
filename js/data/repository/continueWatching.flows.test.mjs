@@ -146,6 +146,36 @@ test("two episodes of one series collapse to the latest card", async () => {
   );
 });
 
+test("furthest episode preference preserves higher resumes after earlier completions", async () => {
+  const device = await freshDevice();
+  const { LayoutPreferences } = await import("../local/layoutPreferences.js");
+  const now = Date.now();
+  const fixtures = [
+    ["tt100", 3, 3],
+    ["tt200", 2, 12]
+  ].flatMap(([contentId, season, number]) => [
+    episode(season, number, 0.3, {
+      contentId,
+      videoId: `${contentId}:${season}:${number}`,
+      updatedAt: now - 2000
+    }),
+    episode(season, number - 1, 0.99, {
+      contentId,
+      videoId: `${contentId}:${season}:${number - 1}`,
+      updatedAt: now - 1000
+    })
+  ]);
+  device.ProgressStore.replaceForProfile("1", fixtures);
+  assert.equal(LayoutPreferences.get().nextUpFromFurthestEpisode, true);
+  const recent = await device.repo.getRecent(20, { enrichMetadata: false });
+  assert.deepEqual(recent.map(({ contentId, episode }) => [contentId, episode]).sort(), [
+    ["tt100", 3],
+    ["tt200", 12]
+  ]);
+  LayoutPreferences.setForProfile("1", { nextUpFromFurthestEpisode: false });
+  assert.deepEqual(await device.repo.getRecent(20, { enrichMetadata: false }), []);
+});
+
 test("a film and an episode are separate cards", async () => {
   const device = await freshDevice();
   await device.repo.saveProgress(movie(0.3));

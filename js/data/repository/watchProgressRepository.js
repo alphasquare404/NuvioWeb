@@ -3,6 +3,7 @@ import { selectWatchedItemsForSource } from "./watchedItemsScope.js";
 import { WatchProgressStore } from "../local/watchProgressStore.js";
 import { ProfileManager } from "../../core/profile/profileManager.js";
 import { LocalStore } from "../../core/storage/localStore.js";
+import { LayoutPreferences } from "../local/layoutPreferences.js";
 import { ContinueWatchingPreferences } from "../local/continueWatchingPreferences.js";
 import { CloudLibraryPlaybackProgressStore } from "../local/cloudLibraryPlaybackStore.js";
 import { watchProgressOwner } from "./watchProgressProvenance.js";
@@ -828,7 +829,9 @@ class WatchProgressRepository {
       .filter((item) => cutoffMs === 0 || Number(item?.updatedAt || 0) >= cutoffMs)
       .sort((left, right) => Number(right.updatedAt || 0) - Number(left.updatedAt || 0));
 
-    const inProgressOnly = deduplicateContinueWatchingItems(recentItems);
+    const inProgressOnly = deduplicateContinueWatchingItems(recentItems, {
+      nextUpFromFurthestEpisode: LayoutPreferences.get().nextUpFromFurthestEpisode !== false
+    });
 
     const limitedItems = inProgressOnly.slice(0, limit);
     return enrichMetadata ? batchEnrichProgressItems(limitedItems) : limitedItems;

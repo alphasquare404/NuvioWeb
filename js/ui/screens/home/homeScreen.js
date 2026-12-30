@@ -22,6 +22,10 @@ import { catalogRepository } from "../../../data/repository/catalogRepository.js
 import { CloudLibraryPlaybackProgressStore } from "../../../data/local/cloudLibraryPlaybackStore.js";
 import { cloudLibraryRepository } from "../../../data/repository/cloudLibraryRepository.js";
 import { watchProgressRepository } from "../../../data/repository/watchProgressRepository.js";
+import {
+  collectCompletedEpisodeSeeds,
+  isActiveSeriesResume
+} from "./continueWatchingResumeRules.js";
 import { watchedItemsRepository } from "../../../data/repository/watchedItemsRepository.js";
 import { watchedSeriesReconciliationService } from "../../../data/repository/watchedSeriesReconciliationService.js";
 import { savedLibraryRepository } from "../../../data/repository/savedLibraryRepository.js";
@@ -9765,6 +9769,7 @@ export const HomeScreen = {
       this.watchedItems = Array.isArray(watchedItems) ? watchedItems : [];
       this.watchedTitleIds = buildWatchedTitleIdSet(this.watchedItems);
       this.continueWatchingResolved = true;
+      this.filterActiveContinueWatching(prefs.nextUpFromFurthestEpisode !== false);
       this.setNextUpCandidates(
         this.selectNextUpProgressCandidates(
           this.allProgress,
@@ -10198,6 +10203,7 @@ export const HomeScreen = {
         if (token !== this.homeLoadToken || Router.getCurrent() !== "home") {
           return;
         }
+        this.filterActiveContinueWatching(prefs.nextUpFromFurthestEpisode !== false);
         this.setNextUpCandidates(
           this.selectNextUpProgressCandidates(
             this.allProgress,
@@ -10260,10 +10266,12 @@ export const HomeScreen = {
           if (token !== this.homeLoadToken || Router.getCurrent() !== "home") {
             return;
           }
-          const [recheckedAllProgress, recheckedContinueWatching] = await Promise.all([
-            watchProgressRepository.getAllForContinueWatching().catch(() => []),
-            watchProgressRepository.getRecent(CW_MAX_VISIBLE_ITEMS).catch(() => [])
-          ]);
+          const [recheckedAllProgress, recheckedContinueWatching, recheckedWatchedItems] =
+            await Promise.all([
+              watchProgressRepository.getAllForContinueWatching().catch(() => []),
+              watchProgressRepository.getRecent(CW_MAX_VISIBLE_ITEMS).catch(() => []),
+              watchedItemsRepository.getAll().catch(() => null)
+            ]);
           if (token !== this.homeLoadToken || Router.getCurrent() !== "home") {
             return;
           }
@@ -10271,6 +10279,11 @@ export const HomeScreen = {
           this.continueWatching = Array.isArray(recheckedContinueWatching)
             ? recheckedContinueWatching
             : [];
+          if (Array.isArray(recheckedWatchedItems)) {
+            this.watchedItems = recheckedWatchedItems;
+            this.watchedTitleIds = buildWatchedTitleIdSet(this.watchedItems);
+          }
+          this.filterActiveContinueWatching(prefs.nextUpFromFurthestEpisode !== false);
           this.nextUpProgressCandidates = this.selectNextUpProgressCandidates(
             this.allProgress,
             this.continueWatching,
@@ -11585,6 +11598,16 @@ export const HomeScreen = {
     return selectWatchedItemsForContinueWatching(
       this.watchedItems,
       watchProgressRepository.getContinueWatchingSource?.()
+    );
+  },
+
+  filterActiveContinueWatching(nextUpFromFurthestEpisode = true) {
+    const seeds = collectCompletedEpisodeSeeds(
+      this.allProgress,
+      this.getContinueWatchingWatchedItems()
+    );
+    this.continueWatching = (this.continueWatching || []).filter((item) =>
+      isActiveSeriesResume(item, seeds, nextUpFromFurthestEpisode)
     );
   },
 

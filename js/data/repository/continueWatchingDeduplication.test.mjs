@@ -159,3 +159,33 @@ test("watchedItemsShareIdentity bridges two records of the same title", () => {
     false
   );
 });
+
+for (const [title, contentId, season, episode] of [
+  ["Kaguya", "tt100", 3, 3],
+  ["Solo Leveling", "tt200", 2, 12]
+]) {
+  test(`${title} keeps a higher episode resume after an earlier rewatch`, () => {
+    const resume = {
+      contentId,
+      contentType: "series",
+      season,
+      episode,
+      updatedAt: 1000,
+      positionMs: 600000,
+      durationMs: 2400000
+    };
+    const completed = { ...resume, episode: episode - 1, updatedAt: 2000, positionMs: 2400000 };
+    assert.equal(deduplicateContinueWatchingItems([resume, completed])[0], resume);
+    assert.equal(
+      deduplicateContinueWatchingItems([resume, completed], { nextUpFromFurthestEpisode: false })
+        .length,
+      0
+    );
+    for (const later of [episode, episode + 1]) {
+      assert.equal(
+        deduplicateContinueWatchingItems([resume, { ...completed, episode: later }]).length,
+        0
+      );
+    }
+  });
+}
