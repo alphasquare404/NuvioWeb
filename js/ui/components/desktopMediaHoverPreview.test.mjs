@@ -98,3 +98,68 @@ test("hover preview never instantiates without a real pointer", async () => {
   assert.match(source, /\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)/);
   assert.match(source, /const bind = \(container\) => \{\s*if \(!canUseHoverPreview\(\)/);
 });
+
+test("hover preview labels are interpolated instead of printed as template source", async () => {
+  const source = await readFile(new URL("./desktopMediaHoverPreview.js", import.meta.url), "utf8");
+  const actionsLine = source
+    .split("\n")
+    .find((line) => line.includes("desktop-media-hover-preview-actions"));
+  assert.ok(actionsLine, "could not find the hover preview actions markup");
+  // Interpolation inside a single-quoted branch is emitted literally. All
+  // dynamic button labels must be real template expressions.
+  assert.doesNotMatch(actionsLine, /'[^']*\$\{/);
+  assert.match(source, /t\("detail\.playTrailer"/);
+  assert.match(source, /t\("detail\.addToLibrary"/);
+});
+
+test("hover preview actions copy the Detail hero primary and circle buttons", async () => {
+  const [source, css] = await Promise.all([
+    readFile(new URL("./desktopMediaHoverPreview.js", import.meta.url), "utf8"),
+    readFile(desktopCssUrl, "utf8")
+  ]);
+  const actionsLine = source
+    .split("\n")
+    .find((line) => line.includes("desktop-media-hover-preview-actions"));
+  assert.ok(actionsLine, "could not find the hover preview actions markup");
+  assert.ok(
+    actionsLine.includes(
+      'data-hover-preview-details><span class="material-icons" aria-hidden="true">info</span>${escapeHtml(t("common.viewDetails", {}, "View Details"))}</button>'
+    )
+  );
+  assert.ok(
+    actionsLine.includes(
+      'data-hover-preview-trailer aria-label="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}" title="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}"><img class="desktop-media-hover-preview-action-icon" src="assets/icons/trailer_play_button.svg" alt="" aria-hidden="true" /></button>'
+    )
+  );
+  assert.ok(
+    actionsLine.includes(
+      'data-hover-preview-library aria-label="${escapeHtml(t("detail.addToLibrary", {}, "Add to Library"))}" title="${escapeHtml(t("detail.addToLibrary", {}, "Add to Library"))}"><img class="desktop-media-hover-preview-action-icon" src="assets/icons/library_add_plus.svg" alt="" aria-hidden="true" /></button>'
+    )
+  );
+  assert.ok(!actionsLine.includes('material-icons">play_arrow'));
+  assert.ok(!actionsLine.includes('material-icons">add'));
+  assert.match(source, /library_check\.svg/);
+
+  const primary =
+    /\.desktop-browser \.desktop-media-hover-preview-actions \.desktop-media-hover-preview-primary \{([^}]*)\}/.exec(
+      css
+    );
+  assert.ok(primary, "could not find the hover preview primary button style");
+  assert.match(primary[1], /height:\s*46px/);
+  assert.match(primary[1], /padding:\s*0 20px/);
+  assert.match(primary[1], /border-radius:\s*23px/);
+  assert.match(primary[1], /background:\s*#fff/);
+  assert.match(primary[1], /font-size:\s*16px/);
+  assert.match(primary[1], /font-weight:\s*600/);
+  assert.match(primary[1], /line-height:\s*1/);
+
+  const circle =
+    /\.desktop-browser \.desktop-media-hover-preview-actions \.desktop-media-hover-preview-secondary, \.desktop-browser \.desktop-media-hover-preview-actions \.desktop-media-hover-preview-library \{([^}]*)\}/.exec(
+      css
+    );
+  assert.ok(circle, "could not find the hover preview circle button style");
+  assert.match(circle[1], /width:\s*42px/);
+  assert.match(circle[1], /height:\s*42px/);
+  assert.match(circle[1], /border-radius:\s*50%/);
+  assert.match(circle[1], /background:\s*rgb\(18 22 28 \/ \.76\)/);
+});

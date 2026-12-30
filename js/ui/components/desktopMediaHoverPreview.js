@@ -146,7 +146,7 @@ export function createDesktopMediaHoverPreview({
       ${meta ? `<p class="desktop-media-hover-preview-meta">${escapeHtml(meta)}</p>` : ""}
       ${rating || genres ? `<p class="desktop-media-hover-preview-facts">${[rating, genres ? escapeHtml(genres) : ""].filter(Boolean).join("<span aria-hidden=\"true\"> • </span>")}</p>` : ""}
       ${overview ? `<p class="desktop-media-hover-preview-overview">${escapeHtml(overview)}</p>` : ""}
-      <div class="desktop-media-hover-preview-actions"><button type="button" class="desktop-media-hover-preview-primary" data-hover-preview-details><span class="material-icons">info</span>${escapeHtml(t("common.viewDetails", {}, "View Details"))}</button>${typeof resolveTrailer === "function" && item.allowTrailer !== false ? '<button type="button" class="desktop-media-hover-preview-secondary" data-hover-preview-trailer><span class="material-icons">play_arrow</span>${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}</button>' : ""}${typeof getLibraryMembership === "function" && typeof toggleLibrary === "function" && item.allowLibraryActions !== false ? '<button type="button" class="desktop-media-hover-preview-library" data-hover-preview-library aria-label="${escapeHtml(t("detail.addToLibrary", {}, "Add to Library"))}" title="${escapeHtml(t("detail.addToLibrary", {}, "Add to Library"))}"><span class="material-icons">add</span></button>' : ""}</div>`;
+      <div class="desktop-media-hover-preview-actions"><button type="button" class="desktop-media-hover-preview-primary" data-hover-preview-details><span class="material-icons" aria-hidden="true">info</span>${escapeHtml(t("common.viewDetails", {}, "View Details"))}</button>${typeof resolveTrailer === "function" && item.allowTrailer !== false ? `<button type="button" class="desktop-media-hover-preview-secondary" data-hover-preview-trailer aria-label="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}" title="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}"><img class="desktop-media-hover-preview-action-icon" src="assets/icons/trailer_play_button.svg" alt="" aria-hidden="true" /></button>` : ""}${typeof getLibraryMembership === "function" && typeof toggleLibrary === "function" && item.allowLibraryActions !== false ? `<button type="button" class="desktop-media-hover-preview-library" data-hover-preview-library aria-label="${escapeHtml(t("detail.addToLibrary", {}, "Add to Library"))}" title="${escapeHtml(t("detail.addToLibrary", {}, "Add to Library"))}"><img class="desktop-media-hover-preview-action-icon" src="assets/icons/library_add_plus.svg" alt="" aria-hidden="true" /></button>` : ""}</div>`;
   };
   const refreshLibraryButton = async (node, item, token) => {
     const button = node?.querySelector?.("[data-hover-preview-library]");
@@ -156,7 +156,7 @@ export function createDesktopMediaHoverPreview({
     const membership = await getLibraryMembership(item).catch(() => null);
     if (token !== generation || requestToken !== libraryRequestToken || previewNode !== node || !membership) return;
     const saved = Boolean(membership.isSaved);
-    button.innerHTML = `<span class="material-icons">${saved ? "check" : "add"}</span>`;
+    button.innerHTML = `<img class="desktop-media-hover-preview-action-icon" src="assets/icons/${saved ? "library_check.svg" : "library_add_plus.svg"}" alt="" aria-hidden="true" />`;
     button.setAttribute("aria-label", saved ? "Remove from Library" : "Add to Library");
     button.title = saved ? "Remove from Library" : "Add to Library";
     button.disabled = false;
