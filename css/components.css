@@ -10936,7 +10936,9 @@ button:focus-visible {
 }
 
 .settings-about-logo {
-  width: 320px;
+  display: block;
+  width: 100%;
+  height: auto;
   max-width: 100%;
   object-fit: contain;
 }
@@ -10944,15 +10946,22 @@ button:focus-visible {
 .settings-about-name {
   margin: 0;
   color: var(--text-primary);
-  font-size: 28px;
-  line-height: 1.2;
+  width: min(100%, 388px);
 }
 
 .settings-about-copy {
   margin: 0;
   color: var(--text-secondary);
-  font-size: 20px;
+  font-size: 16px;
   text-align: center;
+  line-height: 1.5;
+  max-width: 42em;
+}
+
+.settings-about-credit {
+  display: block;
+  font-size: 14px;
+  text-wrap: balance;
 }
 
 .debug-console-shell {

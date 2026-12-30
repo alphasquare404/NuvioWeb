@@ -204,13 +204,8 @@ import { createDesktopCollectionManager } from "../../components/desktopCollecti
 import { renderLoadingIndicator } from "../../components/loadingIndicator.js";
 import { getLatestAppUpdate } from "../../../core/update/appUpdateService.js";
 import { showAppUpdatePrompt } from "../../components/appUpdatePrompt.js";
+import { DONATIONS_BASE_URL, TRANSCODE_ENDPOINT } from "../../../config.js";
 import {
-  DONATIONS_BASE_URL,
-  TRANSCODE_ENDPOINT,
-  UNIQUE_CONTRIBUTIONS_BASE_URL
-} from "../../../config.js";
-import {
-  normalizeContributors,
   normalizeDonationProgress,
   normalizeSupporterDonations
 } from "../supporters/supportersData.js";
@@ -256,11 +251,6 @@ function normalizeDesktopAboutUrl(value) {
     .replace(/\/+$/, "");
 }
 
-function desktopContributorsUrl() {
-  const baseUrl = normalizeDesktopAboutUrl(UNIQUE_CONTRIBUTIONS_BASE_URL);
-  return baseUrl ? `${baseUrl}/api/unique-contributions` : "";
-}
-
 function hasDesktopSupporterSource() {
   return Boolean(normalizeDesktopAboutUrl(DONATIONS_BASE_URL));
 }
@@ -280,7 +270,6 @@ async function requestDesktopAboutJson(url, errorMessage) {
 function createDesktopAboutCommunityState() {
   return {
     supporters: { loading: false, loaded: false, items: [], error: null, canRetry: false },
-    contributors: { loading: false, loaded: false, items: [], error: null, canRetry: false },
     donationProgress: null
   };
 }
@@ -11321,11 +11310,11 @@ export const SettingsScreen = {
     `;
   },
 
-  async loadDesktopAboutCommunity(kind, force = false) {
+  async loadDesktopAboutSupporters(force = false) {
     if (!isDesktopSettingsBrowser()) return;
     this.desktopAboutCommunityState =
       this.desktopAboutCommunityState || createDesktopAboutCommunityState();
-    const state = this.desktopAboutCommunityState[kind];
+    const state = this.desktopAboutCommunityState.supporters;
     if (!state || state.loading || (!force && state.loaded)) return;
 
     state.loading = true;
@@ -11334,36 +11323,23 @@ export const SettingsScreen = {
     await this.render({ refreshModel: false });
 
     try {
-      if (kind === "supporters") {
-        const baseUrl = normalizeDesktopAboutUrl(DONATIONS_BASE_URL);
-        if (!baseUrl) {
-          state.loaded = true;
-          return;
-        }
-        const data = await requestDesktopAboutJson(
-          `${baseUrl}/api/donations?view=recent`,
-          t("supporters_error_api_http", {}, "Donations API error")
-        );
-        state.items = normalizeSupporterDonations(data?.donations);
-        this.desktopAboutCommunityState.donationProgress = normalizeDonationProgress(
-          data?.monthlyGoal?.progressPercent
-        );
-      } else {
-        const url = desktopContributorsUrl();
-        if (!url) {
-          state.loaded = true;
-          return;
-        }
-        const data = await requestDesktopAboutJson(
-          url,
-          t("contributors_error_api_http", {}, "Contributors API error")
-        );
-        state.items = normalizeContributors(data?.contributors);
+      const baseUrl = normalizeDesktopAboutUrl(DONATIONS_BASE_URL);
+      if (!baseUrl) {
+        state.loaded = true;
+        return;
       }
+      const data = await requestDesktopAboutJson(
+        `${baseUrl}/api/donations?view=recent`,
+        t("supporters_error_api_http", {}, "Donations API error")
+      );
+      state.items = normalizeSupporterDonations(data?.donations);
+      this.desktopAboutCommunityState.donationProgress = normalizeDonationProgress(
+        data?.monthlyGoal?.progressPercent
+      );
       state.loaded = true;
     } catch (_) {
       // Community endpoints are optional. Their absence must not become a user-facing error.
-      state.error = kind === "supporters" ? "hidden" : "fallback";
+      state.error = "hidden";
       state.canRetry = false;
       state.loaded = true;
     } finally {
@@ -11374,29 +11350,14 @@ export const SettingsScreen = {
     }
   },
 
-  renderDesktopAboutCommunityList(kind, title) {
-    const state = this.desktopAboutCommunityState?.[kind] || {};
-    if (kind === "supporters" && (!hasDesktopSupporterSource() || state.error === "hidden")) {
+  renderDesktopAboutSupporters() {
+    const state = this.desktopAboutCommunityState?.supporters || {};
+    const title = "Supporters";
+    if (!hasDesktopSupporterSource() || state.error === "hidden") {
       return "";
     }
     if (state.loading) {
       return `<section class="settings-about-community-group"><h3>${escapeHtml(title)}</h3><p class="settings-about-inline-status">Loading…</p></section>`;
-    }
-    if (kind === "contributors" && (state.error === "fallback" || !state.items?.length)) {
-      const fallbackKey = "about:contributors:github";
-      this.actionMap.set(fallbackKey, () => openExternalUrl(APP_IDENTITY.contributorsUrl));
-      return `
-        <section class="settings-about-community-group">
-          <h3>${escapeHtml(title)}</h3>
-          <p class="settings-about-inline-status">People who have contributed to this NuvioWeb community fork.</p>
-          ${this.renderActionRow({
-            focusKey: fallbackKey,
-            title: "View Contributors on GitHub",
-            external: true,
-            classes: "settings-about-inline-retry"
-          })}
-        </section>
-      `;
     }
     if (!state.loaded || !state.items?.length) {
       const empty = "No supporters found yet.";
@@ -11405,21 +11366,11 @@ export const SettingsScreen = {
     const items = state.items
       .slice(0, 12)
       .map((item) => {
-        const detail =
-          kind === "contributors"
-            ? `${Number(item.totalContributions || 0)} contributions`
-            : String(item.date || "");
+        const detail = String(item.date || "");
         return `<li><strong>${escapeHtml(item.name || "")}</strong>${detail ? `<span>${escapeHtml(detail)}</span>` : ""}</li>`;
       })
       .join("");
     return `<section class="settings-about-community-group"><h3>${escapeHtml(title)}</h3><ul class="settings-about-community-list">${items}</ul></section>`;
-  },
-
-  renderDesktopAboutCommunity() {
-    return `<div class="settings-about-inline-community">
-      ${this.renderDesktopAboutCommunityList("contributors", "Contributors")}
-      ${this.renderDesktopAboutCommunityList("supporters", "Supporters")}
-    </div>`;
   },
 
   renderDesktopAboutLicenses() {
@@ -11454,12 +11405,12 @@ export const SettingsScreen = {
       window.open?.(PRIVACY_URL, "_blank");
     });
     if (isDesktopBrowser) {
+      this.actionMap.set("about:contributors", () => openExternalUrl(APP_IDENTITY.contributorsUrl));
       this.actionMap.set("about:supporters:toggle", () => {
         const wasExpanded = Boolean(this.expandedSections.about?.supportersContributors);
         this.toggleExpandedSection("about", "supportersContributors");
         if (!wasExpanded) {
-          if (hasDesktopSupporterSource()) void this.loadDesktopAboutCommunity("supporters");
-          void this.loadDesktopAboutCommunity("contributors");
+          if (hasDesktopSupporterSource()) void this.loadDesktopAboutSupporters();
         }
       });
       this.actionMap.set("about:licenses:toggle", () => {
@@ -11488,8 +11439,9 @@ export const SettingsScreen = {
     return `
       ${this.renderSectionHeader(SECTION_META.find((item) => item.id === "about"))}
       <div class="settings-about-brand">
-          <img class="settings-about-logo" src="assets/brand/app_logo_wordmark.png" alt="${escapeHtml(APP_IDENTITY.name)}" />
-          <h2 class="settings-about-name">${escapeHtml(APP_IDENTITY.name)}</h2>
+          <h2 class="settings-about-name">
+            <img class="settings-about-logo" src="assets/brand/nuvioweb-wordmark.png" alt="${escapeHtml(APP_IDENTITY.name)}" />
+          </h2>
           ${
             APP_IDENTITY.channel === "nightly"
               ? `<p class="settings-about-copy">Nightly build</p>${
@@ -11499,18 +11451,14 @@ export const SettingsScreen = {
                 }`
               : `<p class="settings-about-copy">Version ${escapeHtml(APP_IDENTITY.version)}</p>`
           }
-          <p class="settings-about-copy">Based on Nuvio ${escapeHtml(APP_IDENTITY.upstreamVersion)}</p>
-          <p class="settings-about-copy">Originally created by Tapframe and contributors.</p>
-          <p class="settings-about-copy">Built upon web/community work by WhiteGiso, edoedac0, and other contributors.</p>
-          <p class="settings-about-copy">Maintained by ${escapeHtml(APP_IDENTITY.maintainer)}.</p>
-          <p class="settings-about-copy">Independent community fork. Not affiliated with or endorsed by NuvioMedia.</p>
+          <p class="settings-about-copy">A fork of NuvioMedia/NuvioTVSmart for browsers and installed PWAs.<br />Maintained by ${escapeHtml(APP_IDENTITY.maintainer)}.<span class="settings-about-credit">Original Nuvio by Tapframe and contributors. NuvioTVSmart by WhiteGiso and the community.</span></p>
         </div>
         <section class="settings-about-group">
           <div class="settings-group-heading"><div class="settings-group-title">Project</div></div>
           <div class="settings-stack">
           ${this.renderActionRow({ focusKey: "about:source", title: "Source Code", subtitle: "View this community fork on GitHub.", external: true })}
           ${this.renderActionRow({ focusKey: "about:issues", title: "Report an Issue", subtitle: "Open an issue for this community fork.", external: true })}
-          ${this.renderActionRow({ focusKey: "about:upstream", title: "Upstream Project", subtitle: "View the original Nuvio project.", external: true })}
+          ${this.renderActionRow({ focusKey: "about:upstream", title: "Upstream Project", subtitle: `Upstream base version ${APP_IDENTITY.upstreamVersion}`, external: true })}
           ${this.renderActionRow({ focusKey: "about:license", title: "View License", subtitle: "NuvioWeb is licensed under the GNU General Public License v3.0.", external: true })}
           ${this.renderActionRow({
             focusKey: "about:checkUpdates",
@@ -11536,21 +11484,31 @@ export const SettingsScreen = {
           <div class="settings-stack">
           ${
             isDesktopBrowser
-              ? this.renderCollapsibleRow({
-                  focusKey: "about:supporters:toggle",
+              ? this.renderActionRow({
+                  focusKey: "about:contributors",
                   title: "Contributors",
-                  subtitle: "People who have contributed to this NuvioWeb community fork.",
-                  expanded: Boolean(expanded.supportersContributors),
-                  bodyHtml: expanded.supportersContributors
-                    ? this.renderDesktopAboutCommunity()
-                    : "",
-                  classes: "settings-collapsible-about"
+                  subtitle: "View contributors on GitHub.",
+                  external: true
                 })
               : this.renderActionRow({
                   focusKey: "about:supporters",
                   title: "Contributors",
                   subtitle: "People who have contributed to this NuvioWeb community fork."
                 })
+          }
+          ${
+            isDesktopBrowser && hasDesktopSupporterSource()
+              ? this.renderCollapsibleRow({
+                  focusKey: "about:supporters:toggle",
+                  title: "Supporters",
+                  subtitle: "Recent supporters of this community fork.",
+                  expanded: Boolean(expanded.supportersContributors),
+                  bodyHtml: expanded.supportersContributors
+                    ? this.renderDesktopAboutSupporters()
+                    : "",
+                  classes: "settings-collapsible-about"
+                })
+              : ""
           }
           ${
             isDesktopBrowser

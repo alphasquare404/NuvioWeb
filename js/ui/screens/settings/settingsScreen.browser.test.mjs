@@ -492,17 +492,49 @@ test("Device Code dialog renders shared copy and trusted-link actions only while
   );
 });
 
-test("About renders independent fork identity and quiet community fallbacks", async () => {
+test("About renders fork branding, version channels and quiet community fallbacks", async () => {
   const source = await settingsScreenSource();
+  const about = source.slice(source.indexOf('<div class="settings-about-brand">'));
 
+  assert.match(
+    about,
+    /src="assets\/brand\/nuvioweb-wordmark\.png" alt="\$\{escapeHtml\(APP_IDENTITY\.name\)\}"/
+  );
+  assert.doesNotMatch(about, /settings-about-web-badge/);
+  assert.match(about, /APP_IDENTITY\.channel === "nightly"/);
+  assert.match(about, /Nightly build/);
+  assert.match(
+    about,
+    /APP_IDENTITY\.commit\s*\? `<p class="settings-about-copy">Build sha-\$\{escapeHtml\(APP_IDENTITY\.commit\)\}/
+  );
   assert.match(source, /Version \$\{escapeHtml\(APP_IDENTITY\.version\)\}/);
-  assert.match(source, /Based on Nuvio \$\{escapeHtml\(APP_IDENTITY\.upstreamVersion\)\}/);
-  assert.match(source, /Maintained by \$\{escapeHtml\(APP_IDENTITY\.maintainer\)\}/);
+  assert.match(about, /Upstream base version \$\{APP_IDENTITY\.upstreamVersion\}/);
+  assert.match(
+    about,
+    /A fork of NuvioMedia\/NuvioTVSmart for browsers and installed PWAs\.<br \/>Maintained by \$\{escapeHtml\(APP_IDENTITY\.maintainer\)\}\.<span class="settings-about-credit">Original Nuvio by Tapframe and contributors\. NuvioTVSmart by WhiteGiso and the community\.<\/span>/
+  );
+  assert.equal((about.match(/Original Nuvio by Tapframe and contributors\./g) || []).length, 1);
+  assert.doesNotMatch(about, /settings-about-credits/);
+  const image = await readFile(
+    new URL("../../../../assets/brand/nuvioweb-wordmark.png", import.meta.url)
+  );
+  assert.equal(image.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  assert.match(
+    about,
+    /this\.renderActionRow\(\{\s*focusKey: "about:contributors",\s*title: "Contributors"/
+  );
   assert.match(
     source,
-    /Independent community fork\. Not affiliated with or endorsed by NuvioMedia\./
+    /this\.actionMap\.set\("about:contributors", \(\) => openExternalUrl\(APP_IDENTITY\.contributorsUrl\)\)/
   );
-  assert.match(source, /title: "View Contributors on GitHub"/);
+  assert.match(
+    source,
+    /this\.actionMap\.set\("about:supporters", \(\) => Router\.navigate\("supportersContributors"\)\)/
+  );
+  assert.doesNotMatch(
+    source,
+    /loadMergedPullRequestAuthors|renderAboutContributorsCard|aboutContributors\.js/
+  );
   assert.match(source, /hasDesktopSupporterSource\(\)/);
   assert.doesNotMatch(source, /Contributors API is not configured\.|Unable to load supporters\./);
 });
