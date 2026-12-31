@@ -12,6 +12,7 @@ import {
   setBrowserVerticalScrollTop
 } from "../../navigation/browserScrollPosition.js";
 import { renderContentFilterPicker } from "../../components/filterPicker.js";
+import { openLibraryFilterMenu } from "../../components/libraryFilterMenu.js";
 import { renderBackButtonIcon } from "../../components/backButtonIcon.js";
 import {
   PosterOptionsDialogController,
@@ -735,6 +736,83 @@ export const DiscoverScreen = {
     return "";
   },
 
+  getDiscoverFilterMenuState() {
+    return {
+      sections: ["catalog", "genre"].map((kind) => ({
+        key: kind,
+        label:
+          kind === "catalog"
+            ? t("discover_filter_catalog", {}, "Catalog")
+            : t("discover_filter_genre", {}, "Genre"),
+        selected: this.getCurrentPickerValue(kind),
+        options: this.getPickerOptions(kind)
+      })),
+      canClear: this.hasActiveDiscoverFilters()
+    };
+  },
+
+  hasActiveDiscoverFilters() {
+    return (
+      this.selectedCatalogKey !== (this.catalogOptions[0]?.key || "") ||
+      this.selectedGenre !== "Default"
+    );
+  },
+
+  clearDiscoverFilters() {
+    this.selectedCatalogKey = this.catalogOptions[0]?.key || "";
+    this.selectedGenre = "Default";
+    this.updateGenreOptions();
+    this.reloadItems({
+      suppressLoadingRender: true,
+      preserveExistingItems: true,
+      partialRender: true
+    });
+    this.syncDiscoverFilterTrigger();
+  },
+
+  syncDiscoverFilterTrigger() {
+    if (!Platform.isBrowser()) return;
+    const trigger = this.container?.querySelector('[data-action="toggleDiscoverFilters"]');
+    trigger?.classList.toggle("is-expanded", Boolean(this.discoverFilterMenuHandle));
+    trigger?.classList.toggle("has-active-filters", this.hasActiveDiscoverFilters());
+    trigger?.setAttribute("aria-expanded", String(Boolean(this.discoverFilterMenuHandle)));
+  },
+
+  openDiscoverFilterMenu() {
+    if (!Platform.isBrowser() || this.discoverFilterMenuHandle) return;
+    if (this.openPicker) this.closePickerMenu();
+    this.discoverFilterMenuHandle = openLibraryFilterMenu({
+      getAnchor: () => this.container?.querySelector('[data-action="toggleDiscoverFilters"]'),
+      getState: () => this.getDiscoverFilterMenuState(),
+      onSelect: (kind, value) => {
+        this.setPickerValue(kind, value);
+        this.syncDiscoverFilterTrigger();
+      },
+      onClear: () => this.clearDiscoverFilters(),
+      onDismiss: () => this.closeDiscoverFilterMenu(),
+      title: t("library_filter_toggle", {}, "Filters"),
+      clearLabel: t("library_clear_filters", {}, "Clear filters")
+    });
+    this.syncDiscoverFilterTrigger();
+  },
+
+  closeDiscoverFilterMenu({ restoreFocus = true } = {}) {
+    const handle = this.discoverFilterMenuHandle;
+    this.discoverFilterMenuHandle = null;
+    handle?.destroy?.({ restoreFocus: false });
+    this.syncDiscoverFilterTrigger();
+    const trigger = this.container?.querySelector('[data-action="toggleDiscoverFilters"]');
+    if (restoreFocus && trigger) {
+      this.container
+        .querySelectorAll(".focusable.focused")
+        .forEach((node) => node.classList.remove("focused"));
+      trigger.classList.add("focused");
+      this.lastFocusedAction = "toggleDiscoverFilters";
+      this.focusZone = "content";
+      focusWithoutAutoScroll(trigger);
+    }
+  },
+
   setPickerValue(kind, value) {
     if (kind === "type") {
       if (!value || value === this.selectedType) return;
@@ -771,6 +849,7 @@ export const DiscoverScreen = {
   },
 
   syncRenderedFilterValues() {
+    this.syncDiscoverFilterTrigger();
     const valueByKind = {
       type: formatAddonTypeLabel(this.selectedType),
       catalog: this.getSelectedCatalog()?.catalogName || "Select",
@@ -1125,8 +1204,7 @@ export const DiscoverScreen = {
   },
 
   focusFilter(action) {
-    const target =
-      this.container?.querySelector(`.discover-filter[data-action="${action}"]`) || null;
+    const target = this.container?.querySelector(`.focusable[data-action="${action}"]`) || null;
     if (!target) return;
     this.container
       .querySelectorAll(".focusable.focused")
@@ -1142,7 +1220,9 @@ export const DiscoverScreen = {
   },
 
   moveFilterFocus(delta) {
-    const filters = ["discoverFilterType", "discoverFilterCatalog", "discoverFilterGenre"];
+    const filters = Platform.isBrowser()
+      ? ["discoverFilterType", "toggleDiscoverFilters"]
+      : ["discoverFilterType", "discoverFilterCatalog", "discoverFilterGenre"];
     const currentAction = this.lastFocusedAction || "discoverFilterType";
     const currentIndex = Math.max(0, filters.indexOf(currentAction));
     const nextIndex = Math.min(filters.length - 1, Math.max(0, currentIndex + delta));
@@ -1151,7 +1231,11 @@ export const DiscoverScreen = {
 
   focusNearestFilterFromCard(cardNode) {
     const filters = Array.from(
-      this.container?.querySelectorAll(".discover-filter.focusable") || []
+      this.container?.querySelectorAll(
+        Platform.isBrowser()
+          ? ".discover-filter.focusable, .library-filter-toggle.focusable"
+          : ".discover-filter.focusable"
+      ) || []
     );
     if (!filters.length || !cardNode) return false;
     const cardRect = cardNode.getBoundingClientRect();
@@ -1422,7 +1506,9 @@ export const DiscoverScreen = {
         ? `.focusable[data-action="${this.lastFocusedAction}"]`
         : "";
     const filterTarget =
-      this.isFilterAction(this.lastFocusedAction) && selector
+      (this.isFilterAction(this.lastFocusedAction) ||
+        this.lastFocusedAction === "toggleDiscoverFilters") &&
+      selector
         ? this.container?.querySelector(selector)
         : null;
     const posterTarget = this.lastFocusedKey
@@ -1571,7 +1657,11 @@ export const DiscoverScreen = {
     this.lastRenderedOpenPicker = openPicker;
     const currentFocused = this.container?.querySelector(".focusable.focused");
     const currentFocusedAction = String(currentFocused?.dataset?.action || "");
-    if (currentFocusedAction === "openDetail" || this.isFilterAction(currentFocusedAction)) {
+    if (
+      currentFocusedAction === "openDetail" ||
+      currentFocusedAction === "toggleDiscoverFilters" ||
+      this.isFilterAction(currentFocusedAction)
+    ) {
       this.lastFocusedAction = currentFocusedAction;
     }
 
@@ -1611,20 +1701,23 @@ export const DiscoverScreen = {
               </div>
             </header>
             <section class="discover-picker-groups" id="discoverPickerRow">
-              <div class="library-picker-row discover-picker-row library-primary-filter-row">
+              <div class="library-picker-row discover-picker-row library-primary-filter-row${isBrowser ? " library-compact-picker-row" : ""}">
                 ${this.renderFilterPicker("type", t("discover_filter_type", {}, "Type"), formatAddonTypeLabel(this.selectedType))}
                 <button class="library-filter-toggle focusable${
-                  this.discoverFiltersExpanded ? " is-expanded" : ""
-                }${this.selectedGenre ? " has-active-filters" : ""}"
+                  (isBrowser ? this.discoverFilterMenuHandle : this.discoverFiltersExpanded)
+                    ? " is-expanded"
+                    : ""
+                }${(isBrowser ? this.hasActiveDiscoverFilters() : Boolean(this.selectedGenre)) ? " has-active-filters" : ""}"
                         type="button"
                         data-action="toggleDiscoverFilters"
-                        aria-expanded="${Boolean(this.discoverFiltersExpanded)}"
+                        ${isBrowser ? 'aria-haspopup="dialog"' : ""}
+                        aria-expanded="${Boolean(isBrowser ? this.discoverFilterMenuHandle : this.discoverFiltersExpanded)}"
                         aria-label="${escapeHtml(t("library_filter_toggle", {}, "Filters"))}">
                   <svg class="library-filter-toggle-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h10"></path><path d="M18 7h2"></path><circle cx="16" cy="7" r="2"></circle><path d="M4 17h6"></path><path d="M14 17h6"></path><circle cx="12" cy="17" r="2"></circle></svg>
                 </button>
               </div>
               ${
-                this.discoverFiltersExpanded
+                !isBrowser && this.discoverFiltersExpanded
                   ? `<div class="library-picker-row discover-picker-row library-secondary-filter-row">
                        ${this.renderFilterPicker("catalog", t("discover_filter_catalog", {}, "Catalog"), selectedCatalog?.catalogName || t("discover_select_catalog", {}, "Select"))}
                        ${this.renderFilterPicker("genre", t("discover_filter_genre", {}, "Genre"), this.selectedGenre || t("discover_genre_default", {}, "Default"))}
@@ -1659,6 +1752,7 @@ export const DiscoverScreen = {
     this.bindCardEvents();
     this.bindShellEvents();
     this.bindPointerEvents();
+    if (this.discoverFilterMenuHandle) return;
     if (this.pendingRestoreFocus) {
       const scrollMode = this.preserveViewportOnNextRender ? "none" : "center";
       this.pendingRestoreFocus = false;
@@ -1783,6 +1877,10 @@ export const DiscoverScreen = {
 
       const filterToggle = event.target?.closest?.('[data-action="toggleDiscoverFilters"]');
       if (filterToggle) {
+        if (Platform.isBrowser()) {
+          this.openDiscoverFilterMenu();
+          return;
+        }
         this.discoverFiltersExpanded = !this.discoverFiltersExpanded;
         this.render();
         return;
@@ -1814,6 +1912,11 @@ export const DiscoverScreen = {
     }
     if (Platform.isBackEvent(event)) {
       event?.preventDefault?.();
+      if (this.discoverFilterMenuHandle) {
+        this.closeDiscoverFilterMenu();
+        Router.suppressNextPopstate?.();
+        return;
+      }
       if (this.closePosterOptionsMenu()) {
         Router.suppressNextPopstate?.();
         return;
@@ -1836,6 +1939,16 @@ export const DiscoverScreen = {
     }
 
     const current = this.container.querySelector(".focusable.focused");
+    if (
+      isEnterKey(event) &&
+      current?.dataset?.action === "toggleDiscoverFilters" &&
+      Platform.isBrowser()
+    ) {
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
+      this.openDiscoverFilterMenu();
+      return;
+    }
     const code = Number(event?.keyCode || 0);
     if (this.suppressHoldMenuEnterUntilKeyUp && code === 13) {
       event?.preventDefault?.();
@@ -1933,7 +2046,7 @@ export const DiscoverScreen = {
       this.lastFocusedDiscoverItemId = String(current.dataset.itemId || "");
     }
 
-    if (focusedFilterKind) {
+    if (focusedFilterKind || (Platform.isBrowser() && currentAction === "toggleDiscoverFilters")) {
       if (isLeftKey(event)) {
         if (currentAction === "discoverFilterType") {
           await this.openSidebar();
@@ -2006,6 +2119,10 @@ export const DiscoverScreen = {
   },
 
   consumeBackRequest() {
+    if (this.discoverFilterMenuHandle) {
+      this.closeDiscoverFilterMenu();
+      return true;
+    }
     if (this.closePosterOptionsMenu()) {
       return true;
     }
@@ -2017,6 +2134,7 @@ export const DiscoverScreen = {
   },
 
   cleanup() {
+    this.closeDiscoverFilterMenu({ restoreFocus: false });
     this.pageHeadingCollapseCleanup?.();
     this.pageHeadingCollapseCleanup = null;
     this.browserCardTouchIntentCleanup?.();
