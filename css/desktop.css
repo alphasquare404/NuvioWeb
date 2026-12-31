@@ -2154,32 +2154,61 @@ html.is-hero-stream-hold * {
   font-size: 18px;
 }
 
-/* The TV focus state changes selected circle actions to black text. Keep the
- * desktop library icon legible against this browser-specific dark action tile. */
-.desktop-browser #detail .series-circle-btn[data-action="toggleLibrary"],
-.desktop-browser #detail .series-circle-btn[data-action="toggleLibrary"]:hover,
-.desktop-browser #detail .series-circle-btn[data-action="toggleLibrary"]:active,
-.desktop-browser #detail .series-circle-btn[data-action="toggleLibrary"]:focus-visible,
-.desktop-browser #detail .series-circle-btn[data-action="toggleLibrary"].focused {
+/* Keep the inactive library glyph legible on its dark action tile. */
+.desktop-browser #detail .series-circle-btn[data-action="toggleLibrary"] {
   color: var(--detail-text-primary);
 }
 
+/* Saved and watched actions retain their selected appearance after focus moves. */
+.desktop-browser #detail .series-circle-btn[data-action="toggleLibrary"].is-library-selected,
+.desktop-browser #detail .series-circle-btn[data-action="toggleWatched"].is-selected,
 .desktop-browser #detail .series-circle-btn[data-action="downloadMovie"].is-downloaded {
-  border-color: rgb(118 224 164 / 0.38);
-  color: #d8ffe7;
+  border-color: #fff;
+  background: #fff;
+  color: #000;
 }
 
-/* The watched button keeps its dark action tile when it is both selected and
-   focused. The TV rule's white tile would turn the eye glyph black. */
-.desktop-browser
-  #detail
-  .series-circle-btn[data-action="toggleWatched"].is-selected.focused,
-.desktop-browser
-  #detail
-  .series-circle-btn[data-action="toggleWatched"].is-selected:focus-visible {
-  border-color: rgba(255, 255, 255, 0.34);
-  background: rgb(18 22 28 / 0.76);
-  color: var(--detail-text-primary);
+.desktop-browser #detail .series-circle-btn[data-action="downloadMovie"].is-downloading .detail-download-progress {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: conic-gradient(#fff var(--download-progress, 0%), rgb(255 255 255 / 0.22) 0);
+}
+
+.desktop-browser #detail .series-circle-btn[data-action="downloadMovie"].is-downloading .detail-download-progress > span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #181c22;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.desktop-browser #detail .series-circle-btn[data-action="downloadMovie"].is-downloading .detail-download-progress.is-indeterminate {
+  background: conic-gradient(#fff 25%, rgb(255 255 255 / 0.22) 0);
+  animation: detail-download-spin 1s linear infinite;
+}
+
+.desktop-browser #detail .series-circle-btn[data-action="downloadMovie"].is-downloading .detail-download-progress.is-indeterminate > span {
+  animation: detail-download-spin 1s linear infinite reverse;
+}
+
+@keyframes detail-download-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desktop-browser #detail .series-circle-btn[data-action="downloadMovie"].is-downloading .detail-download-progress.is-indeterminate,
+  .desktop-browser #detail .series-circle-btn[data-action="downloadMovie"].is-downloading .detail-download-progress.is-indeterminate > span {
+    animation: none;
+  }
 }
 
 .desktop-browser #detail .series-btn-svg {

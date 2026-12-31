@@ -9,6 +9,222 @@ async function metaDetailsScreenSource() {
   return readFile(metaDetailsScreenUrl, "utf8");
 }
 
+test("hero action notices follow confirmed local, remote and watched mutations", async () => {
+  const source = await metaDetailsScreenSource();
+  const methods = ["toggleLibraryFromHero", "toggleWatchedFromHero"].map((name) => {
+    const method = source.match(new RegExp(`  async ${name}\\([^]*?\\n  \\},`))?.[0];
+    assert.ok(method, name);
+    return method;
+  });
+  const modes = { LOCAL: "local", SIMKL: "simkl", MDBLIST: "mdblist" };
+  let mode = modes.LOCAL;
+  let saved = false;
+  let watched = false;
+  let finishRemote;
+  const remote = new Promise((resolve) => {
+    finishRemote = resolve;
+  });
+  const services = {
+    Platform: { isBrowser: () => true },
+    LibrarySourceMode: modes,
+    libraryRepository: {
+      getSourceMode: async () => mode,
+      getListTabs: async () => [{ key: "watchlist" }],
+      applyMembershipChanges: () => remote
+    },
+    savedLibraryRepository: { toggle: async () => (saved = !saved) },
+    libraryToggleMessage: (_t, wasSaved) => (wasSaved ? "Removed" : "Added"),
+    t: (_key, _args, fallback) => fallback,
+    isSeriesDetailMeta: () => false,
+    watchedItemsRepository: {
+      mark: async () => {
+        watched = true;
+      },
+      unmark: async () => {
+        watched = false;
+      }
+    },
+    watchProgressRepository: {
+      removePlaybackProgress: async () => {},
+      removeProgress: async () => {}
+    }
+  };
+  const screen = new Function(...Object.keys(services), "return ({" + methods.join("\n") + "})")(
+    ...Object.values(services)
+  );
+  const messages = [];
+  Object.assign(screen, {
+    detailLoadToken: 1,
+    params: { itemId: "movie", itemType: "movie" },
+    meta: { name: "Movie" },
+    isCurrentHeroAction: (token) => token === screen.detailLoadToken,
+    showDetailMessage: (message) => messages.push(message),
+    syncDetailActionButtons() {},
+    refreshCurrentLibraryMembership: async () => {
+      screen.isSavedInLibrary = saved;
+    },
+    getCurrentLibraryItem: () => ({}),
+    captureDetailFocus: () => ({}),
+    refreshEpisodePlaybackState: async () => {
+      screen.isMarkedWatched = watched;
+    },
+    render() {}
+  });
+  await screen.toggleLibraryFromHero();
+  await screen.toggleLibraryFromHero();
+  assert.deepEqual(messages, ["Added", "Removed"]);
+  mode = "remote";
+  const pending = screen.toggleLibraryFromHero();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(messages, ["Added", "Removed"]);
+  finishRemote();
+  await pending;
+  assert.deepEqual(messages, ["Added", "Removed", "Added"]);
+  await screen.toggleWatchedFromHero();
+  await screen.toggleWatchedFromHero();
+  assert.deepEqual(messages.slice(-2), ["Marked as watched", "Marked as unwatched"]);
+  let finishStale;
+  services.libraryRepository.applyMembershipChanges = () =>
+    new Promise((resolve) => {
+      finishStale = resolve;
+    });
+  const stale = screen.toggleLibraryFromHero();
+  await new Promise((resolve) => setImmediate(resolve));
+  screen.detailLoadToken++;
+  finishStale();
+  await stale;
+  assert.equal(messages.length, 5);
+});
+
+test("movie hero download progress updates the existing control and keeps manage behavior", async () => {
+  const source = await metaDetailsScreenSource();
+  const names = [
+    "getMovieDownloadProgress",
+    "getHeroMovieDownloadPresentation",
+    "syncHeroMovieDownloadButton",
+    "refreshOfflineDownloadStatus"
+  ];
+  const methods = names.map((name) => {
+    const method = source.match(new RegExp(`  (?:async )?${name}\\([^]*?\\n  \\},`))?.[0];
+    assert.ok(method, name);
+    return method;
+  });
+  let downloads = [];
+  let redraws = 0;
+  const messages = [];
+  const button = {
+    dataset: {},
+    classes: new Set(),
+    attributes: {},
+    classList: {
+      toggle(name, enabled) {
+        if (enabled) button.classes.add(name);
+        else button.classes.delete(name);
+      }
+    },
+    setAttribute(name, value) {
+      this.attributes[name] = value;
+    }
+  };
+  const screen = new Function(
+    "Platform",
+    "isBrowserOfflineDownloadSupported",
+    "listOfflineDownloads",
+    "listOfflineSubtitles",
+    "createOfflineMediaId",
+    "t",
+    "return ({" + methods.join("\n") + "})"
+  )(
+    { isBrowser: () => true },
+    () => true,
+    async () => downloads,
+    async () => [],
+    (download) => download.mediaId,
+    (_key, _args, fallback) => fallback
+  );
+  Object.assign(screen, {
+    container: { querySelector: () => button },
+    meta: {},
+    offlineMovieDownloaded: false,
+    getOfflineMovieMediaId: () => "movie:one",
+    getOfflineSeriesId: () => "",
+    isCurrentHeroAction: () => true,
+    showDetailMessage: (message) => messages.push(message),
+    updateRenderedDetailSections: () => redraws++
+  });
+  const movie = { contentType: "movie", mediaId: "movie:one", status: "downloading" };
+  downloads = [{ ...movie, mediaId: "movie:other", downloadedBytes: 5, totalBytes: 10 }];
+  await screen.refreshOfflineDownloadStatus();
+  assert.match(button.title, /Download/);
+  const idleDownloadIcon = button.innerHTML;
+  assert.match(idleDownloadIcon, /M12 3v12m-5-5 5 5 5-5/);
+  downloads = [{ ...movie, downloadedBytes: 53, totalBytes: 100 }];
+  await screen.refreshOfflineDownloadStatus();
+  assert.match(button.innerHTML, /53%/);
+  assert.match(button.attributes["aria-label"], /53%/);
+  assert.ok(button.classes.has("is-downloading"));
+  const initialRedraws = redraws;
+  downloads = [{ ...movie, downloadedBytes: 75, totalBytes: 100 }];
+  await screen.refreshOfflineDownloadStatus();
+  assert.match(button.innerHTML, /75%/);
+  assert.equal(redraws, initialRedraws);
+  downloads = [{ ...movie, downloadedBytes: 75, totalBytes: null }];
+  await screen.refreshOfflineDownloadStatus();
+  assert.match(button.innerHTML, /is-indeterminate/);
+  assert.match(button.innerHTML, /…/);
+  downloads = [
+    { ...movie, downloadedBytes: 110, totalBytes: 100 },
+    { ...movie, downloadId: "done", status: "completed" }
+  ];
+  await screen.refreshOfflineDownloadStatus();
+  assert.ok(button.classes.has("is-downloaded"));
+  assert.ok(!button.classes.has("is-downloading"));
+  downloads = [{ ...movie, downloadId: "done", status: "completed" }];
+  await screen.refreshOfflineDownloadStatus();
+  assert.deepEqual(messages, ["Downloaded"]);
+  assert.match(button.title, /Manage download/);
+  assert.equal(button.innerHTML, idleDownloadIcon);
+  assert.deepEqual(messages, ["Downloaded"]);
+  screen.offlineMovieDownloaded = false;
+  screen.offlineMovieDownloadProgress = null;
+  messages.length = 0;
+  await screen.refreshOfflineDownloadStatus();
+  assert.deepEqual(messages, [], "opening an existing copy does not announce completion");
+  await screen.refreshOfflineDownloadStatus();
+  assert.deepEqual(messages, []);
+  downloads = [{ ...movie, status: "paused" }];
+  await screen.refreshOfflineDownloadStatus();
+  assert.ok(!button.classes.has("is-downloaded"));
+  assert.ok(!button.classes.has("is-downloading"));
+  assert.equal(
+    screen.getMovieDownloadProgress({ downloadedBytes: 110, totalBytes: 100 }).percent,
+    100
+  );
+  assert.equal(
+    screen.getMovieDownloadProgress({ downloadedBytes: -1, totalBytes: 100 }).percent,
+    null
+  );
+  assert.match(
+    source,
+    /if \(action === "downloadMovie"\) \{\s*await this\.openMovieDownloadDialog\(\)/
+  );
+});
+
+test("browser Detail keeps saved and watched circle actions white in every focus state", async () => {
+  const css = await readFile(new URL("../../../../css/desktop.css", import.meta.url), "utf8");
+  const selectedRule = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(
+    ([, selectors, body]) =>
+      selectors.includes('.series-circle-btn[data-action="toggleLibrary"].is-library-selected') &&
+      selectors.includes('.series-circle-btn[data-action="toggleWatched"].is-selected') &&
+      /background:\s*#fff;/.test(body) &&
+      /color:\s*#000;/.test(body)
+  );
+  assert.ok(selectedRule);
+  const source = await metaDetailsScreenSource();
+  assert.match(source, /this\.isSavedInLibrary \? " is-library-selected" : ""/);
+  assert.match(source, /this\.isMarkedWatched \? " is-selected" : ""/);
+});
+
 test("movie download opens a source and subtitle dialog from Detail", async () => {
   const source = await metaDetailsScreenSource();
   const method = source.match(/async openMovieDownloadDialog\([\s\S]*?\n {2}\},/)?.[0];
@@ -58,6 +274,11 @@ test("movie download opens a source and subtitle dialog from Detail", async () =
   const detail = {
     meta: { name: "Movie", type: "movie" },
     ...methods,
+    isCurrentHeroAction: () => true,
+    focusDetailDescriptor() {},
+    showDetailMessage(message) {
+      this.message = message;
+    },
     getHeroOfflineDownloadId: () => "",
     showSeasonDownloadDialog(options) {
       this.seasonDownloadDialog = {
@@ -95,7 +316,8 @@ test("movie download opens a source and subtitle dialog from Detail", async () =
     ["downloadable"]
   );
   detail.seasonDownloadDialog.buttons[0].onAction();
-  assert.equal(detail.seasonDownloadDialog.subtitle, "Download queued.");
+  assert.equal(detail.message, "Download queued.");
+  assert.equal(detail.seasonDownloadDialog, null);
 });
 
 test("episode context menu offers Download with the same mode dialog as movie downloads", async () => {

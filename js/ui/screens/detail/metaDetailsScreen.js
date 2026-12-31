@@ -36,6 +36,7 @@ import { metaRepository } from "../../../data/repository/metaRepository.js";
 import { addonRepository } from "../../../data/repository/addonRepository.js";
 import { watchProgressRepository } from "../../../data/repository/watchProgressRepository.js";
 import { savedLibraryRepository } from "../../../data/repository/savedLibraryRepository.js";
+import { libraryToggleMessage } from "../../../core/library/libraryStatusRules.js";
 import { streamRepository } from "../../../data/repository/streamRepository.js";
 import { watchedItemsRepository } from "../../../data/repository/watchedItemsRepository.js";
 import { selectWatchedItemsForSource } from "../../../data/repository/watchedItemsScope.js";
@@ -1973,6 +1974,7 @@ export const MetaDetailsScreen = {
     this.unsubscribeLibrarySource = null;
     this.offlineDownloadStatusRefreshToken = (this.offlineDownloadStatusRefreshToken || 0) + 1;
     this.offlineMovieDownloaded = false;
+    this.offlineMovieDownloadProgress = null;
     this.offlineEpisodeMediaIds = new Set();
     this.offlineMovieDownload = null;
     this.localOfflineEpisodes = [];
@@ -3921,6 +3923,54 @@ export const MetaDetailsScreen = {
     return createOfflineMediaId({ contentType: "movie", mediaId: itemId });
   },
 
+  getMovieDownloadProgress(download) {
+    const downloaded = download?.downloadedBytes;
+    const total = download?.totalBytes;
+    const validNumber = (value) =>
+      (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) &&
+      Number.isFinite(Number(value));
+    const percent =
+      validNumber(downloaded) && Number(downloaded) >= 0 && validNumber(total) && Number(total) > 0
+        ? Math.min(100, Math.max(0, Math.floor((Number(downloaded) / Number(total)) * 100)))
+        : null;
+    return { percent };
+  },
+
+  getHeroMovieDownloadPresentation() {
+    if (!this.offlineMovieDownloaded && this.offlineMovieDownloadProgress) {
+      const { percent } = this.offlineMovieDownloadProgress;
+      const downloading = t("update_downloading_ellipsis", {}, "Downloading…");
+      const label = percent === null ? downloading : `${downloading} · ${percent}%`;
+      return {
+        state: "downloading",
+        label,
+        content: `<span class="detail-download-progress${percent === null ? " is-indeterminate" : ""}" aria-hidden="true"${percent === null ? "" : ` style="--download-progress:${percent}%"`}><span>${percent === null ? "…" : `${percent}%`}</span></span>`
+      };
+    }
+    return {
+      state: this.offlineMovieDownloaded ? "downloaded" : "idle",
+      label: this.offlineMovieDownloaded
+        ? t("detail_manage_download", {}, "Downloaded · Manage download")
+        : t("downloads_download", {}, "Download"),
+      content:
+        '<svg class="series-btn-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    };
+  },
+
+  syncHeroMovieDownloadButton() {
+    const button = this.container?.querySelector('.series-circle-btn[data-action="downloadMovie"]');
+    if (!button) return;
+    const { state, label, content } = this.getHeroMovieDownloadPresentation();
+    const signature = JSON.stringify([state, label]);
+    if (button.dataset.downloadPresentation === signature) return;
+    button.dataset.downloadPresentation = signature;
+    button.classList.toggle("is-downloaded", state === "downloaded");
+    button.classList.toggle("is-downloading", state === "downloading");
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.innerHTML = content;
+  },
+
   getOfflineSeriesId() {
     return String(this.params?.itemId || this.meta?.id || "").trim();
   },
@@ -4298,20 +4348,41 @@ export const MetaDetailsScreen = {
     if (verifiedMovieRemoved) {
       this.offlineMovieDownload = null;
     }
+    const downloadingMovie =
+      !completedMovie && movieMediaId
+        ? downloads.find(
+            (download) =>
+              download?.status === "downloading" &&
+              download.contentType === "movie" &&
+              String(download.mediaIdentity || createOfflineMediaId(download)).trim() ===
+                movieMediaId
+          )
+        : null;
+    const movieStatusChanged = nextMovieDownloaded !== this.offlineMovieDownloaded;
+    const movieDownloadCompleted = Boolean(
+      movieStatusChanged && nextMovieDownloaded && this.offlineMovieDownloadProgress
+    );
+    this.offlineMovieDownloadProgress = downloadingMovie
+      ? this.getMovieDownloadProgress(downloadingMovie)
+      : null;
+    this.offlineMovieDownloaded = nextMovieDownloaded;
+    this.syncHeroMovieDownloadButton();
     if (
       !episodeStatusChanged &&
       !subtitleStatusChanged &&
       !verifiedMovieRemoved &&
-      nextMovieDownloaded === this.offlineMovieDownloaded
+      !movieStatusChanged
     ) {
       return;
     }
-    this.offlineMovieDownloaded = nextMovieDownloaded;
     this.offlineEpisodeMediaIds = nextEpisodeMediaIds;
     this.offlineSubtitleByDownload = nextSubtitlesByDownload;
     this.offlineSubtitleSignature = subtitleSignature;
     if (this.meta) {
       this.updateRenderedDetailSections(this.meta);
+    }
+    if (movieDownloadCompleted && this.isCurrentHeroAction(this.detailLoadToken)) {
+      this.showDetailMessage(t("library_downloaded", {}, "Downloaded"));
     }
   },
 
@@ -4732,9 +4803,7 @@ export const MetaDetailsScreen = {
       resolvePlayableDetailType(this.params?.itemType || meta?.type, meta) === "movie" &&
       !isSeriesDetailMeta(meta, this.episodes) &&
       isBrowserOfflineDownloadSupported();
-    const downloadLabel = this.offlineMovieDownloaded
-      ? t("detail_manage_download", {}, "Downloaded · Manage download")
-      : t("downloads_download", {}, "Download");
+    const movieDownload = this.getHeroMovieDownloadPresentation();
     // Compact portrait and phone landscape put metadata below the artwork.
     // Tablet landscape shares desktop composition; TV keeps its trailer body.
     const heroMetaBelowArtwork = detailUsesCompactLayout();
@@ -4772,8 +4841,8 @@ export const MetaDetailsScreen = {
             </button>
             ${
               showMovieDownload
-                ? `<button type="button" class="series-circle-btn focusable${this.offlineMovieDownloaded ? " is-downloaded" : ""}" data-action="downloadMovie" title="${escapeAttribute(downloadLabel)}" aria-label="${escapeAttribute(downloadLabel)}">
-              ${this.offlineMovieDownloaded ? renderWatchedBadgeGlyph("series-btn-svg") : '<svg class="series-btn-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'}
+                ? `<button type="button" class="series-circle-btn focusable${movieDownload.state === "downloaded" ? " is-downloaded" : movieDownload.state === "downloading" ? " is-downloading" : ""}" data-action="downloadMovie" title="${escapeAttribute(movieDownload.label)}" aria-label="${escapeAttribute(movieDownload.label)}">
+              ${movieDownload.content}
             </button>`
                 : ""
             }
@@ -5053,6 +5122,14 @@ export const MetaDetailsScreen = {
     this.detailMessageTimer = setTimeout(
       () => node.classList.remove("visible"),
       RATING_MESSAGE_DURATION_MS
+    );
+  },
+
+  isCurrentHeroAction(token) {
+    return (
+      token === this.detailLoadToken &&
+      Boolean(this.container?.isConnected) &&
+      Router.getCurrent() === "detail"
     );
   },
 
@@ -5923,6 +6000,7 @@ export const MetaDetailsScreen = {
 
   async openMovieDownloadDialog({ chooseSource = false, automaticSubtitleMode = "" } = {}) {
     if (!Platform.isBrowser() || !isBrowserOfflineDownloadSupported()) return;
+    const detailToken = this.detailLoadToken;
     const meta = this.meta || {};
     const { itemId, videoId } = resolveMovieStreamIdentity(meta, this.params);
     if (!videoId || resolvePlayableDetailType(this.params?.itemType || meta.type, meta) !== "movie")
@@ -5932,12 +6010,18 @@ export const MetaDetailsScreen = {
     const movieTitle = meta.name || this.params?.fallbackTitle || itemId;
     const showMessage = (message) => this.showSeasonDownloadDialog({ title, subtitle: message });
     const findSources = () => void this.openMovieDownloadDialog({ chooseSource: true });
-    const showQueued = (queued) =>
-      showMessage(
+    const showQueued = (queued) => {
+      if (!this.isCurrentHeroAction(detailToken)) return;
+      if (this.seasonDownloadDialog === dialog) this.closeSeasonDownloadDialog();
+      this.focusDetailDescriptor({
+        selector: ".series-detail-actions [data-action='downloadMovie']"
+      });
+      this.showDetailMessage(
         queued.status === "existing"
           ? t("detail_download_existing", {}, "Already in Downloads.")
           : t("detail_download_queued", {}, "Download queued.")
       );
+    };
     const showQueueError = () =>
       showMessage(t("detail_download_failed", {}, "Could not download this source."));
     const offline = globalThis.navigator?.onLine === false;
@@ -8714,6 +8798,7 @@ export const MetaDetailsScreen = {
   },
 
   async toggleLibraryFromHero() {
+    const detailToken = this.detailLoadToken;
     const sourceMode = Platform.isBrowser()
       ? await libraryRepository.getSourceMode().catch(() => LibrarySourceMode.LOCAL)
       : LibrarySourceMode.LOCAL;
@@ -8747,6 +8832,9 @@ export const MetaDetailsScreen = {
               )
             : { [defaultKey]: !wasSaved };
         await libraryRepository.applyMembershipChanges(item, { desiredMembership });
+        if (this.isCurrentHeroAction(detailToken)) {
+          this.showDetailMessage(libraryToggleMessage(t, wasSaved));
+        }
         // The provider has the final word, but only to correct a refusal.
         void this.refreshCurrentLibraryMembership();
         return;
@@ -8767,7 +8855,7 @@ export const MetaDetailsScreen = {
         return;
       }
     }
-    await savedLibraryRepository.toggle({
+    const isSaved = await savedLibraryRepository.toggle({
       contentId: this.params?.itemId,
       contentType: this.params?.itemType || "movie",
       title: this.meta?.name || this.params?.fallbackTitle || this.params?.itemId || "Untitled",
@@ -8780,9 +8868,13 @@ export const MetaDetailsScreen = {
       this.isSavedInLibrary = !this.isSavedInLibrary;
       this.syncDetailActionButtons();
     }
+    if (this.isCurrentHeroAction(detailToken)) {
+      this.showDetailMessage(libraryToggleMessage(t, !isSaved));
+    }
   },
 
   async toggleWatchedFromHero() {
+    const detailToken = this.detailLoadToken;
     const focusRestore = this.captureDetailFocus();
     const isSeries = isSeriesDetailMeta(this.meta, this.episodes);
     if (isSeries) {
@@ -8824,8 +8916,17 @@ export const MetaDetailsScreen = {
       this.enrichedMovieState = enriched;
       this.isMarkedWatched = Boolean(enriched?.isWatched);
     }
+    if (detailToken !== this.detailLoadToken) return;
     await this.refreshEpisodePlaybackState();
+    if (detailToken !== this.detailLoadToken) return;
     this.render(this.meta, focusRestore);
+    if (this.isCurrentHeroAction(detailToken)) {
+      this.showDetailMessage(
+        this.isMarkedWatched
+          ? t("detail_movie_marked_watched", {}, "Marked as watched")
+          : t("detail_movie_marked_unwatched", {}, "Marked as unwatched")
+      );
+    }
   },
 
   cancelPendingPosterHold() {
