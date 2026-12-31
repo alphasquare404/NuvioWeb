@@ -1581,6 +1581,8 @@
     <string name="library_sort_added_asc">Ditambahkan ↑</string>
     <string name="library_sort_title_asc">Judul A-Z</string>
     <string name="library_sort_title_desc">Judul Z-A</string>
+    <string name="library_layout_flat">Tata letak datar</string>
+    <string name="library_layout_grouped">Tata letak berkelompok</string>
     <string name="library_manage_lists">Kelola Daftar</string>
     <string name="library_manage_trakt_lists">Kelola Daftar Trakt</string>
     <string name="library_no_lists">Belum ada daftar pribadi.</string>

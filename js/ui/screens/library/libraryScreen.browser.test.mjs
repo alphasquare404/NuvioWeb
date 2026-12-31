@@ -29,6 +29,158 @@ globalThis.localStorage = {
 };
 beforeEach(() => testStorage.clear());
 
+test("Saved Trakt toolbar sync and list management preserve their actions and states", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const screen = {
+    ...LibraryScreen,
+    isCalendarView: () => false,
+    isDownloadedView: () => false,
+    renderPresentationToggle: () => "",
+    renderLibrarySearchButton: () => "",
+    renderPicker: () => "<button data-type-picker></button>",
+    renderDownloadButton: () => "",
+    renderCalendarButton: () => "",
+    controller: {
+      getSelectedTypeLabel: () => "All",
+      getSelectedSortLabel: () => "Added",
+      getSelectedGenreLabel: () => "All",
+      getSelectedYearLabel: () => "All",
+      getSelectedListLabel: () => "All",
+      getPickerOptions: () => []
+    }
+  };
+  const state = { viewMode: "saved", sourceMode: "trakt", availableGenres: [], availableYears: [] };
+  const toolbar = screen.renderPickerGroups(state);
+  assert.match(toolbar, /data-action="refreshLibrary"/);
+  assert.match(toolbar, /aria-busy="false"/);
+  assert.match(
+    screen.renderSavedSyncButton({ ...state, isSyncing: true }),
+    /disabled[\s\S]*aria-busy="true"/
+  );
+  assert.doesNotMatch(screen.renderActions(state), /refreshLibrary/);
+  assert.match(
+    screen.renderActions(state),
+    /data-action="openManageLists"[\s\S]*aria-haspopup="dialog"/
+  );
+  const flat = LibraryScreen.renderPresentationToggle({
+    sourceMode: "simkl",
+    presentationMode: "flat"
+  });
+  const grouped = LibraryScreen.renderPresentationToggle({
+    sourceMode: "simkl",
+    presentationMode: "grouped"
+  });
+  assert.match(flat, /aria-pressed="false"/);
+  assert.match(grouped, /aria-pressed="true"/);
+  assert.equal((flat.match(/<rect /g) || []).length, 2);
+  assert.equal((grouped.match(/<rect /g) || []).length, 4);
+  assert.equal(LibraryScreen.renderPresentationToggle(state), "");
+  const dialog = screen.renderManageListsDialog({
+    showManageDialog: true,
+    listTabs: [{ type: "personal", key: "one", title: "One" }],
+    manageSelectedListKey: "one"
+  });
+  assert.match(dialog, /role="dialog" aria-modal="true" aria-labelledby="libraryManageTitle"/);
+  assert.match(dialog, /aria-pressed="true"/);
+  assert.match(
+    screen.renderListEditorDialog({ listEditorState: { mode: "create" } }),
+    /cancelListEditor/
+  );
+  assert.match(screen.renderDeleteDialog({ showDeleteConfirm: true }), /cancelDeleteList/);
+});
+
+test("Saved Sync updates in place during partial renders", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const previousElement = globalThis.HTMLElement;
+  class TestElement {
+    attributes = {};
+    setAttribute(key, value) {
+      this.attributes[key] = value;
+    }
+  }
+  globalThis.HTMLElement = TestElement;
+  try {
+    const button = new TestElement();
+    const state = {
+      isSyncing: true,
+      availableCloudProviders: [],
+      availableCloudTypes: [],
+      availableCloudLibraries: []
+    };
+    const screen = {
+      ...LibraryScreen,
+      container: {
+        querySelector: (selector) => (selector.includes(".library-saved-sync") ? button : null)
+      },
+      controller: {
+        state,
+        getState: () => state,
+        getSelectedListLabel: () => "All",
+        getSelectedTypeLabel: () => "All",
+        getSelectedSortLabel: () => "Added",
+        getSelectedGenreLabel: () => "All",
+        getSelectedYearLabel: () => "All"
+      }
+    };
+    screen.syncRenderedPickerValues();
+    assert.equal(button.disabled, true);
+    assert.equal(button.attributes["aria-busy"], "true");
+    state.isSyncing = false;
+    screen.syncRenderedPickerValues();
+    assert.equal(button.disabled, false);
+    assert.equal(button.attributes["aria-busy"], "false");
+    assert.equal(button.title, button.attributes["aria-label"]);
+  } finally {
+    if (previousElement === undefined) delete globalThis.HTMLElement;
+    else globalThis.HTMLElement = previousElement;
+  }
+});
+
+test("Simkl layout cycles in the Saved toolbar with a stable focus action", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const state = {
+    viewMode: "saved",
+    sourceMode: "simkl",
+    presentationMode: "flat",
+    availableGenres: [],
+    availableYears: []
+  };
+  const screen = {
+    ...LibraryScreen,
+    isCalendarView: () => false,
+    isDownloadedView: () => false,
+    renderLibrarySearchButton: () => "",
+    renderPicker: () => "<button data-type-picker></button>",
+    renderDownloadButton: () => "",
+    renderCalendarButton: () => "",
+    controller: {
+      getState: () => state,
+      getSelectedTypeLabel: () => "All",
+      getSelectedSortLabel: () => "Added",
+      getSelectedGenreLabel: () => "All",
+      getSelectedYearLabel: () => "All",
+      getSelectedListLabel: () => "All",
+      getPickerOptions: () => [],
+      selectPresentationMode: (mode) => {
+        state.presentationMode = mode;
+      }
+    }
+  };
+  const markup = screen.renderPickerGroups(state);
+  assert.equal((markup.match(/data-action="selectLibraryPresentationMode"/g) || []).length, 1);
+  assert.match(
+    markup,
+    /library-saved-picker-row[\s\S]*data-action="selectLibraryPresentationMode"[\s\S]*<\/div>/
+  );
+  const node = { dataset: { action: "selectLibraryPresentationMode" } };
+  assert.match(screen.getMainFocusSelector(node), /selectLibraryPresentationMode/);
+  await screen.activateNode(node);
+  assert.equal(state.presentationMode, "grouped");
+  assert.equal(screen.pendingPresentationModeScroll, true);
+  await screen.activateNode(node);
+  assert.equal(state.presentationMode, "flat");
+});
+
 async function loadLibraryScreen() {
   const result = await build({
     entryPoints: [fileURLToPath(new URL("./libraryScreen.js", import.meta.url))],

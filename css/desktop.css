@@ -8413,52 +8413,6 @@ html.is-hero-stream-hold * {
   align-items: center;
 }
 
-.desktop-browser .library-shell.desktop-navigation-enabled .library-presentation-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  width: fit-content;
-  padding: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 12px;
-  background: rgba(26, 26, 29, 0.9);
-}
-
-.desktop-browser .library-shell.desktop-navigation-enabled .library-presentation-button {
-  min-height: 34px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    box-shadow 120ms ease,
-    color 120ms ease;
-}
-
-.desktop-browser .library-shell.desktop-navigation-enabled .library-presentation-button.selected {
-  background: rgb(var(--secondary-color-rgb) / 0.2);
-  color: var(--text-color);
-}
-
-.desktop-browser .library-shell.desktop-navigation-enabled .library-presentation-button.focused,
-.desktop-browser .library-shell.desktop-navigation-enabled .library-presentation-button:focus-visible {
-  box-shadow: 0 0 0 2px rgb(var(--secondary-color-rgb) / 0.55);
-  outline: none;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .desktop-browser .library-shell.desktop-navigation-enabled .library-presentation-button:hover:not(.selected) {
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--text-color);
-  }
-}
-
 .desktop-browser .library-shell.desktop-navigation-enabled .library-picker-row .library-picker {
   flex: 0 1 clamp(200px, 18vw, 280px);
 }
@@ -12988,8 +12942,7 @@ body.desktop-browser {
   }
 
   .desktop-browser .library-shell.desktop-navigation-enabled .library-view-mode-row,
-  .desktop-browser .library-shell.desktop-navigation-enabled .library-actions-row,
-  .desktop-browser .library-shell.desktop-navigation-enabled .library-presentation-toggle {
+  .desktop-browser .library-shell.desktop-navigation-enabled .library-actions-row {
     max-width: 100%;
     overflow-x: auto;
     overflow-y: hidden;
@@ -13000,13 +12953,11 @@ body.desktop-browser {
   }
 
   .desktop-browser .library-shell.desktop-navigation-enabled .library-view-mode-row::-webkit-scrollbar,
-  .desktop-browser .library-shell.desktop-navigation-enabled .library-actions-row::-webkit-scrollbar,
-  .desktop-browser .library-shell.desktop-navigation-enabled .library-presentation-toggle::-webkit-scrollbar {
+  .desktop-browser .library-shell.desktop-navigation-enabled .library-actions-row::-webkit-scrollbar {
     display: none;
   }
 
   .desktop-browser .library-shell.desktop-navigation-enabled .library-view-mode-button,
-  .desktop-browser .library-shell.desktop-navigation-enabled .library-presentation-button,
   .desktop-browser .library-shell.desktop-navigation-enabled .library-actions-row .library-action-button {
     flex: 0 0 auto;
     min-height: 44px;
@@ -29134,6 +29085,8 @@ html[data-calendar-hidden="true"] .library-calendar-button {
 .desktop-browser #library .library-compact-picker-row .library-calendar-button,
 .desktop-browser #library .library-compact-picker-row .library-search-button,
 .desktop-browser #library .library-compact-picker-row .library-download-toggle,
+.desktop-browser #library .library-compact-picker-row .library-saved-sync,
+.desktop-browser #library .library-compact-picker-row .library-layout-toggle,
 .desktop-browser #library .library-compact-picker-row .library-cloud-refresh-button {
   align-self: center;
   width: 40px;
@@ -29206,7 +29159,9 @@ html[data-calendar-hidden="true"] .library-calendar-button {
   #library .library-compact-picker-row .library-calendar-button:hover,
   #library .library-compact-picker-row .library-search-button:hover,
   #library .library-compact-picker-row .library-download-toggle:hover,
-  #library .library-compact-picker-row .library-cloud-refresh-button:hover {
+  #library .library-compact-picker-row .library-cloud-refresh-button:hover,
+  #library .library-compact-picker-row .library-saved-sync:hover:not(:disabled),
+  #library .library-compact-picker-row .library-layout-toggle:hover {
     color: var(--secondary-color);
   }
 }
@@ -29222,7 +29177,11 @@ html[data-calendar-hidden="true"] .library-calendar-button {
 #library .library-compact-picker-row .library-download-toggle.focused,
 #library .library-compact-picker-row .library-download-toggle:focus-visible,
 #library .library-compact-picker-row .library-cloud-refresh-button.focused,
-#library .library-compact-picker-row .library-cloud-refresh-button:focus-visible {
+#library .library-compact-picker-row .library-cloud-refresh-button:focus-visible,
+#library .library-compact-picker-row .library-saved-sync.focused,
+#library .library-compact-picker-row .library-saved-sync:focus-visible,
+#library .library-compact-picker-row .library-layout-toggle.focused,
+#library .library-compact-picker-row .library-layout-toggle:focus-visible {
   color: var(--secondary-color);
 }
 
@@ -29306,4 +29265,193 @@ html[data-calendar-hidden="true"] .library-calendar-button {
   font-size: 19px;
   font-weight: 650;
   line-height: 1.15;
+}
+
+/* Saved list management uses the browser's compact controls. */
+.desktop-browser #library .library-manage-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 40px;
+  padding: 0 10px 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 999px;
+  background: rgba(26, 26, 29, 0.9);
+  color: var(--text-color);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  transform: none;
+}
+.desktop-browser #library .library-manage-chevron {
+  width: 18px;
+  height: 18px;
+}
+.desktop-browser #library .library-manage-trigger:focus-visible,
+.desktop-browser #library .library-manage-trigger.focused {
+  box-shadow: 0 0 0 2px rgb(var(--secondary-color-rgb) / 0.55);
+  outline: none;
+}
+.desktop-browser #library .library-layout-icon {
+  width: 20px;
+  height: 20px;
+}
+.desktop-browser #library .library-overlay:has(:is(.library-manage-dialog, .library-list-editor, .library-delete-dialog)) {
+  box-sizing: border-box;
+  padding: 16px;
+}
+.desktop-browser #library .library-overlay :is(.library-manage-dialog, .library-list-editor, .library-delete-dialog) {
+  box-sizing: border-box;
+  width: min(520px, 100%);
+  max-height: min(85dvh, 760px);
+  overflow-y: auto;
+  padding: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 20px;
+  background: var(--bg-elevated);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
+}
+.desktop-browser #library .library-overlay :is(.library-manage-dialog, .library-list-editor, .library-delete-dialog) .library-dialog-title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: normal;
+}
+.desktop-browser #library .library-manage-stack {
+  gap: 14px;
+}
+.desktop-browser #library .library-manage-list {
+  height: auto;
+  max-height: 42dvh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 2px;
+  gap: 6px;
+}
+.desktop-browser #library .library-manage-list.has-items {
+  height: auto;
+}
+.desktop-browser #library .library-manage-dialog :is(.library-manage-empty, .library-dialog-error) {
+  font-size: 15px;
+  line-height: 1.4;
+}
+.desktop-browser #library .library-manage-list-button,
+.desktop-browser #library .library-overlay :is(.library-manage-dialog, .library-list-editor, .library-delete-dialog) .library-action-button {
+  min-height: 40px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.3;
+  transform: none;
+}
+.desktop-browser #library .library-manage-list-button.selected {
+  background: rgb(var(--secondary-color-rgb) / 0.2);
+  color: var(--text-color);
+}
+.desktop-browser #library .library-overlay :is(.library-manage-dialog, .library-list-editor, .library-delete-dialog) :is(.focusable:focus-visible, .focusable.focused) {
+  box-shadow: 0 0 0 2px var(--secondary-color);
+  outline: none;
+  transform: none;
+}
+.desktop-browser #library .library-manage-actions-row,
+.desktop-browser #library .library-overlay :is(.library-list-editor, .library-delete-dialog) .library-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.desktop-browser #library .library-list-editor .library-dialog-field {
+  margin-top: 14px;
+  margin-bottom: 12px;
+  gap: 8px;
+}
+.desktop-browser #library .library-list-editor :is(.library-dialog-input, .library-dialog-textarea) {
+  min-height: 44px;
+  padding: 12px;
+  border-width: 1px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.desktop-browser #library .library-list-editor .library-dialog-textarea {
+  min-height: 100px;
+}
+.desktop-browser #library .library-list-editor .library-dialog-field-label {
+  position: static;
+  padding: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.desktop-browser #library .library-list-editor .library-outlined-field {
+  flex-direction: column-reverse;
+}
+.desktop-browser #library .library-list-editor .library-privacy-label {
+  font-size: 14px;
+  line-height: 1.4;
+}
+.desktop-browser #library .library-list-editor .library-privacy-row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.desktop-browser #library .library-list-editor .library-privacy-button {
+  min-height: 40px;
+  padding: 0 12px;
+  font-size: 14px;
+  transform: none;
+}
+.desktop-browser #library .library-delete-dialog .library-delete-actions .library-action-button {
+  width: auto;
+}
+.desktop-browser #library .library-saved-sync[aria-busy="true"] .material-icons {
+  animation: library-saved-sync-spin 1s linear infinite;
+}
+@keyframes library-saved-sync-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-browser #library .library-saved-sync[aria-busy="true"] .material-icons {
+    animation: none;
+  }
+}
+.desktop-browser #library .library-delete-dialog .library-dialog-subtitle {
+  font-size: 15px;
+  line-height: 1.45;
+}
+@media (max-width: 600px) {
+  .desktop-browser #library .library-overlay:has(:is(.library-manage-dialog, .library-list-editor, .library-delete-dialog)) {
+    align-items: flex-end;
+    padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+  }
+  .desktop-browser #library .library-overlay :is(.library-manage-dialog, .library-list-editor, .library-delete-dialog) {
+    max-height: min(85dvh, calc(100dvh - 24px));
+    padding: 16px;
+    border-radius: 18px;
+  }
+  .desktop-browser #library .library-manage-list-button,
+  .desktop-browser #library .library-overlay :is(.library-manage-dialog, .library-list-editor, .library-delete-dialog) .library-action-button,
+  .desktop-browser #library .library-list-editor .library-privacy-button {
+    min-height: 44px;
+  }
+  .desktop-browser #library .library-manage-actions-row,
+  .desktop-browser #library .library-overlay :is(.library-list-editor, .library-delete-dialog) .library-dialog-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .desktop-browser #library .library-saved-picker-row:has(:is(.library-saved-sync, .library-layout-toggle)) {
+    gap: 2px;
+  }
+  .desktop-browser #library .library-saved-picker-row:has(:is(.library-saved-sync, .library-layout-toggle)) .library-picker {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+  }
+  .desktop-browser #library .library-saved-picker-row:has(:is(.library-saved-sync, .library-layout-toggle)) .library-picker-anchor {
+    min-width: 0;
+    overflow: hidden;
+  }
 }

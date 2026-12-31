@@ -612,16 +612,12 @@ export const LibraryScreen = {
       });
       this.browserHorizontalTabScrollCleanup?.();
       this.browserHorizontalTabScrollCleanup = bindBrowserHorizontalTabScroll(this.container, [
-        { rowSelector: ".library-view-mode-row", tabSelector: ".library-view-mode-button" },
-        {
-          rowSelector: ".library-presentation-toggle",
-          tabSelector: ".library-presentation-button"
-        }
+        { rowSelector: ".library-view-mode-row", tabSelector: ".library-view-mode-button" }
       ]);
       this.libraryRailDragCleanup?.();
       this.libraryRailDragCleanup = bindHorizontalRailDragScroll({
         container: this.container,
-        trackSelector: ".library-view-mode-row, .library-actions-row, .library-presentation-toggle"
+        trackSelector: ".library-view-mode-row, .library-actions-row"
       });
     }
 
@@ -1109,7 +1105,6 @@ export const LibraryScreen = {
       const expanded = Boolean(this.libraryFilterMenuOpen);
       return `
         <section class="library-picker-groups library-saved-picker-groups" id="libraryPickerGroupsMount">
-          ${this.renderPresentationToggle(state)}
           <div class="library-picker-row library-saved-picker-row library-compact-picker-row library-primary-filter-row${toolbarClass}">
             ${typePickerMarkup}
             ${search}
@@ -1123,6 +1118,8 @@ export const LibraryScreen = {
                     aria-label="${escapeHtml(t("library_filter_toggle", {}, "Filters"))}">
               ${iconSvg(LIBRARY_FILTER_ICON, "library-filter-toggle-icon")}
             </button>
+            ${this.renderPresentationToggle(state)}
+            ${state.sourceMode === "trakt" ? this.renderSavedSyncButton(state) : ""}
             ${this.renderDownloadButton()}
             ${this.renderCalendarButton()}
           </div>
@@ -1306,24 +1303,17 @@ export const LibraryScreen = {
 
   renderPresentationToggle(state) {
     if (state.sourceMode !== "simkl") return "";
-    return `
-      <div class="library-presentation-toggle" role="group" aria-label="Library presentation">
-        <button class="library-presentation-button focusable${
-          state.presentationMode === LIBRARY_PRESENTATION_MODE.FLAT ? " selected" : ""
-        }"
-                data-action="selectLibraryPresentationMode" data-presentation-mode="flat"
-                aria-pressed="${state.presentationMode === LIBRARY_PRESENTATION_MODE.FLAT}">
-          Flat
-        </button>
-        <button class="library-presentation-button focusable${
-          state.presentationMode === LIBRARY_PRESENTATION_MODE.GROUPED ? " selected" : ""
-        }"
-                data-action="selectLibraryPresentationMode" data-presentation-mode="grouped"
-                aria-pressed="${state.presentationMode === LIBRARY_PRESENTATION_MODE.GROUPED}">
-          Grouped
-        </button>
-      </div>
-    `;
+    const grouped = state.presentationMode === LIBRARY_PRESENTATION_MODE.GROUPED;
+    const label = t("library_layout_grouped", {}, "Grouped layout");
+    const current = grouped ? label : t("library_layout_flat", {}, "Flat layout");
+    const icon = grouped
+      ? '<rect x="2" y="2" width="9" height="9" rx="2.5" fill="currentColor"/><rect x="13" y="2" width="9" height="9" rx="2.5" fill="currentColor"/><rect x="2" y="13" width="9" height="9" rx="2.5" fill="currentColor"/><rect x="13" y="13" width="9" height="9" rx="2.5" fill="currentColor"/>'
+      : '<rect x="2" y="3" width="20" height="8" rx="3" fill="currentColor"/><rect x="2" y="13" width="20" height="8" rx="3" fill="currentColor"/>';
+    return `<button class="library-layout-toggle library-toolbar-icon focusable" type="button"
+      data-action="selectLibraryPresentationMode" aria-label="${escapeHtml(label)}"
+      aria-pressed="${grouped}" title="${escapeHtml(current)}">
+      ${iconSvg(icon, "library-layout-icon")}
+    </button>`;
   },
 
   renderLibraryContentArea(state) {
@@ -1788,6 +1778,19 @@ export const LibraryScreen = {
   },
 
   syncRenderedPickerValues() {
+    const syncButton = this.container?.querySelector(
+      '[data-action="refreshLibrary"].library-saved-sync'
+    );
+    const state = this.controller?.getState?.();
+    if (syncButton instanceof HTMLElement && state) {
+      const label = state.isSyncing
+        ? t("library_syncing_btn", {}, "Syncing")
+        : t("library_sync_btn", {}, "Sync");
+      syncButton.disabled = Boolean(state.pendingOperation || state.isSyncing);
+      syncButton.setAttribute("aria-busy", String(Boolean(state.isSyncing)));
+      syncButton.setAttribute("aria-label", label);
+      syncButton.title = label;
+    }
     const valueByPicker = {
       list: this.controller.getSelectedListLabel(),
       type: this.controller.getSelectedTypeLabel(),
@@ -2058,22 +2061,40 @@ export const LibraryScreen = {
     return true;
   },
 
+  renderSavedSyncButton(state) {
+    const label = state.isSyncing
+      ? t("library_syncing_btn", {}, "Syncing")
+      : t("library_sync_btn", {}, "Sync");
+    return `<button class="library-saved-sync library-toolbar-icon focusable" type="button"
+      data-action="refreshLibrary" ${state.pendingOperation || state.isSyncing ? "disabled" : ""}
+      aria-busy="${Boolean(state.isSyncing)}"
+      aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">
+      <span class="material-icons" aria-hidden="true">refresh</span>
+    </button>`;
+  },
+
   renderActions(state) {
     if (state.sourceMode !== "trakt") {
       return "";
     }
     return `
       <section class="library-actions-row">
-        <button class="library-action-button focusable library-primary${state.showManageDialog ? " background-focused" : ""}"
+        <button class="library-action-button focusable library-primary${Platform.isBrowser() ? " library-manage-trigger" : ""}${state.showManageDialog ? " background-focused" : ""}"
                 data-action="openManageLists"
+                ${Platform.isBrowser() ? `type="button" aria-haspopup="dialog" aria-expanded="${Boolean(state.showManageDialog)}"` : ""}
                 ${state.pendingOperation || state.isSyncing ? "disabled" : ""}>
           ${escapeHtml(t("library_manage_lists", {}, "Manage Lists"))}
+          ${Platform.isBrowser() ? '<svg class="library-manage-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' : ""}
         </button>
-        <button class="library-action-button focusable library-primary"
+        ${
+          Platform.isBrowser()
+            ? ""
+            : `<button class="library-action-button focusable library-primary"
                 data-action="refreshLibrary"
                 ${state.pendingOperation || state.isSyncing ? "disabled" : ""}>
           ${escapeHtml(state.isSyncing ? t("library_syncing_btn", {}, "Syncing") : t("library_sync_btn", {}, "Sync"))}
-        </button>
+        </button>`
+        }
       </section>
     `;
   },
@@ -2085,9 +2106,9 @@ export const LibraryScreen = {
     const personalTabs = state.listTabs.filter((item) => item.type === "personal");
     return `
       <div class="library-overlay">
-        <section class="library-dialog library-manage-dialog">
+        <section class="library-dialog library-manage-dialog" role="dialog" aria-modal="true" aria-labelledby="libraryManageTitle">
           <div class="library-manage-stack">
-            <h3 class="library-dialog-title library-manage-title">${escapeHtml(t("library_manage_trakt_lists", {}, "Manage Trakt Lists"))}</h3>
+            <h3 id="libraryManageTitle" class="library-dialog-title library-manage-title">${escapeHtml(t("library_manage_trakt_lists", {}, "Manage Trakt Lists"))}</h3>
             ${state.errorMessage ? `<p class="library-dialog-error library-manage-error">${escapeHtml(state.errorMessage)}</p>` : ""}
             <div class="library-manage-list${personalTabs.length ? " has-items" : ""}">
               ${
@@ -2097,6 +2118,7 @@ export const LibraryScreen = {
                         (tab) => `
                     <button class="library-manage-list-button focusable${tab.key === state.manageSelectedListKey ? " selected" : ""}"
                             data-action="selectManageList"
+                            aria-pressed="${tab.key === state.manageSelectedListKey}"
                             data-list-key="${escapeHtml(tab.key)}"
                             ${state.pendingOperation ? "disabled" : ""}>
                       <span class="library-manage-list-label">${escapeHtml(tab.title)}</span>
@@ -2130,8 +2152,8 @@ export const LibraryScreen = {
     const editor = state.listEditorState;
     return `
       <div class="library-overlay">
-        <section class="library-dialog library-list-editor">
-          <h3 class="library-dialog-title">${escapeHtml(editor.mode === "create" ? t("library_list_create_dialog_title", {}, "Create List") : t("library_list_edit_dialog_title", {}, "Edit List"))}</h3>
+        <section class="library-dialog library-list-editor" role="dialog" aria-modal="true" aria-labelledby="libraryEditorTitle">
+          <h3 id="libraryEditorTitle" class="library-dialog-title">${escapeHtml(editor.mode === "create" ? t("library_list_create_dialog_title", {}, "Create List") : t("library_list_edit_dialog_title", {}, "Edit List"))}</h3>
           <label class="library-dialog-field library-outlined-field">
             <input class="library-dialog-input focusable"
                    data-editor-field="name"
@@ -2165,6 +2187,7 @@ export const LibraryScreen = {
             </div>
           </div>
           <div class="library-dialog-actions library-editor-actions">
+            ${Platform.isBrowser() ? `<button class="library-action-button focusable" data-action="cancelListEditor" ${state.pendingOperation ? "disabled" : ""}>${escapeHtml(t("common.cancel", {}, "Cancel"))}</button>` : ""}
             <button class="library-action-button focusable"
                     data-action="saveListEditor"
                     ${state.pendingOperation ? "disabled" : ""}>
@@ -2182,10 +2205,11 @@ export const LibraryScreen = {
     }
     return `
       <div class="library-overlay">
-        <section class="library-dialog library-delete-dialog">
-          <h3 class="library-dialog-title">${escapeHtml(t("library_delete_title", {}, "Delete this list?"))}</h3>
+        <section class="library-dialog library-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="libraryDeleteTitle">
+          <h3 id="libraryDeleteTitle" class="library-dialog-title">${escapeHtml(t("library_delete_title", {}, "Delete this list?"))}</h3>
           <p class="library-dialog-subtitle">${escapeHtml(t("library_delete_subtitle", {}, "This removes the list and all list items from Trakt."))}</p>
           <div class="library-dialog-actions library-delete-actions">
+            ${Platform.isBrowser() ? `<button class="library-action-button focusable" data-action="cancelDeleteList" ${state.pendingOperation ? "disabled" : ""}>${escapeHtml(t("common.cancel", {}, "Cancel"))}</button>` : ""}
             <button class="library-action-button focusable danger"
                     data-action="confirmDeleteList"
                     ${state.pendingOperation ? "disabled" : ""}>
@@ -2473,9 +2497,6 @@ export const LibraryScreen = {
     if (node.dataset.action === "togglePicker" && node.dataset.picker) {
       return `.library-picker-anchor[data-picker="${selectorValue(node.dataset.picker)}"]`;
     }
-    if (node.dataset.action === "selectLibraryPresentationMode" && node.dataset.presentationMode) {
-      return `.library-presentation-button[data-presentation-mode="${selectorValue(node.dataset.presentationMode)}"]`;
-    }
     if (node.dataset.action) {
       return `.focusable[data-action="${selectorValue(node.dataset.action)}"]`;
     }
@@ -2553,9 +2574,7 @@ export const LibraryScreen = {
       selector = `.library-picker-anchor[data-picker="${selectorValue(this.pendingPickerRestore)}"]`;
     } else if (this.pendingCloudSearchFocus) {
       selector = ".library-cloud-search-input.focusable";
-    } else if (
-      this.lastMainFocus?.matches?.(".library-picker-anchor, .library-presentation-button")
-    ) {
+    } else if (this.lastMainFocus?.matches?.(".library-picker-anchor, .library-layout-toggle")) {
       selector = this.getMainFocusSelector(this.lastMainFocus);
     } else if (state.lastFocusedPosterKey) {
       selector = `.library-grid-card[data-focus-key="${selectorValue(state.lastFocusedPosterKey)}"]`;
@@ -2708,7 +2727,7 @@ export const LibraryScreen = {
   getPickerRowFocusables() {
     return Array.from(
       this.container?.querySelectorAll(
-        ".library-picker-row .library-picker-anchor.focusable, .library-picker-row .library-clear-filters.focusable"
+        ".library-picker-row .library-picker-anchor.focusable, .library-picker-row .library-clear-filters.focusable, .library-picker-row .library-toolbar-icon.focusable"
       ) || []
     ).filter((node) => !node.disabled);
   },
@@ -2891,7 +2910,9 @@ export const LibraryScreen = {
   handleFilterRowHorizontalNavigation(event, current) {
     if (
       !current ||
-      !current.matches?.(".library-picker-anchor.focusable, .library-clear-filters.focusable") ||
+      !current.matches?.(
+        ".library-picker-anchor.focusable, .library-clear-filters.focusable, .library-toolbar-icon.focusable"
+      ) ||
       !current.closest?.(".library-picker-row")
     ) {
       return false;
@@ -3442,7 +3463,11 @@ export const LibraryScreen = {
     }
     if (action === "selectLibraryPresentationMode") {
       this.pendingPresentationModeScroll = true;
-      this.controller.selectPresentationMode(String(node.dataset.presentationMode || "flat"));
+      this.controller.selectPresentationMode(
+        this.controller.getState().presentationMode === LIBRARY_PRESENTATION_MODE.GROUPED
+          ? LIBRARY_PRESENTATION_MODE.FLAT
+          : LIBRARY_PRESENTATION_MODE.GROUPED
+      );
       return;
     }
     if (action === "refreshCloudLibrary") {
