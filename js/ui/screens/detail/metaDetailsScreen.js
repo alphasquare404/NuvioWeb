@@ -5242,6 +5242,7 @@ export const MetaDetailsScreen = {
     const handle = openRatingDialog({
       media,
       title: this.meta?.name || this.params?.fallbackTitle || "",
+      logoUrl: capTmdbImageSize(this.meta?.logo, "heroLogo"),
       state,
       onBack: () => {
         if (this.activeRatingDialog === handle) this.activeRatingDialog = null;
@@ -5278,6 +5279,7 @@ export const MetaDetailsScreen = {
     const handle = openRatingDialog({
       media,
       title: this.meta?.name || this.params?.fallbackTitle || "",
+      logoUrl: capTmdbImageSize(this.meta?.logo, "heroLogo"),
       subtitle: [`S${episodeKey.replace(":", "E")}`, episode.title || ""]
         .filter(Boolean)
         .join(" - "),

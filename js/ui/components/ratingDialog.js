@@ -76,6 +76,7 @@ function starSvg(className) {
 export function openRatingDialog({
   media,
   title,
+  logoUrl = "",
   subtitle = null,
   state,
   onFinished = () => {},
@@ -98,6 +99,12 @@ export function openRatingDialog({
   const titleEl = el("div", "rating-dialog-title", title || "");
   titleEl.dir = "auto";
   content.appendChild(titleEl);
+  if (logoUrl) {
+    const logo = el("img", "rating-dialog-logo");
+    logo.alt = title || "";
+    logo.addEventListener("load", () => titleEl.replaceWith(logo), { once: true });
+    logo.src = logoUrl;
+  }
   if (subtitle) content.appendChild(el("div", "rating-dialog-subtitle", subtitle));
 
   const score = el("div", "rating-score");
