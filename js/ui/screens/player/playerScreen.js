@@ -24,6 +24,16 @@ import { watchProgressRepository } from "../../../data/repository/watchProgressR
 import { prepareDecodeAudioFromGesture } from "../../../core/player/decodeAudioContext.js";
 import { normalizeTrackLanguageCode } from "../../../core/player/trackLanguage.js";
 import { BrowserOfflineDownloadOptions } from "../../components/browserOfflineDownloadOptions.js";
+import { createPlaybackRatingCard } from "../../components/playbackRatingCard.js";
+import { ratingProviderName } from "../../components/ratingDialog.js";
+import { ratingMediaReference, TrackingRatings } from "../../../core/tracking/trackingRatings.js";
+import { ProfileManager } from "../../../core/profile/profileManager.js";
+import { TmdbMetadataService } from "../../../core/tmdb/tmdbMetadataService.js";
+import {
+  isConfirmedSeriesFinale,
+  shouldOfferEndRating,
+  PausableCountdown
+} from "./playerEndRatingRules.js";
 import { openOfflinePlaybackInAnotherApp } from "../../components/browserOfflinePlaybackChoice.js";
 import { isOfflineMediaHandoffSupported } from "../../components/browserOfflineMediaHandoff.js";
 import { filterFilenameStreams } from "../../../core/streams/filenameStreamPolicy.js";
@@ -2470,6 +2480,22 @@ export const PlayerScreen = {
     this.pauseOverlayDelayMs = PAUSE_OVERLAY_DELAY_MS;
     this.pauseOverlayMetaRequestToken = Number(this.pauseOverlayMetaRequestToken || 0);
     this.pauseOverlayMeta = null;
+    this.endRatingCountdown?.cancel();
+    this.endRatingCountdown = null;
+    this.endRatingCard = null;
+    this.endRatingState = null;
+    this.endRatingOffered = false;
+    this.endRatingFinale = null;
+    this.endRatingFinaleRequested = false;
+    this.endRatingRawMeta = null;
+    this.endRatingGrace = null;
+    this.endRatingSaving = false;
+    this.endRatingInteractionToken = 0;
+    this.endRatingConfirmationUntil = 0;
+    this.endRatingSavedKinds = new Set();
+    this.nextEpisodeLaunchPromise = null;
+    this.endRatingHandlingEnded = false;
+    this.endRatingLaunchPromoted = false;
     this.nextEpisodeLaunching = false;
     this.nextEpisodeLaunchToken = Number(this.nextEpisodeLaunchToken || 0) + 1;
     this.nextEpisodeCardTriggered = false;
@@ -2646,6 +2672,16 @@ export const PlayerScreen = {
       void this.fetchSkipIntervals();
       void this.probePlaybackChapters();
       void this.hydratePauseOverlayMeta();
+      const ratingMount = this.playerMountToken;
+      if (
+        Environment.isBrowser() &&
+        PlayerSettingsStore.get().showEndRatingCard === true &&
+        TrackingRatings.source()
+      ) {
+        void TrackingRatings.refreshSource().then(() => {
+          if (this.isActiveMountToken(ratingMount)) this.syncEndRating();
+        });
+      }
       void this.loadPlaybackOriginalLanguage(mountToken, playerSettings);
     }
     this.renderEpisodePanel();
@@ -5258,7 +5294,9 @@ export const PlayerScreen = {
 
         <div id="playerPauseOverlay" class="player-pause-overlay hidden"></div>
 
-        <div id="playerNextEpisodeCard" class="player-next-episode-card hidden"></div>
+        <div id="playerEndActions" class="player-next-episode-card player-end-actions">
+          <div id="playerNextEpisodeCard" class="player-next-episode-slot hidden"></div>
+        </div>
 
         <div id="playerModalBackdrop" class="player-modal-backdrop hidden"></div>
         <div id="playerSubtitleDialog" class="player-modal player-subtitle-modal hidden"></div>
@@ -8548,6 +8586,8 @@ export const PlayerScreen = {
         return;
       }
       this.pauseOverlayMeta = this.buildPauseOverlayMeta(result.data);
+      this.endRatingRawMeta = result.data;
+      void this.resolveEndRatingFinale();
       this.updateBrowserDocumentTitle();
       this.renderPauseOverlay();
     } catch (error) {
@@ -8576,7 +8616,8 @@ export const PlayerScreen = {
       !this.isDialogOpen() &&
       !this.parentalGuideVisible &&
       !this.moreActionsVisible &&
-      !this.isNextEpisodeCardVisible()
+      !this.isNextEpisodeCardVisible() &&
+      this.endRatingCard?.element?.hidden !== false
     );
   },
 
@@ -9518,6 +9559,7 @@ export const PlayerScreen = {
   },
 
   cancelNextEpisodeLaunch() {
+    this.endRatingCountdown?.cancel();
     this.nextEpisodeLaunchToken = Number(this.nextEpisodeLaunchToken || 0) + 1;
     this.nextEpisodeLaunching = false;
     this.nextEpisodeTransitionMeta = null;
@@ -9536,15 +9578,285 @@ export const PlayerScreen = {
   async runNextEpisodeCountdown(token, selectedStream) {
     const sourceName = String(selectedStream?.name || selectedStream?.addonName || "").trim();
     this.nextEpisodeCardSourceName = sourceName;
-    for (let remaining = 3; remaining >= 1; remaining -= 1) {
+    const countdown = new PausableCountdown(3000);
+    this.endRatingCountdown = countdown;
+    if (this.endRatingState?.value && !this.endRatingOffered) countdown.pause();
+    const finished = await countdown.wait((remaining) => {
       if (!this.isNextEpisodeLaunchActive(token)) {
-        return false;
+        countdown.cancel();
+        return;
       }
       this.nextEpisodeCardCountdownSec = remaining;
       this.renderNextEpisodeCard();
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+    });
+    if (this.endRatingCountdown === countdown) this.endRatingCountdown = null;
+    return (finished || this.endRatingLaunchPromoted) && this.isNextEpisodeLaunchActive(token);
+  },
+
+  async resolveEndRatingFinale() {
+    if (PlayerSettingsStore.get().showEndRatingCard !== true) return;
+    const identity = this.buildPlaybackIdentityContext();
+    if (identity.itemType !== "series" || this.resolveNextEpisodeInfo() || this.offlineDownloadId)
+      return;
+    if (isConfirmedSeriesFinale(this.endRatingRawMeta, identity.season, identity.episode)) {
+      this.endRatingFinale = true;
+      return;
     }
-    return this.isNextEpisodeLaunchActive(token);
+    const media = ratingMediaReference(this.endRatingRawMeta || {}, {
+      ...this.params,
+      ...identity
+    });
+    if (this.endRatingFinaleRequested || !TrackingRatings.current(media).provider) return;
+    this.endRatingFinaleRequested = true;
+    const token = this.playerMountToken;
+    const profile = ProfileManager.getActiveProfileId();
+    const meta = await TmdbMetadataService.fetchSeriesFinale(identity).catch(() => null);
+    if (!this.isActiveMountToken(token) || profile !== ProfileManager.getActiveProfileId()) return;
+    this.endRatingFinale = isConfirmedSeriesFinale(meta, identity.season, identity.episode);
+  },
+
+  syncEndRating() {
+    const root = this.container?.querySelector("#playerEndActions");
+    if (!root || !Environment.isBrowser() || this.isExternalFrameMode()) return;
+    const hide = () => {
+      if (this.endRatingConfirmationUntil > Date.now()) return;
+      this.endRatingCard?.update(null);
+      if (!this.endRatingSaving && this.endRatingState?.value) {
+        this.endRatingState.value = null;
+        this.endRatingCountdown?.resume();
+        this.endRatingGrace?.resume();
+      }
+    };
+    if (
+      PlayerSettingsStore.get().showEndRatingCard !== true ||
+      this.endRatingOffered ||
+      !this.hasPresentedPlaybackFrame ||
+      this.loadingVisible ||
+      this.startupAudioGateActive ||
+      this.isDialogOpen() ||
+      this.pauseOverlayVisible ||
+      this.seekOverlayVisible ||
+      this.stillWatchingPromptVisible ||
+      this.partyDialogVisible ||
+      this.partyState?.()?.id ||
+      PlayerController.video?.duration === Infinity ||
+      globalThis.navigator?.onLine === false ||
+      !TrackingRatings.source() ||
+      this.isStartupErrorVisible()
+    ) {
+      hide();
+      return;
+    }
+    const identity = this.buildPlaybackIdentityContext();
+    const duration = Number(this.getPlaybackDurationSeconds());
+    const position = Number(this.getPlaybackCurrentSeconds());
+    if (
+      !["movie", "series"].includes(identity.itemType) ||
+      !Number.isFinite(duration) ||
+      duration <= 0 ||
+      (identity.itemType === "series" && (identity.season == null || !identity.episode))
+    ) {
+      hide();
+      return;
+    }
+    const next = identity.itemType === "series" ? this.resolveNextEpisodeInfo() : null;
+    const settings = PlayerSettingsStore.get();
+    const nextArgs = {
+      positionSeconds: position,
+      durationSeconds: duration,
+      skipIntervals: settings.skipIntroEnabled ? this.skipIntervals : [],
+      thresholdMode: settings.nextEpisodeThresholdMode,
+      thresholdPercent: settings.nextEpisodeThresholdPercent,
+      thresholdMinutesBeforeEnd: settings.nextEpisodeThresholdMinutesBeforeEnd
+    };
+    let eligible = false;
+    if (next?.hasAired) eligible = shouldShowNextEpisodeCardRule(nextArgs);
+    else if (position >= duration / 2) {
+      const chapters = this.getProbeChapters();
+      const cached = this.endRatingChapterCache;
+      if (
+        !cached ||
+        cached.chapters !== chapters ||
+        cached.duration !== duration ||
+        cached.type !== identity.itemType
+      ) {
+        this.endRatingChapterCache = {
+          chapters,
+          duration,
+          type: identity.itemType,
+          intervals: mapChaptersToSkipIntervals(chapters, {
+            durationSeconds: duration,
+            isMovie: identity.itemType === "movie"
+          })
+        };
+      }
+      eligible = shouldOfferEndRating({
+        position,
+        duration,
+        intervals: [...(this.skipIntervals || []), ...this.endRatingChapterCache.intervals]
+      });
+    }
+    if (!eligible) {
+      hide();
+      return;
+    }
+    if (identity.itemType === "series" && !next) void this.resolveEndRatingFinale();
+    const params = { ...this.params, ...identity };
+    const meta = {
+      ...(this.endRatingRawMeta || {}),
+      name: this.params?.playerTitle || this.params?.itemTitle || "",
+      imdbId: identity.imdbId,
+      tmdbId: identity.tmdbId,
+      traktId: identity.traktId
+    };
+    const candidates =
+      identity.itemType === "movie"
+        ? [{ kind: "movie", media: ratingMediaReference(meta, params) }]
+        : [
+            {
+              kind: "episode",
+              media: ratingMediaReference(meta, params, {
+                id: this.params?.videoId,
+                season: identity.season,
+                episode: identity.episode,
+                title: this.params?.episodeTitle
+              })
+            },
+            ...(this.endRatingFinale
+              ? [{ kind: "series", media: ratingMediaReference(meta, params) }]
+              : [])
+          ];
+    const targets = candidates.filter(({ kind, media }) => {
+      const current = TrackingRatings.current(media);
+      return !this.endRatingSavedKinds?.has(kind) && current.provider && current.rating == null;
+    });
+    if (!targets.length) {
+      hide();
+      return;
+    }
+    if (!this.endRatingCard) {
+      const token = this.playerMountToken;
+      const profile = ProfileManager.getActiveProfileId();
+      const active = () =>
+        this.isActiveMountToken(token) && profile === ProfileManager.getActiveProfileId();
+      this.endRatingCard = createPlaybackRatingCard({
+        onSelect: (value) => {
+          if (!active()) return;
+          this.endRatingState.value = value;
+          this.endRatingState.error = false;
+          this.endRatingState.message = "";
+          this.endRatingCountdown?.pause();
+          this.endRatingGrace?.pause();
+          this.syncEndRatingCard();
+        },
+        onChooseTarget: (kind) => {
+          if (!active() || !this.endRatingState.targets.some((target) => target.kind === kind))
+            return;
+          this.endRatingState.selectedKind = kind;
+          this.endRatingState.value = null;
+          this.endRatingState.error = false;
+          this.endRatingState.message = "";
+          this.endRatingCountdown?.resume();
+          this.endRatingGrace?.resume();
+          this.syncEndRatingCard();
+        },
+        onDismiss: () => {
+          if (!active()) return;
+          this.endRatingInteractionToken++;
+          this.endRatingOffered = true;
+          this.endRatingCountdown?.resume();
+          this.endRatingGrace?.resume();
+          this.endRatingCard.update(null);
+        },
+        onSave: async () => {
+          if (!active() || this.endRatingSaving || !this.endRatingState?.value) return;
+          const target = this.endRatingState.targets.find(
+            (entry) => entry.kind === this.endRatingState.selectedKind
+          );
+          if (!target) return;
+          this.endRatingSaving = true;
+          const interaction = ++this.endRatingInteractionToken;
+          this.endRatingState.error = false;
+          this.endRatingState.message = "";
+          this.syncEndRatingCard();
+          let result;
+          try {
+            result = await TrackingRatings.rate(target.media, this.endRatingState.value);
+          } catch (_) {}
+          if (!active() || interaction !== this.endRatingInteractionToken) return;
+          this.endRatingSaving = false;
+          if (result?.saved) {
+            this.endRatingSavedKinds.add(target.kind);
+            this.endRatingState.targets = this.endRatingState.targets.filter(
+              (entry) => entry.kind !== target.kind
+            );
+            this.endRatingState.selectedKind = this.endRatingState.targets[0]?.kind;
+            this.endRatingState.value = null;
+            this.endRatingState.message = t("rating_saved", {}, "Rating saved");
+            this.endRatingOffered = !this.endRatingState.targets.length;
+            if (this.endRatingOffered) {
+              this.endRatingConfirmationUntil = Date.now() + 1200;
+              this.endRatingCard.update({ targets: [], message: this.endRatingState.message });
+              setTimeout(() => {
+                if (active()) {
+                  this.endRatingConfirmationUntil = 0;
+                  this.endRatingCard?.update(null);
+                }
+              }, 1200);
+            } else this.syncEndRatingCard();
+            this.endRatingCountdown?.resume();
+            this.endRatingGrace?.resume();
+          } else {
+            this.endRatingState.error = true;
+            const provider = ratingProviderName(TrackingRatings.source());
+            this.endRatingState.message = t(
+              "rating_failed",
+              [provider],
+              "Could not update your rating"
+            );
+            this.syncEndRatingCard();
+          }
+        }
+      });
+      root.prepend(this.endRatingCard.element);
+    }
+    const previous = this.endRatingState;
+    const selectedKind = targets.some((target) => target.kind === previous?.selectedKind)
+      ? previous.selectedKind
+      : targets[0].kind;
+    this.endRatingState = {
+      targets,
+      selectedKind,
+      value: previous?.selectedKind === selectedKind ? previous.value : null,
+      error: previous?.error,
+      message: previous?.message
+    };
+    this.syncEndRatingCard();
+  },
+
+  syncEndRatingCard() {
+    const state = this.endRatingState;
+    if (!state || !this.endRatingCard) return;
+    this.endRatingCard.update({
+      targets: state.targets.map(({ kind, media }) => ({
+        kind,
+        label: t(`player_rate_${kind}`, {}, `Rate ${kind}`),
+        detail:
+          kind === "episode"
+            ? [
+                `S${media.season}E${media.episode}`,
+                this.getDisplayEpisodeTitle() || media.episodeTitle
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : ""
+      })),
+      selectedKind: state.selectedKind,
+      value: state.value,
+      busy: this.endRatingSaving,
+      error: state.error,
+      message: state.message
+    });
   },
 
   maybeAutoplayNextEpisode() {
@@ -9900,6 +10212,38 @@ export const PlayerScreen = {
   },
 
   async playNextEpisode({ userInitiated = false } = {}) {
+    if (this.nextEpisodeLaunchPromise) {
+      if (userInitiated) {
+        this.endRatingInteractionToken++;
+        this.endRatingSaving = false;
+        this.endRatingOffered = true;
+        this.endRatingCard?.update(null);
+        this.endRatingLaunchPromoted = true;
+        this.endRatingCountdown?.cancel();
+        this.endRatingGrace?.cancel();
+        this.endRatingOffered = true;
+        this.endRatingCard?.update(null);
+      }
+      return this.nextEpisodeLaunchPromise;
+    }
+    this.endRatingLaunchPromoted = false;
+    if (userInitiated) {
+      this.endRatingInteractionToken++;
+      this.endRatingSaving = false;
+      this.endRatingOffered = true;
+      this.endRatingCard?.update(null);
+      this.endRatingGrace?.cancel();
+    }
+    const launch = this.performNextEpisodeLaunch({ userInitiated });
+    this.nextEpisodeLaunchPromise = launch;
+    try {
+      return await launch;
+    } finally {
+      if (this.nextEpisodeLaunchPromise === launch) this.nextEpisodeLaunchPromise = null;
+    }
+  },
+
+  async performNextEpisodeLaunch({ userInitiated = false } = {}) {
     if (this.offlineDownloadId) {
       await this.loadOfflinePlayerLibrary();
       const current = this.episodes.findIndex(
@@ -9958,6 +10302,14 @@ export const PlayerScreen = {
       const selectedStream = resolution.selectedStream || null;
 
       if (!selectedStream) {
+        if (
+          !userInitiated &&
+          !this.endRatingLaunchPromoted &&
+          this.endRatingState?.value &&
+          !this.endRatingOffered
+        ) {
+          if (!(await this.runNextEpisodeCountdown(launchToken, null))) return false;
+        }
         console.warn("Next episode auto-selection did not find a stream; opening picker", {
           videoId: nextEpisode.videoId,
           totalStreams: streamItems.length,
@@ -9976,6 +10328,7 @@ export const PlayerScreen = {
       this.nextEpisodeCardSearching = false;
       if (
         !userInitiated &&
+        !this.endRatingLaunchPromoted &&
         !(await this.runNextEpisodeCountdown(launchToken, bestStreamCandidate))
       ) {
         return false;
@@ -9985,9 +10338,10 @@ export const PlayerScreen = {
       );
       const followingEpisode =
         nextEpisodeIndex >= 0 ? this.episodes[nextEpisodeIndex + 1] || null : null;
-      this.consecutiveAutoPlayCount = userInitiated
-        ? 0
-        : Number(this.consecutiveAutoPlayCount || 0) + 1;
+      this.consecutiveAutoPlayCount =
+        userInitiated || this.endRatingLaunchPromoted
+          ? 0
+          : Number(this.consecutiveAutoPlayCount || 0) + 1;
       this.nextEpisodeTransitionMeta = {
         title: this.params?.playerTitle || this.params?.itemTitle || this.params?.itemId || "Nuvio",
         subtitle: nextEpisode.episodeTitle || nextEpisode.episodeLabel || "",
@@ -12945,7 +13299,12 @@ export const PlayerScreen = {
       .filter(Boolean)
       .join(" · ");
     const titleLine = nextEpisode.episodeTitle || nextEpisode.episodeLabel || "";
-    const canStart = nextEpisode.hasAired && !this.nextEpisodeLaunching;
+    const canStart =
+      nextEpisode.hasAired &&
+      (!this.nextEpisodeLaunching ||
+        Boolean(this.endRatingCountdown) ||
+        Boolean(this.endRatingCard && !this.endRatingCard.element.hidden)) &&
+      !this.nextEpisodeTransitionMeta;
     const statusText = nextEpisode.hasAired
       ? t("next_episode_play_next", {}, "Play next")
       : t("next_episode_unaired", {}, "Unaired");
@@ -12990,7 +13349,7 @@ export const PlayerScreen = {
           ${dismissMarkup}
         </div>
         ${
-          !this.nextEpisodeLaunching
+          !this.nextEpisodeLaunching || this.endRatingCountdown
             ? `<div class="player-next-episode-pill${canStart ? " is-playable" : ""}">
           <span class="player-next-episode-pill-icon">&#9654;</span>
           <span class="player-next-episode-pill-text">${escapeHtml(statusText)}</span>
@@ -13070,6 +13429,7 @@ export const PlayerScreen = {
     this.renderChapterMarkers();
     this.renderSkipIntroButton();
     this.syncPlayerOverlayLayoutState();
+    this.syncEndRating();
     this.maybeAutoplayNextEpisode();
 
     const clock = uiRefs.clock;
@@ -23551,6 +23911,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
   },
 
   async onKeyDown(event) {
+    if (event?.target?.closest?.("[data-player-rating-card]")) return false;
     const fallback = event.target?.closest?.("[data-action='labelFallbackReason']");
     if (fallback && ["Enter", " "].includes(event.key)) {
       event.preventDefault();
@@ -24105,6 +24466,8 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
 
   async handlePlaybackEnded() {
     if (PlayerController.isClientRemuxRestoring()) return;
+    if (this.endRatingHandlingEnded) return;
+    this.endRatingHandlingEnded = true;
     this.markPlaybackProgress();
     this.stopMediaServerSession();
     this.clearSeekLoading({ hideBuffering: true });
@@ -24115,10 +24478,16 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     }
     this.clearPlaybackStallGuard();
     this.releaseStartupAudioGate({ resume: false });
+    let attemptedLaunch = false;
+    if (this.nextEpisodeLaunchPromise) {
+      attemptedLaunch = true;
+      const handled = await this.nextEpisodeLaunchPromise;
+      if (!this.isActiveMountToken(mountToken) || handled) return;
+    }
     const settings = PlayerSettingsStore.get();
     const autoplayEnabled = Boolean(settings.autoplayNextEpisode);
     const canAutoplayNext = autoplayEnabled && this.hasPlaybackReachedNaturalEnd();
-    if (canAutoplayNext) {
+    if (canAutoplayNext && !attemptedLaunch) {
       const nextEpisode = this.resolveNextEpisodeInfo();
       if (
         shouldEnterStillWatchingPrompt({
@@ -24130,6 +24499,7 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
         })
       ) {
         this.enterStillWatchingPromptMode();
+        this.endRatingHandlingEnded = false;
         return;
       }
       const nextEpisodeHandled = await this.playNextEpisode({ userInitiated: false });
@@ -24138,6 +24508,28 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
       }
     }
 
+    if (PlayerSettingsStore.get().showEndRatingCard === true && !this.endRatingOffered) {
+      const grace = new PausableCountdown(5000);
+      this.endRatingGrace = grace;
+      this.syncEndRating();
+      const waitedForRating =
+        this.endRatingCard && !this.endRatingCard.element.hidden && !this.endRatingOffered;
+      if (waitedForRating) {
+        if (this.endRatingState.value) grace.pause();
+        await grace.wait();
+      }
+      if (this.endRatingGrace === grace) this.endRatingGrace = null;
+      if (!this.isActiveMountToken(mountToken)) return;
+      if (this.nextEpisodeLaunchPromise) {
+        const handled = await this.nextEpisodeLaunchPromise;
+        if (!this.isActiveMountToken(mountToken) || handled) return;
+      }
+      if (waitedForRating && !this.hasPlaybackReachedNaturalEnd()) {
+        this.endRatingHandlingEnded = false;
+        return;
+      }
+      this.endRatingCard?.update(null);
+    }
     if (this.params?.itemId) {
       this.navigateBackToStreamScreen({ preferOrigin: true });
       return;
@@ -24153,9 +24545,16 @@ ${!Environment.isBrowser() ? `<button type="button" class="player-episode-stream
     this.renderControlButtons();
     this.renderNextEpisodeCard();
     this.updateUiTick();
+    this.endRatingHandlingEnded = false;
   },
 
   cleanup({ preserveStartupLoading = false } = {}) {
+    this.endRatingInteractionToken++;
+    this.endRatingCountdown?.cancel();
+    this.endRatingGrace?.cancel();
+    this.endRatingCard?.update(null);
+    this.nextEpisodeLaunchPromise = null;
+    this.endRatingHandlingEnded = false;
     if (this.params?.discoveryId) autoplayDiscovery(this.params.discoveryId)?.cancel();
     this.endSourceWatch?.();
     this.closeOfflineDownloadOptions?.();

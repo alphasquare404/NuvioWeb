@@ -141,6 +141,7 @@ test("offline next selects the next downloaded episode without querying addon st
   const next = { season: 1, episode: 3, offlineDownloadId: "local3" };
   let played;
   const ctx = {
+    ...method("async performNextEpisodeLaunch({ userInitiated = false } = {})"),
     offlineDownloadId: "local2",
     params: { season: 1, episode: 2 },
     episodes: [{ season: 1, episode: 2 }, next],

@@ -884,6 +884,19 @@ test("next episode searches in the card, opens only at handoff, and keeps Back r
     playerStreamProbeKey: (stream) => stream.id,
     streamDirectPlaybackUrl: (stream) => stream.url,
     PlayerController: { flushCurrentProgress: async () => {}, pushProgressIfDue() {} },
+    PausableCountdown: class {
+      cancelled = false;
+      cancel() {
+        this.cancelled = true;
+      }
+      async wait(onTick) {
+        for (let seconds = 3; seconds > 0 && !this.cancelled; seconds--) {
+          onTick(seconds);
+          await new Promise((resolve) => timers.push(resolve));
+        }
+        return !this.cancelled;
+      }
+    },
     Router: {
       getCurrent: () => "player",
       navigate: async (...args) => {
@@ -897,6 +910,7 @@ test("next episode searches in the card, opens only at handoff, and keeps Back r
   };
   const ctx = {
     ...method("async playNextEpisode({ userInitiated = false } = {})", dependencies),
+    ...method("async performNextEpisodeLaunch({ userInitiated = false } = {})", dependencies),
     ...method("async runNextEpisodeCountdown(", dependencies),
     ...method("isNextEpisodeLaunchActive(", dependencies),
     ...method("updateLoadingVisibility()", dependencies),

@@ -21640,6 +21640,47 @@ html[data-layout="mobile"]
 
 .desktop-browser #player[data-player-orientation="landscape"] #playerUiRoot.controls-visible .player-next-episode-card { bottom: max(var(--player-action-controls-open-bottom), calc(var(--browser-safe-area-bottom) + 20px)); }
 
+.desktop-browser #player .player-end-actions {
+  right: max(16px, env(safe-area-inset-right, 0px));
+  left: auto;
+  bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  width: min(340px, calc(100% - 32px));
+}
+
+.desktop-browser #player #playerUiRoot.controls-visible .player-end-actions {
+  bottom: var(--player-action-controls-open-bottom);
+}
+
+.desktop-browser #player[data-player-orientation="landscape"] .player-end-actions {
+  right: calc(var(--browser-safe-area-right) + 16px);
+  bottom: calc(var(--browser-safe-area-bottom) + 20px);
+  width: min(340px, calc(100% - var(--browser-safe-area-left) - var(--browser-safe-area-right) - 32px));
+}
+
+.desktop-browser #player[data-player-orientation="landscape"] #playerUiRoot.controls-visible .player-end-actions {
+  bottom: max(var(--player-action-controls-open-bottom), calc(var(--browser-safe-area-bottom) + 20px));
+}
+
+@media (orientation: portrait) {
+  .desktop-browser #player .player-end-actions {
+    right: max(14px, env(safe-area-inset-right, 0px));
+    left: max(14px, env(safe-area-inset-left, 0px));
+    width: auto;
+  }
+
+  .desktop-browser #player:not([data-player-orientation="landscape"]) .player-rating-card {
+    max-width: none;
+  }
+
+  .desktop-browser #player:not([data-player-orientation="landscape"]) #playerUiRoot:has(.player-rating-card:not([hidden])):has(.player-skip-intro:not(.hidden)) .player-end-actions {
+    bottom: calc(var(--browser-safe-area-bottom, 0px) + 74px);
+  }
+
+  .desktop-browser #player:not([data-player-orientation="landscape"]) #playerUiRoot.controls-visible:has(.player-rating-card:not([hidden])):has(.player-skip-intro:not(.hidden)) .player-end-actions {
+    bottom: calc(var(--player-action-controls-open-bottom) + 54px);
+  }
+}
+
 /* ---------------------------------------------------------------------------
    Wide desktop page frame.
 

@@ -11075,6 +11075,11 @@ export const SettingsScreen = {
         onSelect: (option) => TraktSettingsStore.setContinueWatchingDaysCap(Number(option.id))
       });
     });
+    this.actionMap.set("tracking:desktop:endRating", () => {
+      PlayerSettingsStore.set({
+        showEndRatingCard: PlayerSettingsStore.get().showEndRatingCard !== true
+      });
+    });
     this.actionMap.set("tracking:desktop:comments", () => {
       TraktSettingsStore.setShowMetaComments(!settings.showMetaComments);
     });
@@ -11209,6 +11214,16 @@ export const SettingsScreen = {
         : ""
     ].filter(Boolean);
     const behaviorRows = [
+      this.renderToggleRow({
+        focusKey: "tracking:desktop:endRating",
+        title: t("tracking_end_rating_title", {}, "End-of-playback rating"),
+        subtitle: t(
+          "tracking_end_rating_description",
+          {},
+          "Offer a rating near the end when a tracking source is selected."
+        ),
+        checked: PlayerSettingsStore.get().showEndRatingCard === true
+      }),
       traktConnected
         ? this.renderActionRow({
             focusKey: "tracking:desktop:cw",

@@ -3,8 +3,10 @@ import {
   normalizeTmdbLanguageCode,
   TmdbSettingsStore
 } from "../../data/local/tmdbSettingsStore.js";
+import { TmdbService } from "./tmdbService.js";
 
 const TMDB_BASE_URL = "https://api.themoviedb.org/3";
+const SERIES_FINALE_REQUEST_TIMEOUT_MS = 8000;
 const TMDB_IMAGE_SIZES = {
   poster: "w342",
   // A portrait hero fills a phone screen with this one image, so it needs more
@@ -251,6 +253,51 @@ function selectAgeRating(data = {}, type = "movie") {
 }
 
 export const TmdbMetadataService = {
+  async fetchSeriesFinale({ tmdbId, imdbId } = {}) {
+    const apiKey = getEffectiveTmdbApiKey();
+    if (!TmdbSettingsStore.get().enabled || !apiKey) return null;
+
+    const id = /^(?:tmdb:)?([1-9]\d*)$/i.exec(String(tmdbId || "").trim())?.[1];
+    const imdb = /^tt\d+$/i.test(String(imdbId || "").trim()) ? String(imdbId).trim() : "";
+    if (!id && !imdb) return null;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), SERIES_FINALE_REQUEST_TIMEOUT_MS);
+    try {
+      const resolvedId =
+        id || (await TmdbService.ensureTmdbId(imdb, "series", { signal: controller.signal }));
+      if (!/^[1-9]\d*$/.test(String(resolvedId || ""))) return null;
+
+      const url = `${TMDB_BASE_URL}/tv/${encodeURIComponent(resolvedId)}?api_key=${encodeURIComponent(apiKey)}`;
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) return null;
+
+      const data = await response.json();
+      const status = String(data?.status || "")
+        .trim()
+        .toLowerCase();
+      const season = Number(data?.last_episode_to_air?.season_number);
+      const episode = Number(data?.last_episode_to_air?.episode_number);
+      if (
+        !["ended", "canceled"].includes(status) ||
+        !Number.isInteger(season) ||
+        season <= 0 ||
+        !Number.isInteger(episode) ||
+        episode <= 0
+      )
+        return null;
+
+      return {
+        status: status === "ended" ? "Ended" : "Canceled",
+        last_episode_to_air: { season_number: season, episode_number: episode }
+      };
+    } catch (_) {
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
+  },
+
   async fetchEnrichment({ tmdbId, contentType, language = null } = {}) {
     const settings = TmdbSettingsStore.get();
     const apiKey = getEffectiveTmdbApiKey();

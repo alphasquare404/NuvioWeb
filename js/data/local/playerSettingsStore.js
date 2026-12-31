@@ -56,6 +56,7 @@ const DEFAULTS = {
   loadingOverlayEnabled: true,
   showPlayerLoadingStatus: true,
   pauseOverlayEnabled: true,
+  showEndRatingCard: false,
   parentalGuideEnabled: true,
   autoSkipSegmentTypes: [],
   addonSubtitleStartupMode: "ALL_SUBTITLES",
@@ -401,6 +402,7 @@ export function normalizePlayerSettings(settings = {}) {
     loadingOverlayEnabled: persistentSettings.loadingOverlayEnabled !== false,
     showPlayerLoadingStatus: persistentSettings.showPlayerLoadingStatus !== false,
     pauseOverlayEnabled: persistentSettings.pauseOverlayEnabled !== false,
+    showEndRatingCard: persistentSettings.showEndRatingCard === true,
     parentalGuideEnabled: persistentSettings.parentalGuideEnabled !== false,
     autoSkipSegmentTypes: [
       ...new Set(

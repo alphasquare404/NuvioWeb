@@ -2742,6 +2742,11 @@
   <string name="rating_rate">Beri rating</string>
   <string name="rating_your_rating">Rating Anda</string>
   <string name="rating_rate_episode">Beri rating episode</string>
+  <string name="player_rate_movie">Beri rating film ini</string>
+  <string name="player_rate_episode">Beri rating episode ini</string>
+  <string name="player_rate_series">Beri rating serial ini</string>
+  <string name="tracking_end_rating_title">Rating di akhir pemutaran</string>
+  <string name="tracking_end_rating_description">Tawarkan rating menjelang akhir jika sumber pelacakan dipilih.</string>
   <string name="rating_rated">Dinilai %1$s/10</string>
   <string name="rating_value">%1$s dari 10</string>
   <string name="rating_syncs_to">Ditampilkan dari %1$s · disimpan ke semua tracker terhubung</string>

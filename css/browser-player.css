@@ -22,6 +22,25 @@
   font: inherit;
   color: inherit;
 }
+.desktop-browser
+  #player
+  #playerUiRoot.player-presentation
+  .player-rating-card
+  .player-rating-card-save,
+.desktop-browser
+  #player
+  #playerUiRoot.player-presentation
+  .player-rating-card
+  .player-rating-card-target[aria-pressed="true"] {
+  color: #111;
+}
+.desktop-browser
+  #player
+  #playerUiRoot.player-presentation
+  .player-rating-card
+  .player-rating-card-save:disabled {
+  color: #666;
+}
 .desktop-browser #player #playerUiRoot.player-presentation.nv-player button {
   -webkit-tap-highlight-color: transparent;
 }

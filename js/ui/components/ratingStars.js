@@ -30,7 +30,12 @@ function starSvg(className) {
   return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${STAR_PATH}" fill="currentColor"/></svg>`;
 }
 
-export function createRatingStars({ value = 0, onSelect = () => {} } = {}) {
+export function createRatingStars({
+  value = 0,
+  onSelect = () => {},
+  showHeading = true,
+  toggleSelection = true
+} = {}) {
   let currentValue = Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
   let busy = false;
 
@@ -42,7 +47,7 @@ export function createRatingStars({ value = 0, onSelect = () => {} } = {}) {
   head.appendChild(el("span", "rating-menu-title", t("rating_your_rating", {}, "Your rating")));
   const valueEl = el("span", "rating-menu-value");
   head.appendChild(valueEl);
-  root.appendChild(head);
+  if (showHeading) root.appendChild(head);
 
   const stars = el("div", "rating-stars rating-stars-compact");
   stars.setAttribute("role", "slider");
@@ -86,7 +91,7 @@ export function createRatingStars({ value = 0, onSelect = () => {} } = {}) {
     if (busy) return;
     const next = nextValue == null ? null : Math.min(STAR_MAX, Math.max(1, Math.round(nextValue)));
     const nextNumber = next == null ? 0 : next;
-    const removes = currentValue > 0 && nextNumber === Math.round(currentValue);
+    const removes = toggleSelection && currentValue > 0 && nextNumber === Math.round(currentValue);
     void onSelect(removes ? null : next);
   }
 
