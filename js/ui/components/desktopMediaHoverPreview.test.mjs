@@ -129,9 +129,10 @@ test("hover preview actions copy the Detail hero primary and circle buttons", as
   assert.ok(!actionsLine.includes(">info<"));
   assert.ok(
     actionsLine.includes(
-      'data-hover-preview-trailer aria-label="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}" title="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}"><img class="desktop-media-hover-preview-action-icon" src="assets/icons/trailer_play_button.svg" alt="" aria-hidden="true" /></button>'
+      'data-hover-preview-trailer aria-label="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}" title="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}">${TRAILER_ICON_HTML}</button>'
     )
   );
+  assert.match(source, /src="assets\/icons\/trailer_play_button\.svg"/);
   assert.ok(
     actionsLine.includes(
       'data-hover-preview-library aria-label="${escapeHtml(t("detail.addToLibrary", {}, "Add to Library"))}" title="${escapeHtml(t("detail.addToLibrary", {}, "Add to Library"))}"><img class="desktop-media-hover-preview-action-icon" src="assets/icons/library_add_plus.svg" alt="" aria-hidden="true" /></button>'
@@ -140,6 +141,16 @@ test("hover preview actions copy the Detail hero primary and circle buttons", as
   assert.ok(!actionsLine.includes('material-icons">play_arrow'));
   assert.ok(!actionsLine.includes('material-icons">add'));
   assert.match(source, /library_check\.svg/);
+
+  assert.match(source, /renderLoadingIndicator/);
+  assert.match(source, /setHoverTrailerButtonState/);
+  assert.match(source, /detail\.trailerLoading/);
+  assert.match(source, /detail\.noTrailers/);
+  assert.ok(!/textContent\s*=\s*"Loading trailer/.test(source));
+  assert.ok(!/textContent\s*=\s*"Trailer unavailable"/.test(source));
+  assert.match(source, /classList\.toggle\("is-loading"/);
+  assert.match(source, /classList\.toggle\("is-unavailable"/);
+  assert.match(source, /SIMKL_DESTRUCTIVE_REMOVAL_REQUIRED/);
 
   const primary =
     /\.desktop-browser \.desktop-media-hover-preview-actions \.desktop-media-hover-preview-primary \{([^}]*)\}/.exec(

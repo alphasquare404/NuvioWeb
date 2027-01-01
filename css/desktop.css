@@ -11319,6 +11319,8 @@ html[data-nav-placement="bottom"].desktop-browser
 .desktop-browser .desktop-media-hover-preview-actions .desktop-media-hover-preview-primary { height: 46px; min-height: 46px; padding: 0 20px; border: 1px solid transparent; border-radius: 23px; background: #fff; color: #000; font-size: 16px; font-weight: 600; line-height: 1; gap: 9px; }
 .desktop-browser .desktop-media-hover-preview-actions .desktop-media-hover-preview-secondary, .desktop-browser .desktop-media-hover-preview-actions .desktop-media-hover-preview-library { box-sizing: border-box; flex: 0 0 42px; width: 42px; min-width: 42px; height: 42px; min-height: 42px; padding: 0; border: 1px solid rgba(255,255,255,.16); border-radius: 50%; background: rgb(18 22 28 / .76); color: #fff; font-size: 18px; }
 .desktop-browser .desktop-media-hover-preview-actions .desktop-media-hover-preview-action-icon { width: 18px; height: 18px; flex: 0 0 auto; filter: brightness(0) invert(1); }
+.desktop-browser .desktop-media-hover-preview-actions .desktop-media-hover-preview-spinner { width: 18px; height: 18px; color: #fff; }
+.desktop-browser .desktop-media-hover-preview-actions .desktop-media-hover-preview-secondary.is-loading:disabled { opacity: 1; cursor: progress; }
 .desktop-browser .desktop-media-hover-preview-actions button:disabled { cursor: default; opacity: .62; }
 .desktop-browser .desktop-media-hover-preview-actions button:focus-visible { outline: 2px solid var(--secondary-color); outline-offset: 2px; }
 .desktop-browser .home-screen-shell.desktop-navigation-enabled.home-layout-modern .home-modern-catalogs .home-poster-card.desktop-hover-preview-active .home-poster-frame { transform: none; border-color: transparent; box-shadow: none; }
@@ -15406,6 +15408,22 @@ html:not([data-nav-placement="top"])
   .discover-filter-shell {
   flex: 1 1 0;
   min-width: 0;
+}
+
+/* Keep the folded filter trigger at the far right, including layouts where
+   the Library row's desktop-only auto margin does not apply. */
+.desktop-browser
+  .discover-shell.desktop-navigation-enabled
+  .library-primary-filter-row
+  > .library-picker {
+  margin-right: 0;
+}
+
+.desktop-browser
+  .discover-shell.desktop-navigation-enabled
+  .library-primary-filter-row
+  .library-filter-toggle {
+  margin-left: auto;
 }
 
 /* The row's own bottom margin is off so the folded-out row can sit against it,

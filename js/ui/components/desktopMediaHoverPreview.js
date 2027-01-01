@@ -1,4 +1,5 @@
 import { I18n } from "../../i18n/index.js";
+import { renderLoadingIndicator } from "./loadingIndicator.js";
 
 const HOVER_DELAY_MS = 2000;
 
@@ -14,6 +15,34 @@ function escapeHtml(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
+}
+
+const TRAILER_ICON_HTML = `<img class="desktop-media-hover-preview-action-icon" src="assets/icons/trailer_play_button.svg" alt="" aria-hidden="true" />`;
+
+// The action row is icon-only, so trailer loading and failure must be carried
+// by the glyph and the accessible name rather than button text.
+function setHoverTrailerButtonState(button, state) {
+  const loading = state === "loading";
+  const unavailable = state === "unavailable";
+  button.classList.toggle("is-loading", loading);
+  button.classList.toggle("is-unavailable", unavailable);
+  button.disabled = loading || unavailable;
+  if (loading) {
+    button.setAttribute("aria-busy", "true");
+    button.innerHTML = renderLoadingIndicator({
+      className: "desktop-media-hover-preview-spinner"
+    });
+  } else {
+    button.removeAttribute("aria-busy");
+    button.innerHTML = TRAILER_ICON_HTML;
+  }
+  const label = loading
+    ? t("detail.trailerLoading", {}, "Loading trailer...")
+    : unavailable
+      ? t("detail.noTrailers", {}, "No trailers available.")
+      : t("detail.playTrailer", {}, "Play Trailer");
+  button.setAttribute("aria-label", label);
+  button.title = label;
 }
 
 function canUseHoverPreview() {
@@ -146,7 +175,7 @@ export function createDesktopMediaHoverPreview({
       ${meta ? `<p class="desktop-media-hover-preview-meta">${escapeHtml(meta)}</p>` : ""}
       ${rating || genres ? `<p class="desktop-media-hover-preview-facts">${[rating, genres ? escapeHtml(genres) : ""].filter(Boolean).join("<span aria-hidden=\"true\"> • </span>")}</p>` : ""}
       ${overview ? `<p class="desktop-media-hover-preview-overview">${escapeHtml(overview)}</p>` : ""}
-      <div class="desktop-media-hover-preview-actions"><button type="button" class="desktop-media-hover-preview-primary" data-hover-preview-details>${escapeHtml(t("common.viewDetails", {}, "View Details"))}</button>${typeof resolveTrailer === "function" && item.allowTrailer !== false ? `<button type="button" class="desktop-media-hover-preview-secondary" data-hover-preview-trailer aria-label="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}" title="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}"><img class="desktop-media-hover-preview-action-icon" src="assets/icons/trailer_play_button.svg" alt="" aria-hidden="true" /></button>` : ""}${typeof getLibraryMembership === "function" && typeof toggleLibrary === "function" && item.allowLibraryActions !== false ? `<button type="button" class="desktop-media-hover-preview-library" data-hover-preview-library aria-label="${escapeHtml(t("detail.addToLibrary", {}, "Add to Library"))}" title="${escapeHtml(t("detail.addToLibrary", {}, "Add to Library"))}"><img class="desktop-media-hover-preview-action-icon" src="assets/icons/library_add_plus.svg" alt="" aria-hidden="true" /></button>` : ""}</div>`;
+      <div class="desktop-media-hover-preview-actions"><button type="button" class="desktop-media-hover-preview-primary" data-hover-preview-details>${escapeHtml(t("common.viewDetails", {}, "View Details"))}</button>${typeof resolveTrailer === "function" && item.allowTrailer !== false ? `<button type="button" class="desktop-media-hover-preview-secondary" data-hover-preview-trailer aria-label="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}" title="${escapeHtml(t("detail.playTrailer", {}, "Play Trailer"))}">${TRAILER_ICON_HTML}</button>` : ""}${typeof getLibraryMembership === "function" && typeof toggleLibrary === "function" && item.allowLibraryActions !== false ? `<button type="button" class="desktop-media-hover-preview-library" data-hover-preview-library aria-label="${escapeHtml(t("detail.addToLibrary", {}, "Add to Library"))}" title="${escapeHtml(t("detail.addToLibrary", {}, "Add to Library"))}"><img class="desktop-media-hover-preview-action-icon" src="assets/icons/library_add_plus.svg" alt="" aria-hidden="true" /></button>` : ""}</div>`;
   };
   const refreshLibraryButton = async (node, item, token) => {
     const button = node?.querySelector?.("[data-hover-preview-library]");
@@ -156,9 +185,12 @@ export function createDesktopMediaHoverPreview({
     const membership = await getLibraryMembership(item).catch(() => null);
     if (token !== generation || requestToken !== libraryRequestToken || previewNode !== node || !membership) return;
     const saved = Boolean(membership.isSaved);
+    const label = saved
+      ? t("detail.removeFromLibrary", {}, "Remove from Library")
+      : t("detail.addToLibrary", {}, "Add to Library");
     button.innerHTML = `<img class="desktop-media-hover-preview-action-icon" src="assets/icons/${saved ? "library_check.svg" : "library_add_plus.svg"}" alt="" aria-hidden="true" />`;
-    button.setAttribute("aria-label", saved ? "Remove from Library" : "Add to Library");
-    button.title = saved ? "Remove from Library" : "Add to Library";
+    button.setAttribute("aria-label", label);
+    button.title = label;
     button.disabled = false;
   };
   const bindActions = (node, item, token) => {
@@ -171,13 +203,26 @@ export function createDesktopMediaHoverPreview({
     });
     node.querySelector("[data-hover-preview-trailer]")?.addEventListener("click", async (event) => {
       event.preventDefault(); event.stopPropagation();
-      const button = event.currentTarget; button.disabled = true; button.textContent = "Loading trailer…";
+      const button = event.currentTarget;
+      if (button.disabled) return;
+      setHoverTrailerButtonState(button, "loading");
       const key = `${item.type || "movie"}:${item.id}`;
       let source = trailerCache.get(key);
-      if (!source) { source = await resolveTrailer?.(item); if (source) trailerCache.set(key, source); }
+      if (!source) {
+        try {
+          source = await resolveTrailer?.(item);
+          if (source) trailerCache.set(key, source);
+        } catch (_) {
+          source = null;
+        }
+      }
       if (token !== generation || previewNode !== node) return;
-      if (!source?.ytId) { button.textContent = "Trailer unavailable"; return; }
+      if (!source?.ytId) {
+        setHoverTrailerButtonState(button, "unavailable");
+        return;
+      }
       mountTrailerViewer(node, item, source);
+      setHoverTrailerButtonState(button, "idle");
     });
     node.querySelector("[data-hover-preview-library]")?.addEventListener("click", async (event) => {
       event.preventDefault(); event.stopPropagation();
@@ -185,7 +230,19 @@ export function createDesktopMediaHoverPreview({
       if (suppressLibraryClick) { suppressLibraryClick = false; return; }
       if (!toggleLibrary || button.disabled) return;
       button.disabled = true;
-      await toggleLibrary(item).catch(() => {});
+      try {
+        await toggleLibrary(item);
+      } catch (error) {
+        if (error?.code === "SIMKL_DESTRUCTIVE_REMOVAL_REQUIRED") {
+          try {
+            await openLibraryDestinationMenu?.(
+              item,
+              () => refreshLibraryButton(node, item, token),
+              { confirmSimklRemoval: true }
+            );
+          } catch (_) {}
+        }
+      }
       await refreshLibraryButton(node, item, token);
     });
     const libraryButton = node.querySelector("[data-hover-preview-library]");
