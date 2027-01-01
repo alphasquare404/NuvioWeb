@@ -296,3 +296,87 @@ test("proxy preserves MDBList rate-limit wait", async () => {
     }
   );
 });
+
+test("proxy supports list management and preserves pagination and empty deletes", async () => {
+  const calls = [];
+  await withBridge(
+    {
+      environment: { MDBLIST_CLIENT_ID: "server-client" },
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options });
+        if (options.method === "DELETE") return new Response(null, { status: 204 });
+        return upstreamResponse({ ok: true }, 200, {
+          "X-Next-Cursor": "next-page",
+          "X-Has-More": "false",
+          "X-Internal": "private"
+        });
+      }
+    },
+    async (baseUrl) => {
+      const headers = { Authorization: "Bearer access-token", "Content-Type": "application/json" };
+      for (const path of [
+        "/lists/liked",
+        "/external/lists/user",
+        "/external/lists/12/items?limit=100"
+      ]) {
+        const response = await fetch(`${baseUrl}/api/mdblist/api${path}`, { headers });
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get("X-Next-Cursor"), "next-page");
+        assert.equal(response.headers.get("X-Has-More"), "false");
+        assert.equal(response.headers.get("X-Internal"), null);
+      }
+      for (const [method, path] of [
+        ["POST", "/lists/user/add"],
+        ["PUT", "/lists/12"]
+      ]) {
+        const response = await fetch(`${baseUrl}/api/mdblist/api${path}`, {
+          method,
+          headers,
+          body: JSON.stringify({ name: "Movies" })
+        });
+        assert.equal(response.status, 200);
+      }
+      const deleted = await fetch(`${baseUrl}/api/mdblist/api/lists/12`, {
+        method: "DELETE",
+        headers
+      });
+      assert.equal(deleted.status, 204);
+      assert.equal(await deleted.text(), "");
+      assert.equal(
+        (await fetch(`${baseUrl}/api/mdblist/api/lists/12`, { method: "PUT" })).status,
+        401
+      );
+      for (const [method, path] of [
+        ["PUT", "/lists/0"],
+        ["DELETE", "/lists/-1"],
+        ["DELETE", "/lists/user"],
+        ["GET", "/external/lists/0/items"],
+        ["PUT", "/lists/12/items"],
+        ["POST", "/lists/12"],
+        ["DELETE", "/user"]
+      ]) {
+        const response = await fetch(`${baseUrl}/api/mdblist/api${path}`, { method, headers });
+        assert.equal(response.status, 403);
+      }
+      assert.equal(
+        (await fetch(`${baseUrl}/api/mdblist/oauth/refresh`, { method: "PUT", headers })).status,
+        405
+      );
+    }
+  );
+  assert.deepEqual(
+    calls.map(({ url }) => url),
+    [
+      "https://api.mdblist.com/lists/liked",
+      "https://api.mdblist.com/external/lists/user",
+      "https://api.mdblist.com/external/lists/12/items?limit=100",
+      "https://api.mdblist.com/lists/user/add",
+      "https://api.mdblist.com/lists/12",
+      "https://api.mdblist.com/lists/12"
+    ]
+  );
+  assert.equal(calls[4].options.body, JSON.stringify({ name: "Movies" }));
+  assert.equal(calls[4].options.headers.Authorization, "Bearer access-token");
+  assert.equal(calls[5].options.body, undefined);
+  assert.equal("Content-Type" in calls[5].options.headers, false);
+});

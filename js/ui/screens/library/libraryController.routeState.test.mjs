@@ -16,6 +16,8 @@ const { watchProgressRepository } =
   await import("../../../data/repository/watchProgressRepository.js");
 const { LibraryController, LIBRARY_PRESENTATION_MODE, LIBRARY_VIEW_MODE } =
   await import("./libraryController.js");
+const { LibraryPreferencesStore } = await import("../../../data/local/libraryPreferencesStore.js");
+const { MdbListLibraryService } = await import("../../../data/repository/mdbListLibraryService.js");
 
 async function withLibraryFixture(fixture, run) {
   const originals = {
@@ -43,6 +45,142 @@ async function withLibraryFixture(fixture, run) {
     watchProgressRepository.getAll = originals.getWatchProgress;
   }
 }
+
+test("MDBList restores its own list, filters entries and routes list management", async () => {
+  const tabs = [
+    { key: "watchlist", type: "watchlist", title: "Watchlist" },
+    {
+      key: "list:1",
+      type: "personal",
+      title: "Mine",
+      isMembershipDestination: true,
+      privacy: "private"
+    },
+    { key: "mdblist:dynamic:2", type: "external", title: "Dynamic", isMembershipDestination: false }
+  ];
+  const items = [
+    { id: "a", type: "movie", name: "A", listKeys: ["watchlist"] },
+    { id: "b", type: "movie", name: "B", listKeys: ["mdblist:dynamic:2"] }
+  ];
+  const getKey = LibraryPreferencesStore.getBrowserMdbListKey;
+  const setKey = LibraryPreferencesStore.setBrowserMdbListKey;
+  const calls = [];
+  let savedKey = "mdblist:dynamic:2";
+  LibraryPreferencesStore.getBrowserMdbListKey = () => savedKey;
+  LibraryPreferencesStore.setBrowserMdbListKey = (key) => {
+    savedKey = key;
+  };
+  const originals = Object.fromEntries(
+    ["createList", "updateList", "deleteList"].map((key) => [key, MdbListLibraryService[key]])
+  );
+  MdbListLibraryService.createList = async (...args) => {
+    calls.push(["create", ...args]);
+    return "list:1";
+  };
+  MdbListLibraryService.updateList = async (...args) => {
+    calls.push(["update", ...args]);
+  };
+  MdbListLibraryService.deleteList = async (...args) => {
+    calls.push(["delete", ...args]);
+  };
+  const controller = new LibraryController();
+  try {
+    await withLibraryFixture(
+      { sourceMode: LibrarySourceMode.MDBLIST, listTabs: tabs, items },
+      async () => {
+        await controller.reload();
+        assert.equal(controller.getState().selectedListKey, "mdblist:dynamic:2");
+        assert.deepEqual(
+          controller.getState().visibleItems.map((item) => item.id),
+          ["b"]
+        );
+        controller.selectList("watchlist");
+        assert.equal(savedKey, "watchlist");
+        controller.openManageLists();
+        assert.equal(controller.getState().manageSelectedListKey, "list:1");
+        controller.startEditList();
+        assert.equal(controller.getState().listEditorState.listId, "list:1");
+        controller.updateEditorField("name", "Renamed");
+        await controller.submitEditor();
+        await controller.deleteSelectedList();
+        controller.startCreateList();
+        controller.updateEditorField("name", "New");
+        await controller.submitEditor();
+        await controller.moveSelectedList("up");
+        assert.deepEqual(calls, [
+          ["update", "list:1", "Renamed", null, "private"],
+          ["delete", "list:1"],
+          ["create", "New", null, "private"]
+        ]);
+      }
+    );
+  } finally {
+    controller.dispose();
+    LibraryPreferencesStore.getBrowserMdbListKey = getKey;
+    LibraryPreferencesStore.setBrowserMdbListKey = setKey;
+    Object.assign(MdbListLibraryService, originals);
+  }
+});
+
+test("MDBList load and sync failures preserve the last loaded shelf", async () => {
+  const tabs = [{ key: "watchlist", type: "watchlist", title: "Watchlist" }];
+  const items = [{ id: "a", type: "movie", name: "A", listKeys: ["watchlist"] }];
+  const refresh = libraryRepository.refreshNow;
+  const controller = new LibraryController();
+  try {
+    await withLibraryFixture(
+      { sourceMode: LibrarySourceMode.MDBLIST, listTabs: tabs, items },
+      async () => {
+        await controller.reload();
+        libraryRepository.getListTabs = async () => {
+          throw new Error("MDBList rate limited (429)");
+        };
+        await controller.reload();
+        assert.equal(controller.getState().isLoading, false);
+        assert.deepEqual(
+          controller.getState().visibleItems.map((item) => item.id),
+          ["a"]
+        );
+        assert.match(controller.getState().errorMessage, /429/);
+        libraryRepository.refreshNow = async () => {
+          throw new Error("MDBList rate limited (429)");
+        };
+        await controller.refreshNow();
+        assert.equal(controller.getState().isSyncing, false);
+        assert.match(controller.getState().errorMessage, /429/);
+        assert.notEqual(controller.getState().transientMessage, "Library synced");
+      }
+    );
+  } finally {
+    controller.dispose();
+    libraryRepository.refreshNow = refresh;
+  }
+});
+
+test("Trakt list reordering remains available", async () => {
+  const tabs = [
+    { key: "personal:1", type: "personal", title: "One", traktListId: 1 },
+    { key: "personal:2", type: "personal", title: "Two", traktListId: 2 }
+  ];
+  const reorder = libraryRepository.reorderPersonalLists;
+  let ordered;
+  libraryRepository.reorderPersonalLists = async (ids) => {
+    ordered = ids;
+  };
+  const controller = new LibraryController();
+  try {
+    await withLibraryFixture({ sourceMode: LibrarySourceMode.TRAKT, listTabs: tabs }, async () => {
+      await controller.reload();
+      controller.openManageLists();
+      controller.selectManageList("personal:2");
+      await controller.moveSelectedList("up");
+      assert.deepEqual(ordered, [2, 1]);
+    });
+  } finally {
+    controller.dispose();
+    libraryRepository.reorderPersonalLists = reorder;
+  }
+});
 
 test("LibraryController captures and hydrates serializable route-level selections", () => {
   const controller = new LibraryController();

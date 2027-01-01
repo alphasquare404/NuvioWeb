@@ -24,6 +24,7 @@ import { CloudLibraryPlaybackSessionStore } from "../../../data/local/cloudLibra
 import { hasCloudLibraryConfiguration } from "../../../data/repository/cloudLibraryRepository.js";
 import {
   LibraryController,
+  isManageablePersonalList,
   LIBRARY_PRIVACY_OPTIONS,
   LIBRARY_PRESENTATION_MODE,
   LIBRARY_VIEW_MODE
@@ -228,7 +229,9 @@ function hasActiveSavedFilters(state = {}) {
     (state.sourceMode === "local" &&
       state.selectedListKey &&
       state.selectedListKey !== "local:all") ||
-    (state.sourceMode === "simkl" && Boolean(state.selectedListKey))
+    (state.sourceMode === "simkl" && Boolean(state.selectedListKey)) ||
+    (state.sourceMode === "mdblist" &&
+      Boolean(state.selectedListKey && state.selectedListKey !== "watchlist"))
   );
 }
 
@@ -1119,7 +1122,7 @@ export const LibraryScreen = {
               ${iconSvg(LIBRARY_FILTER_ICON, "library-filter-toggle-icon")}
             </button>
             ${this.renderPresentationToggle(state)}
-            ${state.sourceMode === "trakt" ? this.renderSavedSyncButton(state) : ""}
+            ${["trakt", "mdblist"].includes(state.sourceMode) ? this.renderSavedSyncButton(state) : ""}
             ${this.renderDownloadButton()}
             ${this.renderCalendarButton()}
           </div>
@@ -2021,6 +2024,13 @@ export const LibraryScreen = {
         </section>
       `;
     }
+    const state = this.controller.getState();
+    if (state.sourceMode === "mdblist" && state.errorMessage && !state.listTabs.length) {
+      return `<section class="library-empty-state">
+        ${bookmarkOutlineSvg()}
+        <p class="library-empty-subtitle">${escapeHtml(state.errorMessage)}</p>
+      </section>`;
+    }
     return `
       <section class="library-empty-state">
         ${bookmarkOutlineSvg()}
@@ -2074,7 +2084,7 @@ export const LibraryScreen = {
   },
 
   renderActions(state) {
-    if (state.sourceMode !== "trakt") {
+    if (!["trakt", "mdblist"].includes(state.sourceMode)) {
       return "";
     }
     return `
@@ -2103,12 +2113,12 @@ export const LibraryScreen = {
     if (!state.showManageDialog || state.listEditorState || state.showDeleteConfirm) {
       return "";
     }
-    const personalTabs = state.listTabs.filter((item) => item.type === "personal");
+    const personalTabs = state.listTabs.filter(isManageablePersonalList);
     return `
       <div class="library-overlay">
         <section class="library-dialog library-manage-dialog" role="dialog" aria-modal="true" aria-labelledby="libraryManageTitle">
           <div class="library-manage-stack">
-            <h3 id="libraryManageTitle" class="library-dialog-title library-manage-title">${escapeHtml(t("library_manage_trakt_lists", {}, "Manage Trakt Lists"))}</h3>
+            <h3 id="libraryManageTitle" class="library-dialog-title library-manage-title">${escapeHtml(state.sourceMode === "mdblist" ? t("library_manage_mdblist_lists", {}, "Manage MDBList Lists") : t("library_manage_trakt_lists", {}, "Manage Trakt Lists"))}</h3>
             ${state.errorMessage ? `<p class="library-dialog-error library-manage-error">${escapeHtml(state.errorMessage)}</p>` : ""}
             <div class="library-manage-list${personalTabs.length ? " has-items" : ""}">
               ${
@@ -2132,8 +2142,13 @@ export const LibraryScreen = {
             <div class="library-manage-actions-row">
               <button class="library-action-button focusable" data-action="createList" ${state.pendingOperation ? "disabled" : ""}>${escapeHtml(t("library_list_create", {}, "Create"))}</button>
               <button class="library-action-button focusable" data-action="editList" ${state.pendingOperation || !state.manageSelectedListKey ? "disabled" : ""}>${escapeHtml(t("library_list_edit", {}, "Edit"))}</button>
+              ${
+                state.sourceMode === "trakt"
+                  ? `
               <button class="library-action-button focusable" data-action="moveListUp" ${state.pendingOperation || !state.manageSelectedListKey ? "disabled" : ""}>${escapeHtml(t("library_list_move_up", {}, "Move Up"))}</button>
-              <button class="library-action-button focusable" data-action="moveListDown" ${state.pendingOperation || !state.manageSelectedListKey ? "disabled" : ""}>${escapeHtml(t("library_list_move_down", {}, "Move Down"))}</button>
+              <button class="library-action-button focusable" data-action="moveListDown" ${state.pendingOperation || !state.manageSelectedListKey ? "disabled" : ""}>${escapeHtml(t("library_list_move_down", {}, "Move Down"))}</button>`
+                  : ""
+              }
             </div>
             <div class="library-manage-actions-row">
               <button class="library-action-button focusable danger" data-action="deleteList" ${state.pendingOperation || !state.manageSelectedListKey ? "disabled" : ""}>${escapeHtml(t("library_list_delete", {}, "Delete"))}</button>
@@ -2163,19 +2178,27 @@ export const LibraryScreen = {
                    ${state.pendingOperation ? "disabled" : ""} />
             <span class="library-dialog-field-label">${escapeHtml(t("library_list_name_label", {}, "Name"))}</span>
           </label>
-          <label class="library-dialog-field library-outlined-field">
+          ${
+            state.sourceMode === "mdblist"
+              ? ""
+              : `<label class="library-dialog-field library-outlined-field">
             <textarea class="library-dialog-textarea focusable"
                       data-editor-field="description"
                       aria-label="${escapeHtml(t("library_list_description_label", {}, "Description"))}"
                       placeholder=" "
                       ${state.pendingOperation ? "disabled" : ""}>${escapeHtml(editor.description)}</textarea>
             <span class="library-dialog-field-label">${escapeHtml(t("library_list_description_label", {}, "Description"))}</span>
-          </label>
+          </label>`
+          }
           <div class="library-dialog-field library-privacy-field">
             <span class="library-privacy-label">${escapeHtml(t("library_list_privacy", {}, "Privacy"))}</span>
             <div class="library-privacy-row">
-              ${LIBRARY_PRIVACY_OPTIONS.map(
-                (privacy) => `
+              ${(state.sourceMode === "mdblist"
+                ? LIBRARY_PRIVACY_OPTIONS.filter((value) => ["private", "public"].includes(value))
+                : LIBRARY_PRIVACY_OPTIONS
+              )
+                .map(
+                  (privacy) => `
                 <button class="library-privacy-button focusable${privacy === editor.privacy ? " selected" : ""}"
                         data-action="selectPrivacy"
                         data-privacy="${privacy}"
@@ -2183,7 +2206,8 @@ export const LibraryScreen = {
                   ${escapeHtml(privacy.charAt(0).toUpperCase() + privacy.slice(1))}
                 </button>
               `
-              ).join("")}
+                )
+                .join("")}
             </div>
           </div>
           <div class="library-dialog-actions library-editor-actions">
@@ -2207,7 +2231,7 @@ export const LibraryScreen = {
       <div class="library-overlay">
         <section class="library-dialog library-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="libraryDeleteTitle">
           <h3 id="libraryDeleteTitle" class="library-dialog-title">${escapeHtml(t("library_delete_title", {}, "Delete this list?"))}</h3>
-          <p class="library-dialog-subtitle">${escapeHtml(t("library_delete_subtitle", {}, "This removes the list and all list items from Trakt."))}</p>
+          <p class="library-dialog-subtitle">${escapeHtml(state.sourceMode === "mdblist" ? t("library_delete_mdblist_subtitle", {}, "This removes the list from MDBList.") : t("library_delete_subtitle", {}, "This removes the list and all list items from Trakt."))}</p>
           <div class="library-dialog-actions library-delete-actions">
             ${Platform.isBrowser() ? `<button class="library-action-button focusable" data-action="cancelDeleteList" ${state.pendingOperation ? "disabled" : ""}>${escapeHtml(t("common.cancel", {}, "Cancel"))}</button>` : ""}
             <button class="library-action-button focusable danger"
@@ -3575,7 +3599,7 @@ export const LibraryScreen = {
     if (action === "editList") {
       const state = this.controller.getState();
       const selected = state.listTabs.find(
-        (item) => item.key === state.manageSelectedListKey && item.type === "personal"
+        (item) => item.key === state.manageSelectedListKey && isManageablePersonalList(item)
       );
       this.lastPrivacyFocus = String(selected?.privacy || "private");
       this.controller.startEditList();

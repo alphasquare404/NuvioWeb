@@ -56,6 +56,8 @@ export const LIBRARY_WATCHED_FILTER = {
 };
 export const LIBRARY_PRESENTATION_MODE = { FLAT: "flat", GROUPED: "grouped" };
 const SIMKL_GROUP_STATUS_ORDER = ["watching", "plantowatch", "completed", "hold", "dropped"];
+export const isManageablePersonalList = (item) =>
+  item?.type === "personal" && item.isMembershipDestination !== false;
 
 export const LIBRARY_SORT_OPTIONS = [
   {
@@ -712,6 +714,7 @@ export class LibraryController {
       cloudSearchQuery: String(snapshot.cloudSearchQuery || "")
     };
     this.pendingRouteState = pendingRouteState;
+    this.pendingRouteSourceMode = snapshot.sourceMode;
     this.pendingFacetRouteState = {
       selectedGenre: pendingRouteState.selectedGenre,
       selectedYear: pendingRouteState.selectedYear
@@ -885,6 +888,8 @@ export class LibraryController {
   async reload(options = {}) {
     const reloadToken = this.reloadToken + 1;
     this.reloadToken = reloadToken;
+    const profileId = String(ProfileManager.getActiveProfileId() || "1");
+    const isCurrentProfile = () => String(ProfileManager.getActiveProfileId() || "1") === profileId;
     const preserveOverlay = options.preserveOverlay === true;
     if (!preserveOverlay) {
       this.state = {
@@ -895,17 +900,48 @@ export class LibraryController {
     }
 
     const sourceMode = await libraryRepository.getSourceMode();
-    if (this.disposed || reloadToken !== this.reloadToken) {
+    if (this.disposed || reloadToken !== this.reloadToken || !isCurrentProfile()) {
       return;
     }
     const localBrowserLibrary = Platform.isBrowser() && sourceMode === LibrarySourceMode.LOCAL;
-    let [listTabs, allItems, watchedItems, watchProgressItems] = await Promise.all([
-      libraryRepository.getListTabs({ sourceMode }),
-      libraryRepository.getItems({ hydrate: false, sourceMode }),
-      watchedItemsRepository.getAll().catch(() => []),
-      localBrowserLibrary ? watchProgressRepository.getAll().catch(() => []) : Promise.resolve([])
-    ]);
-    if (this.disposed || reloadToken !== this.reloadToken) {
+    let listTabs, allItems, watchedItems, watchProgressItems;
+    try {
+      [listTabs, allItems, watchedItems, watchProgressItems] = await Promise.all([
+        libraryRepository.getListTabs({ sourceMode }),
+        libraryRepository.getItems({ hydrate: false, sourceMode }),
+        watchedItemsRepository.getAll().catch(() => []),
+        localBrowserLibrary ? watchProgressRepository.getAll().catch(() => []) : Promise.resolve([])
+      ]);
+    } catch (error) {
+      if (this.disposed || reloadToken !== this.reloadToken || !isCurrentProfile()) return;
+      if (sourceMode !== LibrarySourceMode.MDBLIST) throw error;
+      const keepItems = this.state.sourceMode === sourceMode && this.loadedProfileId === profileId;
+      const message =
+        error?.message || t("library_error_refresh_failed", {}, "Failed to refresh library");
+      this.setState({
+        sourceMode,
+        ...(!keepItems
+          ? {
+              allItems: [],
+              visibleItems: [],
+              listTabs: [],
+              selectedListKey: null,
+              manageSelectedListKey: null,
+              showManageDialog: false,
+              listEditorState: null,
+              showDeleteConfirm: false
+            }
+          : {}),
+        isLoading: false,
+        isSyncing: false,
+        pendingOperation: false,
+        errorMessage: message,
+        transientMessage: message
+      });
+      this.scheduleMessageClear();
+      return;
+    }
+    if (this.disposed || reloadToken !== this.reloadToken || !isCurrentProfile()) {
       return;
     }
     if (localBrowserLibrary) {
@@ -923,7 +959,7 @@ export class LibraryController {
       allItems = await libraryRepository.hydrateItems(allItems, {
         shouldContinue: () => !this.disposed && reloadToken === this.reloadToken
       });
-      if (this.disposed || reloadToken !== this.reloadToken) {
+      if (this.disposed || reloadToken !== this.reloadToken || !isCurrentProfile()) {
         return;
       }
     }
@@ -942,25 +978,42 @@ export class LibraryController {
           : listTabs.some((item) => item.key === persistedListKey)
             ? persistedListKey
             : listTabs[0]?.key || null
-        : sourceMode === LibrarySourceMode.TRAKT ||
-            (sourceMode === LibrarySourceMode.SIMKL && !Platform.isBrowser())
-          ? selectedListCandidate && listTabs.some((item) => item.key === selectedListCandidate)
+        : sourceMode === LibrarySourceMode.MDBLIST
+          ? (restoredStateApplies
+              ? this.pendingRouteSourceMode === sourceMode
+              : this.state.sourceMode === sourceMode && this.loadedProfileId === profileId) &&
+            selectedListCandidate &&
+            listTabs.some((item) => item.key === selectedListCandidate)
             ? selectedListCandidate
-            : listTabs.some((item) => item.key === persistedListKey)
-              ? persistedListKey
+            : Platform.isBrowser() &&
+                listTabs.some((item) => item.key === LibraryPreferencesStore.getBrowserMdbListKey())
+              ? LibraryPreferencesStore.getBrowserMdbListKey()
               : listTabs[0]?.key || null
-          : sourceMode === LibrarySourceMode.SIMKL
+          : sourceMode === LibrarySourceMode.TRAKT ||
+              (sourceMode === LibrarySourceMode.SIMKL && !Platform.isBrowser())
             ? selectedListCandidate && listTabs.some((item) => item.key === selectedListCandidate)
               ? selectedListCandidate
-              : listTabs.some((item) => item.key === persistedSimklStatusKey)
-                ? persistedSimklStatusKey
-                : null
-            : null;
+              : listTabs.some((item) => item.key === persistedListKey)
+                ? persistedListKey
+                : listTabs[0]?.key || null
+            : sourceMode === LibrarySourceMode.SIMKL
+              ? selectedListCandidate && listTabs.some((item) => item.key === selectedListCandidate)
+                ? selectedListCandidate
+                : listTabs.some((item) => item.key === persistedSimklStatusKey)
+                  ? persistedSimklStatusKey
+                  : null
+              : null;
 
     const availableSortOptions =
-      sourceMode !== LibrarySourceMode.LOCAL
-        ? LIBRARY_SORT_OPTIONS
-        : LIBRARY_SORT_OPTIONS.filter((option) => option.key !== LibrarySortOptionKey.DEFAULT);
+      sourceMode === LibrarySourceMode.MDBLIST
+        ? LIBRARY_SORT_OPTIONS.map((option) =>
+            option.key === LibrarySortOptionKey.DEFAULT
+              ? { ...option, labelKey: "library_sort_provider_order", fallback: "Provider Order" }
+              : option
+          )
+        : sourceMode !== LibrarySourceMode.LOCAL
+          ? LIBRARY_SORT_OPTIONS
+          : LIBRARY_SORT_OPTIONS.filter((option) => option.key !== LibrarySortOptionKey.DEFAULT);
     const restoredSelection = restoredStateApplies
       ? {
           selectedTypeKey: pendingRouteState.selectedTypeKey,
@@ -997,7 +1050,11 @@ export class LibraryController {
     const selectedSortKey = availableSortOptions.some(
       (item) => item.key === restoredSelection.selectedSortKey
     )
-      ? restoredSelection.selectedSortKey
+      ? sourceMode === LibrarySourceMode.MDBLIST &&
+        this.state.sourceMode !== sourceMode &&
+        !restoredStateApplies
+        ? LibrarySortOptionKey.DEFAULT
+        : restoredSelection.selectedSortKey
       : sourceMode !== LibrarySourceMode.LOCAL
         ? LibrarySortOptionKey.DEFAULT
         : LibrarySortOptionKey.ADDED_DESC;
@@ -1012,14 +1069,22 @@ export class LibraryController {
     const manageSelectedListKey =
       this.state.manageSelectedListKey &&
       listTabs.some(
-        (item) => item.key === this.state.manageSelectedListKey && item.type === "personal"
+        (item) => item.key === this.state.manageSelectedListKey && isManageablePersonalList(item)
       )
         ? this.state.manageSelectedListKey
-        : listTabs.find((item) => item.type === "personal")?.key || null;
+        : listTabs.find(isManageablePersonalList)?.key || null;
 
     this.state = {
       ...this.state,
       sourceMode,
+      ...(this.state.sourceMode !== sourceMode
+        ? {
+            showManageDialog: false,
+            listEditorState: null,
+            showDeleteConfirm: false,
+            pendingOperation: false
+          }
+        : {}),
       allItems,
       listTabs,
       availableTypeTabs: facets.availableTypeTabs,
@@ -1042,6 +1107,7 @@ export class LibraryController {
       expandedPicker: preserveOverlay ? this.state.expandedPicker : null,
       pickerFocusIndex: 0
     };
+    this.loadedProfileId = profileId;
     this.pendingRouteState = null;
     if (waitForPendingFacetMetadata) {
       this.pendingFacetRouteState = null;
@@ -1094,6 +1160,9 @@ export class LibraryController {
     }
     if (this.state.sourceMode === LibrarySourceMode.SIMKL) {
       return "SIMKL";
+    }
+    if (this.state.sourceMode === LibrarySourceMode.MDBLIST) {
+      return "MDBLIST";
     }
     if (this.state.isNuvioAccount) {
       return t("library_source_nuvio", {}, "NUVIO");
@@ -1158,7 +1227,11 @@ export class LibraryController {
       );
     }
     if (this.state.sourceMode === LibrarySourceMode.SIMKL) {
-      return t("library_empty_simkl_title", [selectedTypeLabel], `No ${selectedTypeLabel} in this Simkl status`);
+      return t(
+        "library_empty_simkl_title",
+        [selectedTypeLabel],
+        `No ${selectedTypeLabel} in this Simkl status`
+      );
     }
     return t("library_empty_local_title", [selectedTypeLabel], `No ${selectedTypeLabel} yet`);
   }
@@ -1179,7 +1252,11 @@ export class LibraryController {
       );
     }
     if (this.state.sourceMode === LibrarySourceMode.SIMKL) {
-      return t("library_empty_simkl_subtitle", {}, "Use + in details to move items between Simkl statuses");
+      return t(
+        "library_empty_simkl_subtitle",
+        {},
+        "Use + in details to move items between Simkl statuses"
+      );
     }
     return t("library_empty_local_subtitle", {}, "Start saving your favorites to see them here");
   }
@@ -1674,7 +1751,11 @@ export class LibraryController {
       });
       return;
     }
-    LibraryPreferencesStore.setLastSelectedListKey(key);
+    if (this.state.sourceMode === LibrarySourceMode.MDBLIST) {
+      if (Platform.isBrowser()) LibraryPreferencesStore.setBrowserMdbListKey(key);
+    } else {
+      LibraryPreferencesStore.setLastSelectedListKey(key);
+    }
     this.setState({
       selectedListKey: key,
       selectedTypeKey: ALL_KEY,
@@ -1750,13 +1831,17 @@ export class LibraryController {
       Platform.isBrowser() &&
       state.sourceMode === LibrarySourceMode.SIMKL &&
       Boolean(state.selectedListKey);
+    const mdbListFilter =
+      state.sourceMode === LibrarySourceMode.MDBLIST &&
+      Boolean(state.selectedListKey && state.selectedListKey !== "watchlist");
     return (
       state.selectedTypeKey !== ALL_KEY ||
       Boolean(state.selectedGenre) ||
       Boolean(state.selectedYear) ||
       state.selectedWatchedFilter !== LIBRARY_WATCHED_FILTER.ALL ||
       Boolean(localStatusFilter) ||
-      Boolean(simklStatusFilter)
+      Boolean(simklStatusFilter) ||
+      mdbListFilter
     );
   }
 
@@ -1779,6 +1864,10 @@ export class LibraryController {
     if (Platform.isBrowser() && this.state.sourceMode === LibrarySourceMode.SIMKL) {
       patch.selectedListKey = null;
       LibraryPreferencesStore.setBrowserSimklStatusKey(null);
+    }
+    if (this.state.sourceMode === LibrarySourceMode.MDBLIST) {
+      patch.selectedListKey = this.state.listTabs.find((tab) => tab.key === "watchlist")?.key || null;
+      if (Platform.isBrowser()) LibraryPreferencesStore.setBrowserMdbListKey(patch.selectedListKey);
     }
     this.setState(patch);
     return true;
@@ -1810,7 +1899,7 @@ export class LibraryController {
       expandedPicker: null,
       manageSelectedListKey:
         this.state.manageSelectedListKey ||
-        this.state.listTabs.find((item) => item.type === "personal")?.key ||
+        this.state.listTabs.find(isManageablePersonalList)?.key ||
         null
     });
   }
@@ -1845,7 +1934,7 @@ export class LibraryController {
 
   startEditList() {
     const selected = this.state.listTabs.find(
-      (item) => item.key === this.state.manageSelectedListKey && item.type === "personal"
+      (item) => item.key === this.state.manageSelectedListKey && isManageablePersonalList(item)
     );
     if (!selected) {
       return;
@@ -1853,7 +1942,10 @@ export class LibraryController {
     this.setState({
       listEditorState: {
         mode: "edit",
-        listId: selected.traktListId || selected.key.replace("personal:", ""),
+        listId:
+          this.state.sourceMode === LibrarySourceMode.MDBLIST
+            ? selected.key
+            : selected.traktListId || selected.key.replace("personal:", ""),
         name: selected.title,
         description: selected.description || "",
         privacy: selected.privacy || LibraryListPrivacy.PRIVATE
@@ -1905,16 +1997,25 @@ export class LibraryController {
       return;
     }
 
+    const sourceMode = this.state.sourceMode;
+    const profileId = String(ProfileManager.getActiveProfileId() || "1");
+    const isCurrent = () =>
+      String(ProfileManager.getActiveProfileId() || "1") === profileId &&
+      this.state.sourceMode === sourceMode &&
+      !this.disposed;
     this.setState({ pendingOperation: true, errorMessage: null });
     try {
       if (editor.mode === "create") {
         const newKey = await libraryRepository.createPersonalList(
           name,
           editor.description.trim() || null,
-          editor.privacy
+          editor.privacy,
+          { sourceMode }
         );
+        if (!isCurrent()) return;
         this.setTransientMessage("List created");
         await this.reload({ preserveOverlay: true });
+        if (!isCurrent()) return;
         this.setState({
           pendingOperation: false,
           listEditorState: null,
@@ -1925,16 +2026,20 @@ export class LibraryController {
           editor.listId,
           name,
           editor.description.trim() || null,
-          editor.privacy
+          editor.privacy,
+          { sourceMode }
         );
+        if (!isCurrent()) return;
         this.setTransientMessage("List updated");
         await this.reload({ preserveOverlay: true });
+        if (!isCurrent()) return;
         this.setState({
           pendingOperation: false,
           listEditorState: null
         });
       }
     } catch (error) {
+      if (!isCurrent()) return;
       this.setState({ pendingOperation: false });
       this.setError(error?.message || "Failed to save list");
     }
@@ -1942,30 +2047,43 @@ export class LibraryController {
 
   async deleteSelectedList() {
     const selected = this.state.listTabs.find(
-      (item) => item.key === this.state.manageSelectedListKey && item.type === "personal"
+      (item) => item.key === this.state.manageSelectedListKey && isManageablePersonalList(item)
     );
     if (!selected) {
       return;
     }
     this.setState({ pendingOperation: true, errorMessage: null });
+    const sourceMode = this.state.sourceMode;
+    const profileId = String(ProfileManager.getActiveProfileId() || "1");
+    const isCurrent = () =>
+      String(ProfileManager.getActiveProfileId() || "1") === profileId &&
+      this.state.sourceMode === sourceMode &&
+      !this.disposed;
     try {
       await libraryRepository.deletePersonalList(
-        selected.traktListId || selected.key.replace("personal:", "")
+        sourceMode === LibrarySourceMode.MDBLIST
+          ? selected.key
+          : selected.traktListId || selected.key.replace("personal:", ""),
+        { sourceMode }
       );
+      if (!isCurrent()) return;
       this.setTransientMessage("List deleted");
       await this.reload({ preserveOverlay: true });
+      if (!isCurrent()) return;
       this.setState({
         pendingOperation: false,
         showDeleteConfirm: false
       });
     } catch (error) {
+      if (!isCurrent()) return;
       this.setState({ pendingOperation: false });
       this.setError(error?.message || "Failed to delete list");
     }
   }
 
   async moveSelectedList(direction) {
-    const personalTabs = this.state.listTabs.filter((item) => item.type === "personal");
+    if (this.state.sourceMode !== LibrarySourceMode.TRAKT) return;
+    const personalTabs = this.state.listTabs.filter(isManageablePersonalList);
     const currentIndex = personalTabs.findIndex(
       (item) => item.key === this.state.manageSelectedListKey
     );
@@ -1999,18 +2117,35 @@ export class LibraryController {
 
   async refreshNow() {
     const startedAt = Date.now();
+    const sourceMode = this.state.sourceMode;
+    const profileId = String(ProfileManager.getActiveProfileId() || "1");
+    const isCurrent = () =>
+      String(ProfileManager.getActiveProfileId() || "1") === profileId &&
+      this.state.sourceMode === sourceMode &&
+      !this.disposed;
     this.setState({ isSyncing: true, errorMessage: null });
     try {
       await allowLoadingFrame();
-      await libraryRepository.refreshNow();
+      if (!isCurrent()) return;
+      const refreshed = await libraryRepository.refreshNow({
+        sourceMode,
+        throwOnError: sourceMode === LibrarySourceMode.MDBLIST
+      });
+      if (!isCurrent()) return;
+      if (sourceMode === LibrarySourceMode.MDBLIST && !refreshed) {
+        throw new Error(t("library_error_refresh_failed", {}, "Failed to refresh library"));
+      }
       const elapsed = Date.now() - startedAt;
       if (elapsed < SYNC_LOADING_MIN_MS) {
         await delay(SYNC_LOADING_MIN_MS - elapsed);
       }
+      if (!isCurrent()) return;
       await this.reload({ preserveOverlay: true });
+      if (!isCurrent()) return;
       this.setTransientMessage(t("library_message_synced", {}, "Library synced"));
       this.setState({ isSyncing: false });
     } catch (error) {
+      if (!isCurrent()) return;
       this.setState({ isSyncing: false });
       this.setError(
         error?.message || t("library_error_refresh_failed", {}, "Failed to refresh library")

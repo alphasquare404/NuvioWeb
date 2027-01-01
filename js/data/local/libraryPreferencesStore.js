@@ -9,9 +9,11 @@ function normalizeProfileId(profileId = null) {
 
 function normalizeState(value = {}) {
   const lastSelectedListKey = String(value?.lastSelectedListKey || "").trim();
+  const browserMdbListKey = String(value?.browserMdbListKey || "").trim();
   const browserSimklStatusKey = String(value?.browserSimklStatusKey || "").trim();
   return {
     lastSelectedListKey: lastSelectedListKey || null,
+    browserMdbListKey: browserMdbListKey || null,
     browserPresentationMode: value?.browserPresentationMode === "grouped" ? "grouped" : "flat",
     browserSimklStatusKey: /^simkl:status:(watching|plantowatch|completed|hold|dropped)$/.test(
       browserSimklStatusKey
@@ -55,6 +57,20 @@ export const LibraryPreferencesStore = {
     all[normalizedProfileId] = normalizeState({
       ...all[normalizedProfileId],
       browserPresentationMode: mode === "grouped" ? "grouped" : "flat"
+    });
+    LocalStore.set(KEY, all);
+  },
+
+  getBrowserMdbListKey(profileId = null) {
+    return normalizeState(readAll()[normalizeProfileId(profileId)]).browserMdbListKey;
+  },
+
+  setBrowserMdbListKey(key, profileId = null) {
+    const normalizedProfileId = normalizeProfileId(profileId);
+    const all = readAll();
+    all[normalizedProfileId] = normalizeState({
+      ...all[normalizedProfileId],
+      browserMdbListKey: key
     });
     LocalStore.set(KEY, all);
   },

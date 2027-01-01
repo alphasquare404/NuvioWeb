@@ -1,8 +1,19 @@
 import { MdbListAuthStore } from "../local/mdbListAuthStore.js";
+import { ProfileManager } from "../../core/profile/profileManager.js";
 
 const BRIDGE_BASE_PATH = "/api/mdblist";
 const REFRESH_LEEWAY_MS = 60_000;
 let bridgeStatus = "unknown";
+
+function profileId() {
+  return String(ProfileManager.getActiveProfileId() || "1");
+}
+
+function checkProfile(expected) {
+  if (profileId() !== expected) {
+    throw Object.assign(new Error("MDBList profile changed"), { code: "mdblist_scope_changed" });
+  }
+}
 
 async function readResponseBody(response) {
   const text = await response.text();
@@ -48,12 +59,14 @@ function isTokenExpiring(state) {
 }
 
 async function fetchUser() {
+  const profile = profileId();
   const response = await MdbListAuthService.apiRequest("/user");
+  checkProfile(profile);
   if (!response.response.ok || !response.payload) return null;
   const user = response.payload;
   const username = String(user.username || user.name || user.user_name || "").trim() || null;
   const userId = Number(user.user_id ?? user.id ?? 0) || null;
-  MdbListAuthStore.saveUser({ username, userId });
+  MdbListAuthStore.saveUser({ username, userId }, profile);
   return username;
 }
 
@@ -160,29 +173,44 @@ export const MdbListAuthService = {
   },
 
   async refreshTokenIfNeeded(force = false) {
+    const profile = profileId();
     const state = MdbListAuthStore.get();
     if (!state.refreshToken) return false;
     if (!force && !isTokenExpiring(state)) return true;
     if (!(await checkBridge())) return false;
+    checkProfile(profile);
+    if (
+      MdbListAuthStore.get().refreshToken !== state.refreshToken ||
+      MdbListAuthStore.get().accessToken !== state.accessToken
+    )
+      return false;
     const { response, payload } = await requestBridge("/oauth/refresh", {
       body: { refresh_token: state.refreshToken }
     });
+    checkProfile(profile);
+    if (
+      MdbListAuthStore.get().refreshToken !== state.refreshToken ||
+      MdbListAuthStore.get().accessToken !== state.accessToken
+    )
+      return false;
     if (!response.ok || !payload?.access_token) {
       if ([400, 401, 403].includes(response.status)) {
-        MdbListAuthStore.clearAuth();
+        MdbListAuthStore.clearAuth(profile);
       }
       return false;
     }
-    MdbListAuthStore.saveToken(payload);
+    MdbListAuthStore.saveToken(payload, profile);
     await fetchUser();
     return true;
   },
 
   async getValidAccessToken() {
+    const profile = profileId();
     const state = MdbListAuthStore.get();
     if (!state.accessToken) return null;
     if (isTokenExpiring(state)) {
       const refreshed = await this.refreshTokenIfNeeded(true);
+      checkProfile(profile);
       if (!refreshed) return null;
       return MdbListAuthStore.get().accessToken;
     }
@@ -190,10 +218,13 @@ export const MdbListAuthService = {
   },
 
   async apiRequest(path, { method = "GET", body = null, query = null } = {}) {
+    const profile = profileId();
     if (!String(path || "").startsWith("/")) {
       throw new Error("Invalid MDBList API path");
     }
     const token = await this.getValidAccessToken();
+    checkProfile(profile);
+    if (MdbListAuthStore.get().accessToken !== token) throw new Error("MDBList account changed");
     if (!token) {
       throw new Error("MDBList is not connected");
     }
@@ -211,8 +242,11 @@ export const MdbListAuthService = {
       cache: "no-store"
     });
     const payload = await readResponseBody(response);
+    checkProfile(profile);
+    if (MdbListAuthStore.get().accessToken !== token) throw new Error("MDBList account changed");
     if (response.status === 401) {
       const refreshed = await this.refreshTokenIfNeeded(true);
+      checkProfile(profile);
       if (refreshed) {
         const nextToken = MdbListAuthStore.get().accessToken;
         const retry = await fetch(url.href, {

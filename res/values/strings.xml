@@ -1990,6 +1990,7 @@
     <string name="genre_talk">Talk</string>
     <string name="genre_war_politics">War &amp; Politics</string>
     <string name="library_sort_trakt_order">Trakt Order</string>
+    <string name="library_sort_provider_order">Provider Order</string>
     <string name="library_sort_added_desc">Added ↓</string>
     <string name="library_sort_added_asc">Added ↑</string>
     <string name="library_sort_title_asc">Title A-Z</string>
@@ -1998,6 +1999,7 @@
     <string name="library_layout_grouped">Grouped layout</string>
     <string name="library_manage_lists">Manage Lists</string>
     <string name="library_manage_trakt_lists">Manage Trakt Lists</string>
+    <string name="library_manage_mdblist_lists">Manage MDBList Lists</string>
     <string name="library_no_lists">No personal lists yet.</string>
     <string name="library_list_create">Create</string>
     <string name="library_list_edit">Edit</string>
@@ -2011,6 +2013,7 @@
     <string name="library_list_privacy">Privacy</string>
     <string name="library_delete_title">Delete this list?</string>
     <string name="library_delete_subtitle">This removes the list and all list items from Trakt.</string>
+    <string name="library_delete_mdblist_subtitle">This removes the list from MDBList.</string>
     <string name="library_delete_confirm">Delete</string>
     <string name="library_source_local">LOCAL</string>
     <string name="library_source_nuvio">NUVIO</string>

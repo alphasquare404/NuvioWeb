@@ -89,6 +89,40 @@ test("Saved Trakt toolbar sync and list management preserve their actions and st
   assert.match(screen.renderDeleteDialog({ showDeleteConfirm: true }), /cancelDeleteList/);
 });
 
+test("MDBList uses Saved management controls for owned lists only", async () => {
+  const { LibraryScreen: screen } = await loadLibraryScreen();
+  const state = {
+    sourceMode: "mdblist",
+    showManageDialog: true,
+    listTabs: [
+      { key: "watchlist", type: "watchlist", title: "Watchlist" },
+      { key: "list:1", type: "personal", title: "Mine", isMembershipDestination: true },
+      {
+        key: "mdblist:dynamic:2",
+        type: "personal",
+        title: "Dynamic",
+        isMembershipDestination: false
+      }
+    ],
+    manageSelectedListKey: "list:1"
+  };
+  assert.match(screen.renderActions(state), /openManageLists/);
+  const dialog = screen.renderManageListsDialog(state);
+  assert.match(dialog, /Mine/);
+  assert.doesNotMatch(dialog, /Dynamic|moveListUp|moveListDown/);
+  const editor = screen.renderListEditorDialog({
+    ...state,
+    listEditorState: { mode: "create", name: "", privacy: "private" }
+  });
+  assert.match(editor, /data-privacy="private"/);
+  assert.match(editor, /data-privacy="public"/);
+  assert.doesNotMatch(
+    editor,
+    /data-editor-field="description"|data-privacy="link"|data-privacy="friends"/
+  );
+  assert.match(screen.renderDeleteDialog({ ...state, showDeleteConfirm: true }), /MDBList/);
+});
+
 test("Saved Sync updates in place during partial renders", async () => {
   const { LibraryScreen } = await loadLibraryScreen();
   const previousElement = globalThis.HTMLElement;

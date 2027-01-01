@@ -879,7 +879,16 @@ class LibraryRepository {
     await writeRemoteState(remoteState);
   }
 
-  async createPersonalList(name, description, privacy) {
+  async createPersonalList(
+    name,
+    description,
+    privacy,
+    { sourceMode = LibrarySourceMode.TRAKT } = {}
+  ) {
+    if (sourceMode === LibrarySourceMode.MDBLIST) {
+      return MdbListLibraryService.createList(name, null, privacy);
+    }
+    if (sourceMode !== LibrarySourceMode.TRAKT) throw new Error("Unsupported library source");
     const { payload } = await authorizedTraktRequest("/users/me/lists", {
       method: "POST",
       body: {
@@ -900,7 +909,17 @@ class LibraryRepository {
     return created.key;
   }
 
-  async updatePersonalList(listId, name, description, privacy) {
+  async updatePersonalList(
+    listId,
+    name,
+    description,
+    privacy,
+    { sourceMode = LibrarySourceMode.TRAKT } = {}
+  ) {
+    if (sourceMode === LibrarySourceMode.MDBLIST) {
+      return MdbListLibraryService.updateList(listId, name, null, privacy);
+    }
+    if (sourceMode !== LibrarySourceMode.TRAKT) throw new Error("Unsupported library source");
     const { payload } = await authorizedTraktRequest(
       `/users/me/lists/${encodeURIComponent(String(listId))}`,
       {
@@ -933,7 +952,11 @@ class LibraryRepository {
     await writeRemoteState(state);
   }
 
-  async deletePersonalList(listId) {
+  async deletePersonalList(listId, { sourceMode = LibrarySourceMode.TRAKT } = {}) {
+    if (sourceMode === LibrarySourceMode.MDBLIST) {
+      return MdbListLibraryService.deleteList(listId);
+    }
+    if (sourceMode !== LibrarySourceMode.TRAKT) throw new Error("Unsupported library source");
     await authorizedTraktRequest(`/users/me/lists/${encodeURIComponent(String(listId))}`, {
       method: "DELETE",
       errorMessage: "Could not delete Trakt list"
@@ -979,8 +1002,8 @@ class LibraryRepository {
     await writeRemoteState(state);
   }
 
-  async refreshNow() {
-    const sourceMode = await this.getSourceMode();
+  async refreshNow({ sourceMode: requestedSourceMode = null, throwOnError = false } = {}) {
+    const sourceMode = requestedSourceMode || (await this.getSourceMode());
     if (sourceMode === LibrarySourceMode.TRAKT) {
       if (!TraktAuthService.isAuthenticated()) return false;
       try {
@@ -1017,6 +1040,7 @@ class LibraryRepository {
         return true;
       } catch (error) {
         console.warn("[LIB] MDBList library fetch failed", error);
+        if (throwOnError) throw error;
         return false;
       }
     }

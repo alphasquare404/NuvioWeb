@@ -88,6 +88,12 @@ const PROXY_RULES = [
   { method: "GET", pattern: /^\/watchlist\/items$/ },
   { method: "POST", pattern: /^\/watchlist\/items\/(?:add|remove)$/ },
   { method: "GET", pattern: /^\/lists\/user$/ },
+  { method: "GET", pattern: /^\/lists\/liked$/ },
+  { method: "GET", pattern: /^\/external\/lists\/user$/ },
+  { method: "GET", pattern: /^\/external\/lists\/[1-9]\d*\/items$/ },
+  { method: "POST", pattern: /^\/lists\/user\/add$/ },
+  { method: "PUT", pattern: /^\/lists\/[1-9]\d*$/ },
+  { method: "DELETE", pattern: /^\/lists\/[1-9]\d*$/ },
   { method: "GET", pattern: /^\/lists\/\d+\/items$/ },
   { method: "POST", pattern: /^\/lists\/\d+\/items\/(?:add|remove)$/ },
   { method: "GET", pattern: /^\/sync\/(?:last_activities|playback|watched|journal|ratings)$/ },
@@ -127,7 +133,9 @@ async function requestUpstream(fetchImpl, url, options) {
     return {
       status: response.status,
       payload,
-      retryAfter: response.headers?.get?.("Retry-After") || ""
+      retryAfter: response.headers?.get?.("Retry-After") || "",
+      nextCursor: response.headers?.get?.("X-Next-Cursor") || "",
+      hasMore: response.headers?.get?.("X-Has-More") || ""
     };
   } finally {
     clearTimeout(timeout);
@@ -213,13 +221,16 @@ export function createMdbListBridgeHandler({ environment = process.env, fetchImp
 
     const proxyPrefix = "/api/mdblist/api";
     const proxyRequest = pathname.startsWith(proxyPrefix);
-    if (request.method !== "POST" && !(proxyRequest && request.method === "GET")) {
+    if (
+      request.method !== "POST" &&
+      !(proxyRequest && ["GET", "PUT", "DELETE"].includes(request.method))
+    ) {
       json(response, 405, { error: "Method not allowed" });
       return;
     }
 
     let body = {};
-    if (request.method === "POST") {
+    if (request.method === "POST" || request.method === "PUT") {
       try {
         body = await readJsonBody(request);
       } catch (error) {
@@ -316,7 +327,7 @@ export function createMdbListBridgeHandler({ environment = process.env, fetchImp
 
     const target = new URL(upstreamPath.slice(1), config.apiBaseUrl);
     target.search = parsed.search;
-    const payload = request.method === "GET" ? undefined : JSON.stringify(body);
+    const payload = ["POST", "PUT"].includes(request.method) ? JSON.stringify(body) : undefined;
     const result = await requestUpstream(fetchImpl, target.href, {
       method: request.method,
       headers: upstreamHeaders(accessToken, payload),
@@ -331,7 +342,19 @@ export function createMdbListBridgeHandler({ environment = process.env, fetchImp
       json(response, failure.status, failure.body, failure.headers);
       return;
     }
-    json(response, result.status, result.payload);
+    const paginationHeaders = {};
+    if (result.nextCursor) paginationHeaders["X-Next-Cursor"] = result.nextCursor;
+    if (result.hasMore) paginationHeaders["X-Has-More"] = result.hasMore;
+    if (result.status === 204) {
+      response.writeHead(204, {
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        ...paginationHeaders
+      });
+      response.end();
+      return;
+    }
+    json(response, result.status, result.payload, paginationHeaders);
   };
 }
 

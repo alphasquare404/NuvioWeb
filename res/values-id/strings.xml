@@ -1577,6 +1577,7 @@
     <string name="genre_talk">Talk Show</string>
     <string name="genre_war_politics">Perang &amp; Politik</string>
     <string name="library_sort_trakt_order">Urutan Trakt</string>
+    <string name="library_sort_provider_order">Urutan Penyedia</string>
     <string name="library_sort_added_desc">Ditambahkan ↓</string>
     <string name="library_sort_added_asc">Ditambahkan ↑</string>
     <string name="library_sort_title_asc">Judul A-Z</string>
@@ -1585,6 +1586,7 @@
     <string name="library_layout_grouped">Tata letak berkelompok</string>
     <string name="library_manage_lists">Kelola Daftar</string>
     <string name="library_manage_trakt_lists">Kelola Daftar Trakt</string>
+    <string name="library_manage_mdblist_lists">Kelola Daftar MDBList</string>
     <string name="library_no_lists">Belum ada daftar pribadi.</string>
     <string name="library_list_create">Buat</string>
     <string name="library_list_edit">Edit</string>
@@ -1598,6 +1600,7 @@
     <string name="library_list_privacy">Privasi</string>
     <string name="library_delete_title">Hapus daftar ini?</string>
     <string name="library_delete_subtitle">Ini menghapus daftar dan semua item daftar dari Trakt.</string>
+    <string name="library_delete_mdblist_subtitle">Ini menghapus daftar dari MDBList.</string>
     <string name="library_delete_confirm">Hapus</string>
     <string name="library_source_local">LOKAL</string>
     <string name="library_source_nuvio">NUVIO</string>
