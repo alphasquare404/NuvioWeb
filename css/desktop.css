@@ -29455,3 +29455,28 @@ html[data-calendar-hidden="true"] .library-calendar-button {
     overflow: hidden;
   }
 }
+
+/* Saved list management uses compact two-column controls at all browser widths. */
+.desktop-browser #library .library-manage-dialog .library-manage-stack {
+  gap: 12px;
+}
+.desktop-browser #library .library-manage-dialog .library-manage-actions-row,
+.desktop-browser #library .library-overlay .library-list-editor .library-editor-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.desktop-browser #library .library-manage-dialog .library-manage-actions-row .library-action-button,
+.desktop-browser #library .library-overlay .library-list-editor .library-editor-actions .library-action-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 15px;
+  line-height: 1.2;
+  text-align: center;
+  transform: none;
+}

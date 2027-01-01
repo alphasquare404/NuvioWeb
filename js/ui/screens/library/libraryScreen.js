@@ -3124,6 +3124,41 @@ export const LibraryScreen = {
     const listButtons = Array.from(
       this.container?.querySelectorAll(".library-manage-list-button.focusable") || []
     ).filter((node) => !node.disabled);
+    if (Platform.isBrowser()) {
+      const actions = Array.from(
+        this.container?.querySelectorAll(
+          ".library-manage-actions-row .library-action-button.focusable"
+        ) || []
+      ).filter((node) => !node.disabled);
+      const rows = groupNodesByRow(actions);
+      const rowIndex = rows.findIndex((row) => row.nodes.includes(current));
+      let target = null;
+      if (listButtons.includes(current)) {
+        const index = listButtons.indexOf(current);
+        target =
+          direction === "up"
+            ? listButtons[index - 1]
+            : direction === "down"
+              ? listButtons[index + 1] || findNearestNodeByCenterX(current, rows[0]?.nodes || [])
+              : current;
+      } else if (rowIndex >= 0) {
+        const row = rows[rowIndex].nodes;
+        const index = row.indexOf(current);
+        if (direction === "left") target = row[index - 1];
+        if (direction === "right") target = row[index + 1];
+        if (direction === "up")
+          target = rowIndex
+            ? findNearestNodeByCenterX(current, rows[rowIndex - 1].nodes)
+            : listButtons.at(-1);
+        if (direction === "down")
+          target = findNearestNodeByCenterX(current, rows[rowIndex + 1]?.nodes || []);
+      } else {
+        return false;
+      }
+      event?.preventDefault?.();
+      this.setFocusedNode(target || current);
+      return true;
+    }
     const actionRows = Array.from(
       this.container?.querySelectorAll(".library-manage-actions-row") || []
     );

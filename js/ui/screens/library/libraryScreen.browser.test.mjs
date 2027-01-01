@@ -29,6 +29,47 @@ globalThis.localStorage = {
 };
 beforeEach(() => testStorage.clear());
 
+test("Manage Lists keyboard navigation follows the visible button rows", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const button = (left, top, disabled = false) => ({
+    disabled,
+    closest: () => ({}),
+    getBoundingClientRect: () => ({ left, top, width: 100 })
+  });
+  const [create, edit, up, down, del, close] = [
+    button(0, 0),
+    button(112, 0),
+    button(0, 60),
+    button(112, 60),
+    button(0, 120),
+    button(112, 120)
+  ];
+  let focused;
+  const screen = {
+    controller: { getState: () => ({ showManageDialog: true }) },
+    container: {
+      querySelectorAll: (selector) =>
+        selector.includes("list-button") ? [] : [create, edit, up, down, del, close]
+    },
+    setFocusedNode: (node) => {
+      focused = node;
+    }
+  };
+  const moveDown = (node) =>
+    LibraryScreen.handleManageDialogNavigation.call(
+      screen,
+      { keyCode: 40, preventDefault() {} },
+      node
+    );
+  assert.equal(moveDown(edit), true);
+  assert.equal(focused, down);
+  moveDown(down);
+  assert.equal(focused, close);
+  down.disabled = true;
+  moveDown(edit);
+  assert.equal(focused, up);
+});
+
 test("Saved Trakt toolbar sync and list management preserve their actions and states", async () => {
   const { LibraryScreen } = await loadLibraryScreen();
   const screen = {
