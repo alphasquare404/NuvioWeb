@@ -29274,7 +29274,7 @@ html[data-calendar-hidden="true"] .library-calendar-button {
   gap: 6px;
   width: fit-content;
   min-height: 40px;
-  padding: 0 10px 0 16px;
+  padding: 0 16px;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 999px;
   background: rgba(26, 26, 29, 0.9);
@@ -29283,10 +29283,6 @@ html[data-calendar-hidden="true"] .library-calendar-button {
   font-weight: 600;
   line-height: 1;
   transform: none;
-}
-.desktop-browser #library .library-manage-chevron {
-  width: 18px;
-  height: 18px;
 }
 .desktop-browser #library .library-manage-trigger:focus-visible,
 .desktop-browser #library .library-manage-trigger.focused {
@@ -29445,11 +29441,6 @@ html[data-calendar-hidden="true"] .library-calendar-button {
   .desktop-browser #library .library-saved-picker-row:has(:is(.library-saved-sync, .library-layout-toggle)) {
     gap: 2px;
   }
-  .desktop-browser #library .library-saved-picker-row:has(:is(.library-saved-sync, .library-layout-toggle)) .library-picker {
-    flex: 1 1 0;
-    min-width: 0;
-    margin: 0;
-  }
   .desktop-browser #library .library-saved-picker-row:has(:is(.library-saved-sync, .library-layout-toggle)) .library-picker-anchor {
     min-width: 0;
     overflow: hidden;
@@ -29546,4 +29537,82 @@ html[data-calendar-hidden="true"] .library-calendar-button {
 .desktop-browser .detail-library-picker-footer .nuvio-dialog-button:is(:focus-visible, .focused) {
   outline: 2px solid rgb(var(--secondary-color-rgb) / 0.7);
   outline-offset: 1px;
+}
+
+/* Compact Saved toolbar and Manage Lists dialog. */
+.desktop-browser #library .library-overlay:has(.library-manage-dialog) {
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.desktop-browser #library .library-overlay .library-manage-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(410px, 100%);
+  max-height: min(85dvh, 600px);
+  overflow: hidden;
+  padding: 20px;
+  border-radius: 16px;
+  background: #1a1a1a;
+}
+.desktop-browser #library .library-manage-dialog .library-manage-stack {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 0 1 auto;
+  gap: 12px;
+}
+.desktop-browser #library .library-manage-dialog :is(.library-dialog-title, .library-manage-error) {
+  flex: 0 0 auto;
+}
+.desktop-browser #library .library-manage-dialog .library-manage-list {
+  min-height: 0;
+  max-height: min(40dvh, 300px);
+  overflow-y: auto;
+}
+.desktop-browser #library .library-manage-dialog .library-manage-actions-row {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.desktop-browser #library .library-manage-dialog .library-action-button {
+  background: #242424;
+  color: #f5f5f5;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+.desktop-browser #library .library-manage-dialog .library-action-button[data-action="createList"] {
+  background: #fff;
+  color: #000;
+}
+.desktop-browser #library .library-manage-dialog .library-action-button.danger {
+  color: #ff8e85;
+}
+.desktop-browser #library .library-manage-dialog .library-action-button:disabled {
+  opacity: 0.46;
+}
+.desktop-browser #library .library-manage-dialog .library-manage-list-button {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #242424;
+}
+.desktop-browser #library .library-manage-dialog .library-manage-list-button.selected {
+  border-color: rgb(var(--secondary-color-rgb) / 0.7);
+  background: rgb(var(--secondary-color-rgb) / 0.2);
+}
+@media (max-width: 600px) {
+  .desktop-browser #library .library-saved-picker-row > .library-picker:has(> [data-picker="type"]) {
+    flex: 0 1 auto;
+    width: fit-content;
+    min-width: 0;
+    margin: 0;
+  }
+  .desktop-browser #library .library-saved-picker-row > .library-picker:has(> [data-picker="type"]) .library-picker-copy {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .desktop-browser #library .library-saved-picker-row > .library-picker:has(> [data-picker="type"]) :is(.library-picker-title, .library-picker-value) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }

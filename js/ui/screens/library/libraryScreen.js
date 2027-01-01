@@ -632,6 +632,7 @@ export const LibraryScreen = {
     this.container.__libraryEventsBound = true;
 
     this.container.addEventListener("click", async (event) => {
+      if (this.handleManageBackdropClick(event)) return;
       const target = event.target?.closest?.(
         ".focusable, .library-dialog-input, .library-dialog-textarea"
       );
@@ -2094,7 +2095,6 @@ export const LibraryScreen = {
                 ${Platform.isBrowser() ? `type="button" aria-haspopup="dialog" aria-expanded="${Boolean(state.showManageDialog)}"` : ""}
                 ${state.pendingOperation || state.isSyncing ? "disabled" : ""}>
           ${escapeHtml(t("library_manage_lists", {}, "Manage Lists"))}
-          ${Platform.isBrowser() ? '<svg class="library-manage-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' : ""}
         </button>
         ${
           Platform.isBrowser()
@@ -2115,7 +2115,7 @@ export const LibraryScreen = {
     }
     const personalTabs = state.listTabs.filter(isManageablePersonalList);
     return `
-      <div class="library-overlay">
+      <div class="library-overlay library-manage-overlay">
         <section class="library-dialog library-manage-dialog" role="dialog" aria-modal="true" aria-labelledby="libraryManageTitle">
           <div class="library-manage-stack">
             <h3 id="libraryManageTitle" class="library-dialog-title library-manage-title">${escapeHtml(state.sourceMode === "mdblist" ? t("library_manage_mdblist_lists", {}, "Manage MDBList Lists") : t("library_manage_trakt_lists", {}, "Manage Trakt Lists"))}</h3>
@@ -3271,6 +3271,26 @@ export const LibraryScreen = {
     const nodeRect = node.getBoundingClientRect();
     const mainRect = main.getBoundingClientRect();
     return nodeRect.left - mainRect.left <= 140;
+  },
+
+  handleManageBackdropClick(event) {
+    const target = event?.target;
+    if (
+      !Platform.isBrowser() ||
+      !target?.matches?.(".library-manage-overlay") ||
+      !this.container?.contains(target)
+    )
+      return false;
+    const state = this.controller?.getState?.();
+    if (
+      !state?.showManageDialog ||
+      state.pendingOperation ||
+      state.listEditorState ||
+      state.showDeleteConfirm
+    ) {
+      return false;
+    }
+    return this.closeTopOverlay();
   },
 
   closeTopOverlay() {

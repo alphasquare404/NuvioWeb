@@ -916,3 +916,57 @@ test("Library Downloaded keeps active jobs above results and hides the manager w
   assert.doesNotMatch(collapsed, /library-download-manager-card/);
   assert.doesNotMatch(collapsed, /pauseOfflineDownload/);
 });
+
+test("Saved Manage Lists uses a compact trigger and scoped dialog layout", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  for (const sourceMode of ["trakt", "mdblist"]) {
+    const actions = LibraryScreen.renderActions({ sourceMode });
+    assert.match(actions, /data-action="openManageLists"/);
+    assert.doesNotMatch(actions, /library-manage-chevron/);
+    const dialog = LibraryScreen.renderManageListsDialog({
+      sourceMode,
+      showManageDialog: true,
+      listTabs: [],
+      manageSelectedListKey: null
+    });
+    assert.match(dialog, /data-action="createList"/);
+    assert.match(dialog, /data-action="deleteList"/);
+    assert.match(dialog, /data-action="closeManageLists"/);
+    assert.equal(dialog.includes('data-action="moveListUp"'), sourceMode === "trakt");
+  }
+  const css = await readFile(new URL("../../../../css/desktop.css", import.meta.url), "utf8");
+  assert.match(
+    css,
+    /\.library-saved-picker-row > \.library-picker:has\(> \[data-picker="type"\]\)/
+  );
+  assert.match(
+    css,
+    /\.library-manage-dialog \.library-manage-actions-row\s*\{[^}]*repeat\(2, minmax\(0, 1fr\)\)/
+  );
+});
+
+test("only the main Manage Lists backdrop dismisses when no operation is pending", async () => {
+  const { LibraryScreen } = await loadLibraryScreen();
+  const backdrop = { matches: (selector) => selector === ".library-manage-overlay" };
+  const inside = { matches: () => false };
+  const other = { matches: () => false };
+  const state = { showManageDialog: true, pendingOperation: false };
+  let closes = 0;
+  const screen = {
+    ...LibraryScreen,
+    container: { contains: (node) => [backdrop, inside, other].includes(node) },
+    controller: { getState: () => state, closeManageLists: () => closes++ }
+  };
+  assert.equal(screen.handleManageBackdropClick({ target: inside }), false);
+  assert.equal(screen.handleManageBackdropClick({ target: other }), false);
+  state.pendingOperation = true;
+  assert.equal(screen.handleManageBackdropClick({ target: backdrop }), false);
+  state.pendingOperation = false;
+  state.listEditorState = {};
+  assert.equal(screen.handleManageBackdropClick({ target: backdrop }), false);
+  state.listEditorState = null;
+  assert.equal(screen.handleManageBackdropClick({ target: backdrop }), true);
+  assert.equal(closes, 1);
+  assert.equal(screen.pendingActionRestore, "openManageLists");
+  assert.equal(screen.lastActionsRowAction, "openManageLists");
+});
