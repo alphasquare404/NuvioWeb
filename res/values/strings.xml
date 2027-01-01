@@ -3768,4 +3768,5 @@
     <string name="library_empty_simkl_subtitle">Use + in details to move items between Simkl statuses</string>
     <string name="collections_editor_no_catalogs">No enabled addon catalogs</string>
     <string name="collections_editor_remove_source_confirm">Remove %1$s?</string>
+    <string name="detail_lists_load_failed">Could not load some library lists.</string>
 </resources>

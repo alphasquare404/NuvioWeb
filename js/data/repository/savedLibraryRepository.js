@@ -8,6 +8,11 @@ function activeProfileId() {
 let savedLibrarySyncTimers = null;
 const savedLibrarySyncInFlightByProfile = new Map();
 
+export function hasPendingSavedLibrarySync(profileId = activeProfileId()) {
+  const key = String(profileId || "1");
+  return Boolean(savedLibrarySyncTimers?.has(key) || savedLibrarySyncInFlightByProfile.has(key));
+}
+
 function queueSavedLibraryCloudSync(profileId = activeProfileId(), delayMs = 500) {
   const profileKey = String(profileId || "1");
   if (savedLibrarySyncTimers) {

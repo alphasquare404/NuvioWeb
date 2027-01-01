@@ -37,6 +37,7 @@ import { addonRepository } from "../../../data/repository/addonRepository.js";
 import { watchProgressRepository } from "../../../data/repository/watchProgressRepository.js";
 import { savedLibraryRepository } from "../../../data/repository/savedLibraryRepository.js";
 import { libraryToggleMessage } from "../../../core/library/libraryStatusRules.js";
+import { ProfileManager } from "../../../core/profile/profileManager.js";
 import { streamRepository } from "../../../data/repository/streamRepository.js";
 import { watchedItemsRepository } from "../../../data/repository/watchedItemsRepository.js";
 import { selectWatchedItemsForSource } from "../../../data/repository/watchedItemsScope.js";
@@ -1602,10 +1603,12 @@ function detailUsesCompactLayout() {
 // Trakt and the local library keep a named list instead, so there the question
 // is about that one list.
 function librarySnapshotHasMembership(listMembership = {}, sourceMode) {
-  if (sourceMode === LibrarySourceMode.SIMKL || sourceMode === LibrarySourceMode.MDBLIST) {
+  if (sourceMode === LibrarySourceMode.SIMKL) {
     return Object.values(listMembership).some(Boolean);
   }
-  const key = sourceMode === LibrarySourceMode.TRAKT ? "watchlist" : "local";
+  const key = [LibrarySourceMode.TRAKT, LibrarySourceMode.MDBLIST].includes(sourceMode)
+    ? "watchlist"
+    : "local";
   return listMembership[key] === true;
 }
 
@@ -8150,10 +8153,12 @@ export const MetaDetailsScreen = {
     if (sourceMode === LibrarySourceMode.TRAKT) {
       return "Trakt";
     }
+    if (sourceMode === LibrarySourceMode.MDBLIST) return "MDBList";
     return "Nuvio";
   },
 
   getDesktopLibraryDefaultKey(sourceMode) {
+    if (sourceMode === LibrarySourceMode.LOCAL) return null;
     if (sourceMode === LibrarySourceMode.SIMKL) {
       return "simkl:status:plantowatch";
     }
@@ -8173,11 +8178,48 @@ export const MetaDetailsScreen = {
     if (!(actions instanceof HTMLElement)) {
       return;
     }
+    const footer = document.createElement("div");
+    footer.className = "detail-library-picker-footer";
+    const footerButtons = document.createElement("div");
+    footerButtons.className = "detail-library-picker-footer-buttons";
+    for (const key of [
+      "confirmDesktopLibraryDestinationRemoval",
+      "saveDesktopLibraryDestinations",
+      "cancelDesktopLibraryDestinations"
+    ]) {
+      const button = actions.querySelector(`[data-key="${key}"]`);
+      if (!button) continue;
+      if (key === "confirmDesktopLibraryDestinationRemoval") footer.appendChild(button);
+      else footerButtons.appendChild(button);
+    }
+    footer.appendChild(footerButtons);
+    this.detailHoldDialog._panel.appendChild(footer);
+    const firstControl = actions.querySelector(".nuvio-dialog-button");
+    for (const entry of this.desktopLibraryDestinationMenu?.sourceEntries || []) {
+      if (!entry.failed) continue;
+      const label = document.createElement("div");
+      label.className = "desktop-library-destination-provider";
+      label.textContent = this.getDesktopLibrarySourceLabel(entry.sourceMode);
+      const error = document.createElement("div");
+      error.className = "desktop-library-destination-provider";
+      error.textContent = t("detail_lists_load_failed", {}, "Could not load lists.");
+      actions.insertBefore(label, firstControl);
+      actions.insertBefore(error, firstControl);
+    }
     Array.from(actions.querySelectorAll(".desktop-library-destination-button")).forEach(
       (button) => {
         if (!(button instanceof HTMLButtonElement)) {
           return;
         }
+        button.addEventListener("focus", () => {
+          const top =
+            button.getBoundingClientRect().top -
+            actions.getBoundingClientRect().top +
+            actions.scrollTop;
+          if (top < actions.scrollTop) actions.scrollTop = top;
+          else if (top + button.offsetHeight > actions.scrollTop + actions.clientHeight)
+            actions.scrollTop = top + button.offsetHeight - actions.clientHeight;
+        });
         if (button.classList.contains("is-provider-start")) {
           const providerLabel = document.createElement("div");
           providerLabel.className = "desktop-library-destination-provider";
@@ -8219,32 +8261,33 @@ export const MetaDetailsScreen = {
     ]);
     const sourceEntries = await Promise.all(
       sourceModes.map(async (sourceMode) => {
-        const tabs = (
-          sourceMode === LibrarySourceMode.LOCAL
-            ? [{ key: "local", title: t("detail.library", {}, "Library"), type: "local" }]
-            : await libraryRepository.getListTabs({ sourceMode }).catch(() => [])
-        ).filter(
-          (tab) =>
-            tab.isMembershipDestination !== false &&
-            this.isDesktopLibraryDestinationCompatible(tab, item)
-        );
-        const snapshot = await libraryRepository
-          .getMembershipSnapshot(item, { sourceMode })
-          .catch(() => ({ listMembership: {} }));
-        return {
-          sourceMode,
-          tabs,
-          membership: Object.fromEntries(
+        try {
+          const tabs = (
+            sourceMode === LibrarySourceMode.LOCAL
+              ? await libraryRepository.getLocalMembershipTabs(item)
+              : await libraryRepository.getListTabs({ sourceMode })
+          ).filter(
+            (tab) =>
+              tab.isMembershipDestination !== false &&
+              this.isDesktopLibraryDestinationCompatible(tab, item)
+          );
+          const snapshot = await libraryRepository.getMembershipSnapshot(item, { sourceMode });
+          const membership = Object.fromEntries(
             tabs.map((tab) => [tab.key, Boolean(snapshot?.listMembership?.[tab.key])])
-          )
-        };
+          );
+          return { sourceMode, tabs, membership, baseline: { ...membership } };
+        } catch {
+          return { sourceMode, tabs: [], membership: {}, baseline: {}, failed: true };
+        }
       })
     );
     return {
       item,
       defaultSourceMode,
       sourceEntries,
-      error: "",
+      error: sourceEntries.some((entry) => entry.failed)
+        ? t("detail_lists_load_failed", {}, "Some library lists could not be loaded.")
+        : "",
       destructiveRemovalDestination: null
     };
   },
@@ -8262,39 +8305,78 @@ export const MetaDetailsScreen = {
           tab.key === this.getDesktopLibraryDefaultKey(entry.sourceMode);
         return {
           key: `desktopLibraryDestination:${entry.sourceMode}:${tab.key}`,
-          label: tab.title || tab.key,
+          label: tab.titleKey ? t(tab.titleKey, {}, tab.title || tab.key) : tab.title || tab.key,
           selected: Boolean(entry.membership?.[tab.key]),
           className: `desktop-library-destination-button desktop-library-destination-source-${entry.sourceMode}${
             index === 0 ? " is-provider-start" : ""
           }${isDefault ? " is-default" : ""}`,
           onAction: () => {
-            void this.activateDesktopLibraryDestination(entry.sourceMode, tab.key);
+            const next = !entry.membership[tab.key];
+            if (menu.saving) return;
+            if ([LibrarySourceMode.LOCAL, LibrarySourceMode.SIMKL].includes(entry.sourceMode)) {
+              entry.membership = Object.fromEntries(
+                entry.tabs.map((t) => [t.key, next && t.key === tab.key])
+              );
+            } else {
+              entry.membership[tab.key] = next;
+            }
+            const hadConfirmation = Boolean(menu.destructiveRemovalDestination);
+            menu.error = menu.sourceEntries.some((e) => e.failed)
+              ? t("detail_lists_load_failed", {}, "Some library lists could not be loaded.")
+              : "";
+            menu.forceSimklRemoval = false;
+            menu.confirmedSimklRemoval = false;
+            menu.destructiveRemovalDestination = null;
+            if (hadConfirmation) this.mountDesktopLibraryDestinationDialog();
+            else
+              entry.tabs.forEach((t) =>
+                this.detailHoldDialog?.setButtonSelected(
+                  `desktopLibraryDestination:${entry.sourceMode}:${t.key}`,
+                  Boolean(entry.membership[t.key])
+                )
+              );
           }
         };
       })
     );
+    buttons.push(
+      {
+        key: "saveDesktopLibraryDestinations",
+        label: t("action_save", {}, "Save"),
+        onAction: () => void this.saveDesktopLibraryDestinations()
+      },
+      {
+        key: "cancelDesktopLibraryDestinations",
+        label: t("common.cancel", {}, "Cancel"),
+        onAction: () => {
+          if (menu.saving) return;
+          this.desktopLibraryDestinationMenu = null;
+          this.destroyDetailHoldDialog();
+          this.focusDetailDescriptor(focusRestore);
+        }
+      }
+    );
     if (menu.destructiveRemovalDestination) {
-      buttons.push({
+      buttons.splice(buttons.length - 2, 0, {
         key: "confirmDesktopLibraryDestinationRemoval",
         label: "Remove status and clear Simkl history",
         className: "desktop-library-destination-confirm-button",
         onAction: () => {
-          const destination = menu.destructiveRemovalDestination;
-          void this.activateDesktopLibraryDestination(destination.sourceMode, destination.key, {
-            destructiveRemovalConfirmed: true
-          });
+          menu.confirmedSimklRemoval = true;
+          menu.destructiveRemovalDestination = null;
+          void this.saveDesktopLibraryDestinations();
         }
       });
     }
     this.destroyDetailHoldDialog();
     this.detailHoldDialog = new NuvioDialog({
-      title: t("detail.addToLibrary", {}, "Add to Library"),
-      subtitle: "Choose a destination for this item",
+      title: this.meta?.name || this.params?.fallbackTitle || "Untitled",
+      subtitle: t("detail_lists_subtitle", {}, "Choose which lists should include this title"),
       error: menu.error || null,
       widthVw: 32,
       suppressEnterUntilKeyUp: true,
       buttons,
-      panelClassName: "desktop-library-destination-dialog",
+      panelClassName: "desktop-library-destination-dialog detail-library-picker-dialog",
       actionsClassName: "desktop-library-destination-actions",
       onDismiss: () => {
         this.detailHoldDialog = null;
@@ -8318,71 +8400,90 @@ export const MetaDetailsScreen = {
     return true;
   },
 
-  async openDesktopLibraryDestinationMenu() {
-    const detailToken = this.detailLoadToken;
-    const menu = await this.buildDesktopLibraryDestinationMenu();
-    if (
-      detailToken !== this.detailLoadToken ||
-      !this.container ||
-      !menu ||
-      !menu.sourceEntries.some((entry) => entry.tabs.length)
-    ) {
-      return false;
-    }
-    this.heroPlayMenu = null;
-    this.libraryListMenu = null;
-    this.desktopLibraryDestinationMenu = menu;
-    return this.mountDesktopLibraryDestinationDialog();
-  },
-
-  getDesktopLibraryDesiredMembership(sourceEntry, key) {
-    const membership = sourceEntry?.membership || {};
-    if (sourceEntry?.sourceMode === LibrarySourceMode.SIMKL) {
-      const isSelected = Boolean(membership[key]);
-      return Object.fromEntries(
-        sourceEntry.tabs.map((tab) => [tab.key, isSelected ? false : tab.key === key])
-      );
-    }
-    return {
-      ...membership,
-      [key]: !membership[key]
-    };
-  },
-
-  async activateDesktopLibraryDestination(
-    sourceMode,
-    key,
-    { destructiveRemovalConfirmed = false } = {}
-  ) {
+  async saveDesktopLibraryDestinations() {
     const menu = this.desktopLibraryDestinationMenu;
-    const sourceEntry = menu?.sourceEntries?.find((entry) => entry.sourceMode === sourceMode);
-    if (!menu || !sourceEntry || !sourceEntry.tabs.some((tab) => tab.key === key)) {
-      return false;
-    }
-    const desiredMembership = this.getDesktopLibraryDesiredMembership(sourceEntry, key);
+    if (!menu || menu.saving) return;
+    const current = () =>
+      this.desktopLibraryDestinationMenu === menu &&
+      this.detailLoadToken === menu.detailToken &&
+      String(ProfileManager.getActiveProfileId() || "1") === menu.profileId;
+    if (!current()) return;
+    menu.saving = true;
     try {
-      await libraryRepository.applyMembershipChanges(
-        menu.item,
-        { desiredMembership },
-        { sourceMode, destructiveRemovalConfirmed }
-      );
+      for (const entry of menu.sourceEntries) {
+        const changes = Object.fromEntries(
+          entry.tabs
+            .filter(
+              (tab) => Boolean(entry.membership[tab.key]) !== Boolean(entry.baseline[tab.key])
+            )
+            .map((tab) => [tab.key, Boolean(entry.membership[tab.key])])
+        );
+        if (entry.sourceMode === LibrarySourceMode.SIMKL && menu.forceSimklRemoval) {
+          entry.tabs.forEach((tab) => {
+            changes[tab.key] = false;
+          });
+        }
+        if (!Object.keys(changes).length) continue;
+        const exclusive = [LibrarySourceMode.LOCAL, LibrarySourceMode.SIMKL].includes(
+          entry.sourceMode
+        );
+        const groups = exclusive
+          ? [changes]
+          : Object.entries(changes).map(([key, value]) => ({ [key]: value }));
+        for (const desiredMembership of groups) {
+          if (!current()) return;
+          await libraryRepository.applyMembershipChanges(
+            menu.item,
+            { desiredMembership },
+            {
+              sourceMode: entry.sourceMode,
+              destructiveRemovalConfirmed: Boolean(menu.confirmedSimklRemoval)
+            }
+          );
+          if (!current()) return;
+          Object.assign(entry.baseline, desiredMembership);
+        }
+      }
       this.desktopLibraryDestinationMenu = null;
       this.destroyDetailHoldDialog();
       await this.refreshCurrentLibraryMembership();
       this.focusDetailDescriptor({
         selector: ".series-detail-actions [data-action='toggleLibrary']"
       });
-      return true;
     } catch (error) {
-      console.warn("Failed to update selected library destination", error);
-      menu.destructiveRemovalDestination =
-        error?.code === "SIMKL_DESTRUCTIVE_REMOVAL_REQUIRED" ? { sourceMode, key } : null;
-      menu.error = menu.destructiveRemovalDestination
-        ? "Removing this Simkl status will also clear watched history or a rating. Confirm only if that is intended."
-        : t("detail_lists_save_failed", {}, "Could not save list changes.");
+      if (!current()) return;
+      menu.error =
+        error?.code === "SIMKL_DESTRUCTIVE_REMOVAL_REQUIRED"
+          ? "Removing this Simkl status will also clear watched history or a rating. Confirm only if that is intended."
+          : t("detail_lists_save_failed", {}, "Could not save list changes.");
+      if (error?.code === "SIMKL_DESTRUCTIVE_REMOVAL_REQUIRED") {
+        menu.destructiveRemovalDestination = {};
+      }
       this.mountDesktopLibraryDestinationDialog();
+    } finally {
+      menu.saving = false;
+    }
+  },
+
+  async openDesktopLibraryDestinationMenu() {
+    const detailToken = this.detailLoadToken;
+    const profileId = String(ProfileManager.getActiveProfileId() || "1");
+    const menu = await this.buildDesktopLibraryDestinationMenu();
+    if (
+      detailToken !== this.detailLoadToken ||
+      profileId !== String(ProfileManager.getActiveProfileId() || "1") ||
+      !this.container ||
+      !menu ||
+      !menu.sourceEntries.some((entry) => entry.tabs.length || entry.failed)
+    ) {
       return false;
     }
+    this.heroPlayMenu = null;
+    this.libraryListMenu = null;
+    menu.detailToken = detailToken;
+    menu.profileId = profileId;
+    this.desktopLibraryDestinationMenu = menu;
+    return this.mountDesktopLibraryDestinationDialog();
   },
 
   isEpisodeHoldTarget(node) {
@@ -8688,6 +8789,7 @@ export const MetaDetailsScreen = {
   },
 
   async openLibraryListMenu() {
+    if (Platform.isBrowser()) return this.openDesktopLibraryDestinationMenu();
     const item = this.getCurrentLibraryItem();
     if (!item.itemId) {
       return false;
@@ -8801,77 +8903,130 @@ export const MetaDetailsScreen = {
 
   async toggleLibraryFromHero() {
     const detailToken = this.detailLoadToken;
-    const sourceMode = Platform.isBrowser()
-      ? await libraryRepository.getSourceMode().catch(() => LibrarySourceMode.LOCAL)
-      : LibrarySourceMode.LOCAL;
-    if (sourceMode !== LibrarySourceMode.LOCAL) {
-      const item = this.getCurrentLibraryItem();
-      const defaultKey =
-        sourceMode === LibrarySourceMode.SIMKL ? "simkl:status:plantowatch" : "watchlist";
-      // What is on screen is what the person is answering, so the icon turns
-      // now. It used to wait for the provider: a write, then an activities
-      // check, then a full list pull -- measured at 987ms on a healthy
-      // connection -- and nothing moved until all three came back.
-      const wasSaved = this.isSavedInLibrary === true;
-      this.isSavedInLibrary = !wasSaved;
-      this.syncDetailActionButtons();
-      try {
-        const tabs = await libraryRepository.getListTabs();
-        const destination = tabs.find(
-          (tab) => tab.key === defaultKey && tab.isMembershipDestination !== false
-        );
-        if (!destination) {
-          this.isSavedInLibrary = wasSaved;
-          this.syncDetailActionButtons();
-          return;
-        }
-        const desiredMembership =
-          sourceMode === LibrarySourceMode.SIMKL || sourceMode === LibrarySourceMode.MDBLIST
-            ? Object.fromEntries(
-                tabs
-                  .filter((tab) => tab.isMembershipDestination !== false)
-                  .map((tab) => [tab.key, wasSaved ? false : tab.key === defaultKey])
-              )
-            : { [defaultKey]: !wasSaved };
-        await libraryRepository.applyMembershipChanges(item, { desiredMembership });
-        if (this.isCurrentHeroAction(detailToken)) {
-          this.showDetailMessage(libraryToggleMessage(t, wasSaved));
-        }
-        // The provider has the final word, but only to correct a refusal.
-        void this.refreshCurrentLibraryMembership();
-        return;
-      } catch (error) {
-        this.isSavedInLibrary = wasSaved;
+    const profileId = String(ProfileManager.getActiveProfileId() || "1");
+    const current = () =>
+      this.detailLoadToken === detailToken &&
+      String(ProfileManager.getActiveProfileId() || "1") === profileId;
+    if (this.libraryHeroActionPending) return;
+    this.libraryHeroActionPending = true;
+    try {
+      const sourceMode = Platform.isBrowser()
+        ? await libraryRepository.getSourceMode().catch(() => LibrarySourceMode.LOCAL)
+        : LibrarySourceMode.LOCAL;
+      if (!current()) return;
+      if (Platform.isBrowser() && sourceMode === LibrarySourceMode.LOCAL) {
+        const wasSaved = this.isSavedInLibrary === true;
+        this.isSavedInLibrary = !wasSaved;
         this.syncDetailActionButtons();
-        // Simkl refuses to drop a status that carries watched history or a
-        // rating, because dropping it would take those with it. That refusal is
-        // right, and it needs a person to agree to it -- so hand them the list,
-        // which is where the confirmation lives. Until the button believed a
-        // completed title was in the library at all, this was unreachable, and
-        // the press simply did nothing.
-        if (/watched history|rating/i.test(String(error?.message || ""))) {
-          void this.openLibraryListMenu();
-          return;
+        try {
+          await libraryRepository.applyMembershipChanges(
+            this.getCurrentLibraryItem(),
+            { desiredMembership: { local: !wasSaved } },
+            { sourceMode }
+          );
+        } catch (error) {
+          if (current()) {
+            this.isSavedInLibrary = wasSaved;
+            this.syncDetailActionButtons();
+          }
+          throw error;
         }
-        console.warn("Failed to update library from Detail", error);
+        if (!current()) return;
+        await this.refreshCurrentLibraryMembership();
+        if (current() && this.isCurrentHeroAction(detailToken))
+          this.showDetailMessage(libraryToggleMessage(t, wasSaved));
         return;
       }
-    }
-    const isSaved = await savedLibraryRepository.toggle({
-      contentId: this.params?.itemId,
-      contentType: this.params?.itemType || "movie",
-      title: this.meta?.name || this.params?.fallbackTitle || this.params?.itemId || "Untitled",
-      poster: this.meta?.poster || null,
-      background: this.meta?.background || null
-    });
-    if (Platform.isBrowser()) {
-      await this.refreshCurrentLibraryMembership();
-    } else {
-      this.isSavedInLibrary = !this.isSavedInLibrary;
-      this.syncDetailActionButtons();
-    }
-    if (this.isCurrentHeroAction(detailToken)) {
-      this.showDetailMessage(libraryToggleMessage(t, !isSaved));
+      if (sourceMode !== LibrarySourceMode.LOCAL) {
+        const item = this.getCurrentLibraryItem();
+        const defaultKey =
+          sourceMode === LibrarySourceMode.SIMKL ? "simkl:status:plantowatch" : "watchlist";
+        // What is on screen is what the person is answering, so the icon turns
+        // now. It used to wait for the provider: a write, then an activities
+        // check, then a full list pull -- measured at 987ms on a healthy
+        // connection -- and nothing moved until all three came back.
+        const wasSaved = this.isSavedInLibrary === true;
+        this.isSavedInLibrary = !wasSaved;
+        this.syncDetailActionButtons();
+        try {
+          const tabs = await libraryRepository.getListTabs({ sourceMode });
+          if (!current()) return;
+          const destination = tabs.find(
+            (tab) => tab.key === defaultKey && tab.isMembershipDestination !== false
+          );
+          if (!destination) {
+            this.isSavedInLibrary = wasSaved;
+            this.syncDetailActionButtons();
+            return;
+          }
+          const desiredMembership =
+            sourceMode === LibrarySourceMode.SIMKL
+              ? Object.fromEntries(
+                  tabs
+                    .filter((tab) => tab.isMembershipDestination !== false)
+                    .map((tab) => [tab.key, wasSaved ? false : tab.key === defaultKey])
+                )
+              : { [defaultKey]: !wasSaved };
+          await libraryRepository.applyMembershipChanges(
+            item,
+            { desiredMembership },
+            { sourceMode }
+          );
+          if (!current()) return;
+          if (this.isCurrentHeroAction(detailToken)) {
+            this.showDetailMessage(libraryToggleMessage(t, wasSaved));
+          }
+          // The provider has the final word, but only to correct a refusal.
+          void this.refreshCurrentLibraryMembership();
+          return;
+        } catch (error) {
+          if (!current()) return;
+          this.isSavedInLibrary = wasSaved;
+          this.syncDetailActionButtons();
+          // Simkl refuses to drop a status that carries watched history or a
+          // rating, because dropping it would take those with it. That refusal is
+          // right, and it needs a person to agree to it -- so hand them the list,
+          // which is where the confirmation lives. Until the button believed a
+          // completed title was in the library at all, this was unreachable, and
+          // the press simply did nothing.
+          if (
+            error?.code === "SIMKL_DESTRUCTIVE_REMOVAL_REQUIRED" ||
+            /watched history|rating/i.test(String(error?.message || ""))
+          ) {
+            if (Platform.isBrowser()) {
+              await this.openDesktopLibraryDestinationMenu();
+              if (current() && this.desktopLibraryDestinationMenu) {
+                this.desktopLibraryDestinationMenu.forceSimklRemoval = true;
+                this.desktopLibraryDestinationMenu.destructiveRemovalDestination = {};
+                this.desktopLibraryDestinationMenu.error =
+                  "Removing this Simkl status will also clear watched history or a rating. Confirm only if that is intended.";
+                this.mountDesktopLibraryDestinationDialog();
+              }
+            } else void this.openLibraryListMenu();
+            return;
+          }
+          console.warn("Failed to update library from Detail", error);
+          return;
+        }
+      }
+      const isSaved = await savedLibraryRepository.toggle({
+        contentId: this.params?.itemId,
+        contentType: this.params?.itemType || "movie",
+        title: this.meta?.name || this.params?.fallbackTitle || this.params?.itemId || "Untitled",
+        poster: this.meta?.poster || null,
+        background: this.meta?.background || null
+      });
+      if (Platform.isBrowser()) {
+        await this.refreshCurrentLibraryMembership();
+      } else {
+        this.isSavedInLibrary = !this.isSavedInLibrary;
+        this.syncDetailActionButtons();
+      }
+      if (this.isCurrentHeroAction(detailToken)) {
+        this.showDetailMessage(libraryToggleMessage(t, !isSaved));
+      }
+    } finally {
+      this.libraryHeroActionPending = false;
     }
   },
 
@@ -10350,7 +10505,7 @@ export const MetaDetailsScreen = {
     };
     this.container.addEventListener("click", this.boundSeasonPickerHandler, true);
     this.boundDesktopLibraryPointerDownHandler = (event) => {
-      if (event.pointerType !== "mouse" || Number(event.button) !== 0) {
+      if (!["mouse", "touch", "pen"].includes(event.pointerType) || Number(event.button) !== 0) {
         return;
       }
       const target = event.target instanceof Element ? event.target : null;
@@ -10406,7 +10561,7 @@ export const MetaDetailsScreen = {
         this.desktopLibraryClickResetTimer = setTimeout(() => {
           this.desktopLibraryLongPressTriggered = false;
           this.desktopLibraryClickResetTimer = null;
-        }, 0);
+        }, 800);
       }
     };
     this.boundDesktopLibraryPointerCancelHandler = (event) => {
@@ -10421,6 +10576,12 @@ export const MetaDetailsScreen = {
       }
     };
     this.container.addEventListener("pointerdown", this.boundDesktopLibraryPointerDownHandler);
+    this.boundDesktopLibraryContextHandler = (event) => {
+      if (event.target?.closest?.(".series-detail-actions [data-action='toggleLibrary']")) {
+        event.preventDefault();
+      }
+    };
+    this.container.addEventListener("contextmenu", this.boundDesktopLibraryContextHandler);
     this.container.addEventListener("pointermove", this.boundDesktopLibraryPointerMoveHandler);
     this.container.addEventListener("pointerleave", this.boundDesktopLibraryPointerLeaveHandler);
     window.addEventListener("pointerup", this.boundDesktopLibraryPointerUpHandler, true);
@@ -14451,6 +14612,10 @@ export const MetaDetailsScreen = {
       this.boundDesktopCastPersonActionHandler = null;
     }
     if (this.container) {
+      if (this.boundDesktopLibraryContextHandler) {
+        this.container.removeEventListener("contextmenu", this.boundDesktopLibraryContextHandler);
+        this.boundDesktopLibraryContextHandler = null;
+      }
       if (this.boundDesktopLibraryPointerDownHandler) {
         this.container.removeEventListener(
           "pointerdown",

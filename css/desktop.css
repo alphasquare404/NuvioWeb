@@ -29480,3 +29480,70 @@ html[data-calendar-hidden="true"] .library-calendar-button {
   text-align: center;
   transform: none;
 }
+
+.desktop-browser #detail .series-detail-actions [data-action="toggleLibrary"] {
+  -webkit-touch-callout: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+/* Detail's picker keeps its footer outside the scrolling provider list. */
+.desktop-browser .nuvio-dialog-panel.detail-library-picker-dialog {
+  max-height: min(85dvh, 600px);
+}
+.desktop-browser .detail-library-picker-dialog .desktop-library-destination-provider {
+  flex: 0 0 auto;
+  padding: 3px 0;
+  line-height: 1.4;
+}
+.desktop-browser .detail-library-picker-dialog .desktop-library-destination-actions {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.desktop-browser .detail-library-picker-footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
+}
+.desktop-browser .detail-library-picker-footer-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.desktop-browser .detail-library-picker-footer .nuvio-dialog-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  background: #242424;
+  color: #f5f5f5;
+  font-size: 15px;
+  line-height: 1.3;
+  text-align: center;
+  transform: none;
+}
+.desktop-browser .detail-library-picker-footer .nuvio-dialog-button-label {
+  flex: 0 1 auto;
+  text-align: center;
+}
+.desktop-browser .detail-library-picker-footer [data-key="saveDesktopLibraryDestinations"],
+.desktop-browser .detail-library-picker-footer [data-key="saveDesktopLibraryDestinations"]:is(:hover, :focus-visible, :active, .focused) {
+  background: #fff;
+  color: #000;
+}
+.desktop-browser .detail-library-picker-footer [data-key="saveDesktopLibraryDestinations"] .nuvio-dialog-button-label {
+  color: #000;
+}
+.desktop-browser .detail-library-picker-footer .desktop-library-destination-confirm-button {
+  color: #ff8e85;
+}
+.desktop-browser .detail-library-picker-footer .nuvio-dialog-button:is(:focus-visible, .focused) {
+  outline: 2px solid rgb(var(--secondary-color-rgb) / 0.7);
+  outline-offset: 1px;
+}

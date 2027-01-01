@@ -10,6 +10,15 @@ import { SimklAuthService } from "./simklAuthService.js";
 import { SimklSyncService } from "./simklSyncService.js";
 import { MdbListAuthStore } from "../local/mdbListAuthStore.js";
 import { MdbListLibraryService } from "./mdbListLibraryService.js";
+import {
+  LIBRARY_STATUSES,
+  fullyWatchedSeriesIdsFrom,
+  isSeriesLikeLibraryType,
+  localLibraryStatusKey,
+  resolveLocalLibraryStatus
+} from "../../core/library/libraryStatusRules.js";
+import { watchedItemsRepository } from "./watchedItemsRepository.js";
+import { watchProgressRepository } from "./watchProgressRepository.js";
 
 export const LibrarySourceMode = {
   LOCAL: "local",
@@ -676,6 +685,35 @@ function buildTraktMutationBody(item) {
 }
 
 class LibraryRepository {
+  getLocalMembershipTabs(item = {}) {
+    const rawType = String(item.contentType || item.itemType || item.type || "movie").toLowerCase();
+    const type = isSeriesLikeLibraryType(rawType) && rawType !== "anime" ? "series" : rawType;
+    return LIBRARY_STATUSES.filter((entry) => entry.types.includes(type)).map((entry) => ({
+      key: localLibraryStatusKey(entry.status),
+      title: entry.label,
+      titleKey: entry.labelKey,
+      type: "status",
+      status: entry.status,
+      isMembershipDestination: true
+    }));
+  }
+
+  async localStatusForItem(item, profileId) {
+    const [progress, watched] = await Promise.all([
+      watchProgressRepository.getAll().catch(() => []),
+      watchedItemsRepository.getAll(Infinity, { allowStale: true }).catch(() => [])
+    ]);
+    if (String(ProfileManager.getActiveProfileId() || "1") !== profileId) {
+      throw new Error("Profile changed");
+    }
+    const normalized = normalizeSavedItem(item);
+    return resolveLocalLibraryStatus(
+      normalized,
+      progress,
+      watched,
+      fullyWatchedSeriesIdsFrom(watched)
+    );
+  }
   constructor() {
     this.traktRefreshPromise = null;
   }
@@ -781,8 +819,22 @@ class LibraryRepository {
   async getMembershipSnapshot(item, { sourceMode = null } = {}) {
     const resolvedSourceMode = sourceMode || (await this.getSourceMode());
     if (resolvedSourceMode === LibrarySourceMode.LOCAL) {
-      const exists = await savedLibraryRepository.isSaved(item.itemId || item.id || "");
-      return { listMembership: { local: exists } };
+      const profileId = String(ProfileManager.getActiveProfileId() || "1");
+      const id = String(item.contentId || item.itemId || item.id || "");
+      const saved = (await savedLibraryRepository.getAll(1000, profileId)).find(
+        (entry) =>
+          entry.contentId === id &&
+          entry.contentType === (item.contentType || item.itemType || item.type || "movie")
+      );
+      const status = saved ? await this.localStatusForItem(saved, profileId) : null;
+      return {
+        listMembership: {
+          local: Boolean(saved),
+          ...Object.fromEntries(
+            this.getLocalMembershipTabs(item).map((tab) => [tab.key, tab.status === status])
+          )
+        }
+      };
     }
     if (resolvedSourceMode === LibrarySourceMode.SIMKL) {
       return SimklSyncService.getMembershipSnapshot(item);
@@ -800,11 +852,38 @@ class LibraryRepository {
   async applyMembershipChanges(item, changes, options = {}) {
     const resolvedSourceMode = options.sourceMode || (await this.getSourceMode());
     if (resolvedSourceMode === LibrarySourceMode.LOCAL) {
-      const shouldSave = Object.values(changes?.desiredMembership || {}).some(Boolean);
-      if (shouldSave) {
-        await savedLibraryRepository.save(normalizeSavedItem(item));
-      } else {
-        await savedLibraryRepository.remove(item.itemId || item.id || "");
+      const profileId = String(ProfileManager.getActiveProfileId() || "1");
+      const desired = changes?.desiredMembership || {};
+      const id = String(item.contentId || item.itemId || item.id || "");
+      const saved = (await savedLibraryRepository.getAll(1000, profileId)).find(
+        (entry) =>
+          entry.contentId === id &&
+          entry.contentType === (item.contentType || item.itemType || item.type || "movie")
+      );
+      const tabs = this.getLocalMembershipTabs(item);
+      const selected = tabs.find((tab) => desired[tab.key] === true);
+      const currentStatus = saved ? await this.localStatusForItem(saved, profileId) : null;
+      const currentKey = currentStatus ? localLibraryStatusKey(currentStatus) : null;
+      if (String(ProfileManager.getActiveProfileId() || "1") !== profileId)
+        throw new Error("Profile changed");
+      if (selected) {
+        await savedLibraryRepository.save(
+          {
+            ...(saved || normalizeSavedItem(item)),
+            status: selected.status,
+            statusUpdatedAt: Math.max(Date.now(), (Number(saved?.statusUpdatedAt) || 0) + 1)
+          },
+          profileId
+        );
+      } else if ((currentKey && desired[currentKey] === false) || desired.local === false) {
+        if (saved) await savedLibraryRepository.remove(id, profileId);
+      } else if (desired.local === true && !saved) {
+        const normalized = normalizeSavedItem(item);
+        const status = await this.localStatusForItem(normalized, profileId);
+        await savedLibraryRepository.save(
+          { ...normalized, status, statusUpdatedAt: Date.now() },
+          profileId
+        );
       }
       return;
     }

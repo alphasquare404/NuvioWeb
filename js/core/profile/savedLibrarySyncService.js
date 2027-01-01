@@ -1,8 +1,15 @@
 import { AuthManager } from "../auth/authManager.js";
 import { isPrivateMediaKey } from "../streams/privateMediaSource.js";
 import { SupabaseApi } from "../../data/remote/supabase/supabaseApi.js";
-import { savedLibraryRepository } from "../../data/repository/savedLibraryRepository.js";
-import { libraryStatusFromWire, withPreservedLocalStatus } from "../library/libraryStatusRules.js";
+import {
+  hasPendingSavedLibrarySync,
+  savedLibraryRepository
+} from "../../data/repository/savedLibraryRepository.js";
+import {
+  libraryStatusFromWire,
+  withNewerStatusFrom,
+  withPreservedLocalStatus
+} from "../library/libraryStatusRules.js";
 import { ProfileManager } from "./profileManager.js";
 
 const PULL_RPC = "sync_pull_library";
@@ -23,6 +30,31 @@ function resolveProfileId(profileId = null) {
     return Math.trunc(raw);
   }
   return 1;
+}
+
+function libraryRowKey(item) {
+  return `${String(item.contentType || "movie").toLowerCase()}:${String(item.contentId || "")}`;
+}
+
+export function mergePulledLibraryItems(remoteItems, startingItems, currentItems) {
+  const startingKeys = new Set(startingItems.map(libraryRowKey));
+  const localByKey = new Map(currentItems.map((item) => [libraryRowKey(item), item]));
+  const remoteKeys = new Set(remoteItems.map(libraryRowKey));
+  return [
+    ...remoteItems
+      .filter(
+        (item) => !startingKeys.has(libraryRowKey(item)) || localByKey.has(libraryRowKey(item))
+      )
+      .map((item) => {
+        const local = localByKey.get(libraryRowKey(item));
+        return withNewerStatusFrom(withPreservedLocalStatus(item, local), local);
+      }),
+    ...currentItems.filter(
+      (item) =>
+        isPrivateMediaKey(item.contentId) ||
+        (!startingKeys.has(libraryRowKey(item)) && !remoteKeys.has(libraryRowKey(item)))
+    )
+  ];
 }
 
 function mapRemoteItem(row = {}) {
@@ -82,6 +114,7 @@ export const SavedLibrarySyncService = {
       const sessionGeneration = AuthManager.getSessionGeneration();
       const resolvedProfileId = resolveProfileId(profileId);
       const localItems = await savedLibraryRepository.getAll(1000, resolvedProfileId);
+      if (hasPendingSavedLibrarySync(resolvedProfileId)) return localItems;
       const rows = [];
       for (let offset = 0; ; offset += PULL_PAGE_SIZE) {
         const page = await SupabaseApi.rpc(
@@ -103,29 +136,12 @@ export const SavedLibrarySyncService = {
       const remoteItems = (rows || [])
         .map((row) => mapRemoteItem(row))
         .filter((item) => item.contentId && !isPrivateMediaKey(item.contentId));
-      if (!remoteItems.length && localItems.length) {
-        return localItems;
-      }
       if (!AuthManager.isSessionCurrent(sessionGeneration)) return [];
       const currentItems = await savedLibraryRepository.getAll(1000, resolvedProfileId);
       if (!AuthManager.isSessionCurrent(sessionGeneration)) return [];
-      const localByKey = new Map(
-        currentItems.map((item) => [
-          `${String(item.contentType || "movie").toLowerCase()}:${String(item.contentId || "")}`,
-          item
-        ])
-      );
-      const mergedItems = [
-        ...remoteItems.map((item) =>
-          withPreservedLocalStatus(
-            item,
-            localByKey.get(
-              `${String(item.contentType || "movie").toLowerCase()}:${String(item.contentId || "")}`
-            )
-          )
-        ),
-        ...currentItems.filter((item) => isPrivateMediaKey(item.contentId))
-      ];
+      if (!remoteItems.length && localItems.length) return currentItems;
+      if (hasPendingSavedLibrarySync(resolvedProfileId)) return currentItems;
+      const mergedItems = mergePulledLibraryItems(remoteItems, localItems, currentItems);
       await savedLibraryRepository.replaceAll(mergedItems, resolvedProfileId);
       return mergedItems;
     } catch (error) {

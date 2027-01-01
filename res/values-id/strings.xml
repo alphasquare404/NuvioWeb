@@ -2767,4 +2767,5 @@
   <string name="tracking_ratings_trakt_description">Beri rating film, serial, dan episode.</string>
   <string name="tracking_ratings_simkl_description">Beri rating film dan serial. Rating judul yang belum ada di daftar Simkl akan menambahkannya.</string>
   <string name="tracking_ratings_mdblist_description">Beri rating film, serial, dan episode.</string>
+    <string name="detail_lists_load_failed">Beberapa daftar koleksi tidak dapat dimuat.</string>
 </resources>

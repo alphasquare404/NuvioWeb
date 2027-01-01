@@ -161,6 +161,23 @@ export function initialLibraryStatus(item, progress, watched, fullyWatchedSeries
   return change?.status || LIBRARY_STATUS.PLAN_TO_WATCH;
 }
 
+// Explicit status changes take precedence over older watch activity.
+export function resolveLocalLibraryStatus(
+  item,
+  progress = [],
+  watched = [],
+  fullyWatchedSeriesIds = new Set()
+) {
+  const stored = libraryStatusFromWire(item?.status);
+  if (stored === LIBRARY_STATUS.ON_HOLD || stored === LIBRARY_STATUS.DROPPED) return stored;
+  if (stored && Number(item?.statusUpdatedAt) > 0) {
+    const [change] = libraryStatusChanges([item], progress, watched, fullyWatchedSeriesIds);
+    return change?.status || stored;
+  }
+  const derived = initialLibraryStatus(item, progress, watched, fullyWatchedSeriesIds);
+  return derived !== LIBRARY_STATUS.PLAN_TO_WATCH ? derived : stored || derived;
+}
+
 /** Android withPreservedLocalFields: a remote row without a status keeps the local one. */
 export function withPreservedLocalStatus(remoteItem, localItem) {
   if (

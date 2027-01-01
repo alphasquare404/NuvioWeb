@@ -23,8 +23,7 @@ import {
   LOCAL_LIBRARY_ALL_KEY,
   LIBRARY_STATUSES,
   fullyWatchedSeriesIdsFrom,
-  initialLibraryStatus,
-  libraryStatusFromWire,
+  resolveLocalLibraryStatus,
   localLibraryStatusKey
 } from "../../../core/library/libraryStatusRules.js";
 import {
@@ -264,23 +263,12 @@ function localLibraryFilterTabs() {
 function withLocalStatusListKeys(allItems, watchedItems, watchProgressItems) {
   const fullyWatchedSeriesIds = fullyWatchedSeriesIdsFrom(watchedItems);
   return allItems.map((item) => {
-    const storedStatus = libraryStatusFromWire(item.status);
-    const derivedStatus = initialLibraryStatus(
-      { contentId: item.id, contentType: item.type },
+    const status = resolveLocalLibraryStatus(
+      { contentId: item.id, contentType: item.type, status: item.status, statusUpdatedAt: item.statusUpdatedAt },
       watchProgressItems,
       watchedItems,
       fullyWatchedSeriesIds
     );
-    // Manual pause/drop states are never inferred away. Watching/completed on
-    // this device is fresher than a status another client may have stored, but
-    // an untouched title keeps the stored status (it may be an explicit hold or
-    // drop set by another Nuvio client).
-    const status =
-      storedStatus === "hold" || storedStatus === "dropped"
-        ? storedStatus
-        : derivedStatus !== "plantowatch"
-          ? derivedStatus
-          : storedStatus || "plantowatch";
     const listKeys = new Set(Array.isArray(item.listKeys) ? item.listKeys : []);
     listKeys.add(LOCAL_LIBRARY_ALL_KEY);
     listKeys.add(localLibraryStatusKey(status));

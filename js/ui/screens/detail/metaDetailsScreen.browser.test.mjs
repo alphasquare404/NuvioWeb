@@ -26,11 +26,13 @@ test("hero action notices follow confirmed local, remote and watched mutations",
   });
   const services = {
     Platform: { isBrowser: () => true },
+    ProfileManager: { getActiveProfileId: () => "1" },
     LibrarySourceMode: modes,
     libraryRepository: {
       getSourceMode: async () => mode,
       getListTabs: async () => [{ key: "watchlist" }],
-      applyMembershipChanges: () => remote
+      applyMembershipChanges: (_item, _changes, options) =>
+        options.sourceMode === "local" ? Promise.resolve((saved = !saved)) : remote
     },
     savedLibraryRepository: { toggle: async () => (saved = !saved) },
     libraryToggleMessage: (_t, wasSaved) => (wasSaved ? "Removed" : "Added"),
@@ -680,4 +682,94 @@ test("downloaded detail artwork survives the remembered TMDB plates", async () =
   const backfill = source.match(/async backfillOfflineDisplayMetadata\([\s\S]*?\n {2}\},/)?.[0];
   assert.ok(backfill);
   assert.match(backfill, /meta\?\.offlineArtwork === true/);
+});
+
+test("browser library picker stages changes and retries only unsaved keys", async () => {
+  const source = await metaDetailsScreenSource();
+  const method = source.match(/ {2}async saveDesktopLibraryDestinations\([^]*?\n {2}\},/)?.[0];
+  assert.ok(method);
+  const modes = { LOCAL: "local", SIMKL: "simkl" };
+  const calls = [];
+  let fail = true;
+  const repository = {
+    async applyMembershipChanges(_item, { desiredMembership }, { sourceMode }) {
+      calls.push([sourceMode, desiredMembership]);
+      if (desiredMembership.second && fail) throw new Error("failed");
+    }
+  };
+  const screen = new Function(
+    "LibrarySourceMode",
+    "libraryRepository",
+    "ProfileManager",
+    "t",
+    "return ({" + method + "})"
+  )(modes, repository, { getActiveProfileId: () => "1" }, (_k, _p, fallback) => fallback);
+  Object.assign(screen, {
+    detailLoadToken: 1,
+    desktopLibraryDestinationMenu: {
+      detailToken: 1,
+      profileId: "1",
+      item: {},
+      sourceEntries: [
+        {
+          sourceMode: "mdblist",
+          tabs: [{ key: "first" }, { key: "second" }],
+          baseline: {},
+          membership: { first: true, second: true }
+        }
+      ]
+    },
+    mountDesktopLibraryDestinationDialog() {},
+    destroyDetailHoldDialog() {},
+    async refreshCurrentLibraryMembership() {},
+    focusDetailDescriptor() {}
+  });
+  await screen.saveDesktopLibraryDestinations();
+  fail = false;
+  await screen.saveDesktopLibraryDestinations();
+  assert.deepEqual(calls, [
+    ["mdblist", { first: true }],
+    ["mdblist", { second: true }],
+    ["mdblist", { second: true }]
+  ]);
+  assert.equal(screen.desktopLibraryDestinationMenu, null);
+});
+
+test("browser library holds include touch and suppress context menus", async () => {
+  const source = await metaDetailsScreenSource();
+  assert.match(source, /\["mouse", "touch", "pen"\]\.includes\(event\.pointerType\)/);
+  assert.match(
+    source,
+    /addEventListener\("contextmenu", this\.boundDesktopLibraryContextHandler\)/
+  );
+  assert.match(
+    source,
+    /if \(Platform\.isBrowser\(\)\) return this\.openDesktopLibraryDestinationMenu\(\)/
+  );
+  assert.match(
+    source,
+    /\[LibrarySourceMode\.TRAKT, LibrarySourceMode\.MDBLIST\]\.includes\(sourceMode\)/
+  );
+});
+
+test("Detail picker keeps its footer outside the scrolling provider list", async () => {
+  const source = await metaDetailsScreenSource();
+  const css = await readFile(new URL("../../../../css/desktop.css", import.meta.url), "utf8");
+  assert.match(
+    source,
+    /panelClassName: "desktop-library-destination-dialog detail-library-picker-dialog"/
+  );
+  assert.match(source, /this\.detailHoldDialog\._panel\.appendChild\(footer\)/);
+  assert.match(
+    source,
+    /button\.getBoundingClientRect\(\)\.top\s*-\s*actions\.getBoundingClientRect\(\)\.top/
+  );
+  assert.match(
+    css,
+    /\.detail-library-picker-footer-buttons\s*\{[^}]*repeat\(2, minmax\(0, 1fr\)\)/
+  );
+  assert.match(
+    css,
+    /\.detail-library-picker-footer \[data-key="saveDesktopLibraryDestinations"\]:is\(:hover, :focus-visible, :active, \.focused\)\s*\{[^}]*color: #000/
+  );
 });
